@@ -9,6 +9,22 @@ docs:
 status: open
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-83hj0mk-stand-up-a-seccomp-confined-linux-session-for-th.md /^- 2026-\d\d-\d\d owner confirmed/
+handoff: |
+  Waiting on Jon: how the seccomp-confined Linux session gets stood up,
+  and by
+  whom. Nothing here is an agent's to start before that answer.
+  
+  State at hand-off (2026-10-20): v0.170.16 is released (tag at 32d6e19,
+  Latest).
+  It pins sahjhan 0.28.2, and a config or ledger load failure during a
+  live audit
+  now refuses Write/Edit/NotebookEdit and warns on every other tool call,
+  quoting
+  the engine. So the functional run this unblocks (ho-nkq5p22, whose title
+  still
+  names v0.170.15) runs on v0.170.16. A run started on v0.170.15 cannot
+  continue
+  on v0.170.16: trusted-callers.toml is sealed and changed.
 ---
 D-h (RULED, Jon, 2026-08-27) put item 27 in Tier A, which makes Linux with the
 optional `@anthropic-ai/sandbox-runtime` seccomp filter a target for the next
@@ -27,3 +43,4 @@ Closes on a dated line the owner appends to this file.
 
 ## log
 - 2026-10-20T19:35Z created
+- 2026-10-20T21:59Z handoff by claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)

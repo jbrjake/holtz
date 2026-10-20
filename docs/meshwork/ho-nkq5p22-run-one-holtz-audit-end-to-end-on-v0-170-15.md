@@ -43,3 +43,6 @@ Closes on a dated line the owner appends to this file.
 
 ## log
 - 2026-10-20T19:35Z created
+
+## comments
+- 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.
