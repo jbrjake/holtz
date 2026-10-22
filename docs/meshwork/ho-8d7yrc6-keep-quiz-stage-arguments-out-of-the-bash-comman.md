@@ -31,9 +31,9 @@ handoff: |
   hook first. If `post_tool_hook.py` turns out to call the daemon, rerun
   `bash scripts/hash-trusted-callers.sh` after editing it.
   
-  **Scope.** This task does not depend on the sahjhan ask (ho-0mvwg8q).
-  The copies in the subagent's transcript and tool-results belong to
-  ruling ho-v3b4rqv; do not widen into them.
+  **Scope.** This task does not depend on the umbrella's sahjhan ask. The
+  copies in the subagent's transcript and tool-results belong to ruling
+  ho-v3b4rqv; do not widen into them.
 ---
 `enforcement/hooks/post_tool_hook.py:92` records each Bash command verbatim as
 a `bash_command` event. So every `quiz_stage.py --question … --answer …` the
@@ -57,4 +57,5 @@ this one's.
 
 ## log
 - 2026-10-22T18:05Z created
+- 2026-10-22T18:10Z handoff by claude (d6a43484-34e3-4240-af95-e90af6bbf809)
 - 2026-10-22T18:10Z handoff by claude (d6a43484-34e3-4240-af95-e90af6bbf809)
