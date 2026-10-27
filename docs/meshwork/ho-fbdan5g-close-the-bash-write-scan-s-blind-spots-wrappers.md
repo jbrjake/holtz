@@ -1,0 +1,50 @@
+---
+id: ho-fbdan5g
+title: "Close the bash write scan's blind spots: wrappers, same-line variables, &> and a glued >"
+status: open
+category: fixes
+discovered-from: ho-z85jdyn
+verify: "all(contains tests/test_bash_source_write_gate.py /bash -c/, contains tests/test_bash_source_write_gate.py /&>src/, contains tests/test_bash_source_write_gate.py /x>src/)"
+docs:
+  - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f3-a-second-segmenter-turns-a-read-into-a-source-write
+seq: 35
+created: 2026-10-27T23:18Z
+---
+
+Found while doing ho-z85jdyn. Every line below writes `src/a.py`, and
+`_sahjhan_bootstrap._bash_write_targets` returns `[]` for each of them, so the
+#71 TDD gate never sees the write. Checked in-process against the tree at
+ho-z85jdyn's commit:
+
+```
+bash -c "echo x > src/a.py"   -> []
+eval "cat > src/a.py"         -> []
+F=src/a.py; echo x > $F       -> []
+echo x &>src/a.py             -> []
+echo x>src/a.py               -> []
+echo x > src/a.py             -> ['src/a.py']   # control
+```
+
+None of these come from ho-z85jdyn. The segmenter it replaced read each line
+the same way. There are three causes:
+
+- **Indirection.** `_check_bash_write` runs `resolve_indirection` before it
+  segments. `_bash_write_targets` calls `shell_segments(…, resolve=False)` on
+  the raw command, so wrappers and same-line variables stay opaque. `$F` is
+  then dropped as a shell expansion.
+- **`&>` / `&>>`.** `_redirect_targets` recognises `>`, `>>`, and the combined
+  form `^(\d*)(>>?)(?!&)(.+)$`. A token that starts with `&>` matches none of
+  them.
+- **A redirect glued to the word before it.** shlex keeps `x>src/a.py` as one
+  token, and the combined form needs the token to *start* with the fd digits
+  or `>`. `_REDIRECT_COMBINED_RE`'s comment excludes `word>file` on purpose
+  (so `a->b` is not a redirect). Telling the two apart has to keep that
+  exclusion.
+
+Shape: parser tests in `tests/test_bash_source_write_gate.py`
+(`TestWriteTargetsDetected`), one per line above, RED first. The
+`TestWriteTargetsNotOverBlocked` cases, `a->b.py` among them, must stay green
+throughout.
+
+## log
+- 2026-10-27T23:18Z created

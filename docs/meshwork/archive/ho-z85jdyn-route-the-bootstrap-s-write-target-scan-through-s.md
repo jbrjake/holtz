@@ -8,7 +8,7 @@ relates: [ho-hk7fpaw]
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f3-a-second-segmenter-turns-a-read-into-a-source-write
 verify: contains tests/test_shell_segmentation.py /grep -n -i/
-status: open
+status: done
 created: 2026-10-22T18:05Z
 ---
 `_sahjhan_bootstrap._shell_command_segments` (`:959`) is a second segmenter.
@@ -34,3 +34,12 @@ and run it RED on the unmodified tree, where it must name
 
 ## log
 - 2026-10-22T18:05Z created
+- 2026-10-27T23:05Z open→doing — claimed by claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)
+- 2026-10-27T23:21Z doing→done — verify exit 0 @ c50d908+3
+
+## comments
+- 2026-10-27T23:21Z [claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)] Fixed in c50d908 (v0.170.18). `_bash_write_targets` reads `shell_segments(…, resolve=False)` and tokenizes each segment, carrying an open quote across a cut (`_segment_tokens`). That is the one design choice beyond the task text. Skipping a segment shlex rejects misses `echo "int main() { return 0; }" > src/main.c` (mutation M3, 3 red). A union of readings would over-block `echo "a; b > src/y.py"`. With the carry, every quoted-operator line reads as the whole-line shlex reading did. If ho-hk7fpaw rules that the owner stops cutting inside quotes, the carry is never exercised and can go.
+  
+  The ownership test now also parses modules for `&&`/`||`/`;`/`;;`/`|&` literals, directly or via a module-level constant, and named `_sahjhan_bootstrap.py:959: _shell_command_segments` on the unmodified tree.
+  
+  Found on the way, both pre-existing and filed: ho-fbdan5g (the write scan cannot see wrappers, same-line variables, `&>`, or a redirect glued to the word before it) and ho-a2xxt4a (post-commit rewrites the coverage badge from a stale .coverage; it moved the badge 90→89→88 over this session's two commits). The full suite has not run.
