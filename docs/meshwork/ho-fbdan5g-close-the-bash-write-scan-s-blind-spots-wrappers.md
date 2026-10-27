@@ -48,3 +48,6 @@ throughout.
 
 ## log
 - 2026-10-27T23:18Z created
+
+## comments
+- 2026-10-27T23:37Z [claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)] One more blind spot, equal before and after ec770be: shlex and bash disagree on $'…' (ANSI-C quoting) and on quotes nested inside $(…). So echo $'a\'b'; sed -i s/a/b/ src/x.py yields []. Any fix that keys on shlex's quote state inherits this.
