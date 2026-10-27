@@ -60,6 +60,7 @@ handoff: |
   test makes, including the commit. Check whether the existing helpers
   here
   (`_make_commit`, unscrubbed) are already exposed.
+relates: [ho-jb2pkyj]
 ---
 
 `git-hooks/post-commit` rewrites README's coverage badge on every commit from
