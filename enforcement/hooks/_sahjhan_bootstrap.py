@@ -962,22 +962,31 @@ def _segment_tokens(command: str) -> list[list[str]]:
     shlex finish it — so ``echo "a; b" > f.py`` still yields the target
     ``f.py``, and the ``>`` in ``echo "a; b > f.py"`` stays data. A segment
     shlex cannot finish either way is skipped rather than guessed at.
+
+    The carry stops where bash has no quote for it to carry. Each line starts
+    unquoted, because an apostrophe in a ``#`` comment is one to shlex and not
+    to bash. A segment ending in a lone backslash was cut at an escaped
+    operator (``-exec … \\;``), and the backslash is dropped so it cannot
+    escape the closing quote tried after it.
     """
     segments: list[list[str]] = []
-    open_quote = ""
-    for segment in shell_segments(command, resolve=False):
-        text = open_quote + segment
-        for close in ("", '"', "'"):
-            try:
-                tokens = shlex.split(text + close, comments=False, posix=True)
-            except ValueError:
-                continue
-            open_quote = close
-            if tokens:
-                segments.append(tokens)
-            break
-        else:
-            open_quote = ""
+    for line in command.split("\n"):
+        open_quote = ""
+        for segment in shell_segments(line, resolve=False):
+            if (len(segment) - len(segment.rstrip("\\"))) % 2:
+                segment = segment[:-1]
+            text = open_quote + segment
+            for close in ("", '"', "'"):
+                try:
+                    tokens = shlex.split(text + close, comments=False, posix=True)
+                except ValueError:
+                    continue
+                open_quote = close
+                if tokens:
+                    segments.append(tokens)
+                break
+            else:
+                open_quote = ""
     return segments
 
 

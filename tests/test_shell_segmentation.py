@@ -260,6 +260,22 @@ class TestTheWriteScanReadsTheOwnersSegments:
         """
         assert _bash_write_targets(command) == expected
 
+    @pytest.mark.parametrize("command,expected", [
+        ("# Let's patch it\nsed -i 's/a/b/' src/widget.py", ["src/widget.py"]),
+        ("find src -exec grep -l foo {} \\; && sed -i 's/a/b/' src/widget.py",
+         ["src/widget.py"]),
+        ("find src -exec grep -l foo {} \\; > src/widget.py", ["src/widget.py"]),
+    ], ids=["comment-apostrophe", "escaped-semicolon-then-write", "escaped-semicolon-redirect"])
+    def test_no_quote_is_carried_where_bash_has_none(self, command, expected):
+        """ho-2pkvaf3. A carried quote that bash never opened hides the write.
+
+        An apostrophe in a ``#`` comment is no quote to bash, and ``\\;`` is
+        ``find``'s argument, not an operator — but shlex reads the first as a
+        quote, and the owner cuts at the second, leaving a lone backslash to
+        escape whatever quote is tried after it.
+        """
+        assert _bash_write_targets(command) == expected
+
 
 # --------------------------------------------------------------------------
 # Driven through the real hook subprocess
