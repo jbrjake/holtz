@@ -243,6 +243,25 @@ class TestBashSourceWriteGate:
         )
         assert_allowed(code, output)
 
+    def test_a_read_after_an_unspaced_semicolon_is_never_gated(self, tmp_path, mock_daemon):
+        """ho-z85jdyn: tqdm run-1's line, its `;` glued to the `sed` file name."""
+        _setup_fix_loop(tmp_path, _BLOCK_JSON, 1)
+        cmd = 'sed -n 255,280p src/events.toml; grep -n -i "x" src/*.py | head -10'
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", _bash_event(cmd, tmp_path),
+            cwd=str(tmp_path), env=_mock_env(tmp_path),
+        )
+        assert_allowed(code, output)
+
+    def test_a_write_after_an_unspaced_semicolon_is_gated(self, tmp_path, mock_daemon):
+        _setup_fix_loop(tmp_path, _BLOCK_JSON, 1)
+        cmd = "true;sed -i 's/a/b/' src/widget.py"
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", _bash_event(cmd, tmp_path),
+            cwd=str(tmp_path), env=_mock_env(tmp_path),
+        )
+        assert_blocked(code, output, "widget.py")
+
     def test_heredoc_data_does_not_over_block(self, tmp_path, mock_daemon):
         """Writing a docs file whose heredoc body quotes `> src/x.py` is allowed —
         the inert body must not be read as a source write (#71 over-block class)."""

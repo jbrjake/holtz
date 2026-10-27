@@ -28,6 +28,7 @@ Two things here look like duplication and are not:
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
@@ -40,6 +41,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 sys.path.insert(0, HOOKS_DIR)
 
+from _sahjhan_bootstrap import _bash_write_targets  # noqa: E402
 from _shell_norm import shell_segments  # noqa: E402
 
 # --------------------------------------------------------------------------
@@ -129,8 +131,20 @@ class TestSegmentationHasOneOwner:
 
     _SPLIT_CALL_RE = re.compile(r"(?:^|[^\w.])re\.split\(|_re\.split\(")
 
-    def test_no_module_outside_shell_norm_splits_on_shell_operators(self):
-        offenders = []
+    #: Strings that only ever mean "one command ends here". ``|`` and ``&``
+    #: are left out: ``"|".join`` builds regex alternations, and ``&`` also
+    #: begins a redirect (``>&2``).
+    _SEPARATOR_TOKENS = frozenset({"&&", "||", ";", ";;", "|&"})
+
+    _OWNERSHIP = (
+        "Segmentation has one owner (_shell_norm.shell_segments). These "
+        "sites decide it themselves, and a split that disagrees with the "
+        "owner is a hole rather than a nuisance:\n  "
+    )
+
+    @staticmethod
+    def _modules_outside_the_owner() -> list[str]:
+        paths = []
         for root in (
             os.path.join(REPO_ROOT, "enforcement"),
             os.path.join(REPO_ROOT, "hooks"),
@@ -138,24 +152,113 @@ class TestSegmentationHasOneOwner:
             for dirpath, _dirs, files in os.walk(root):
                 if "__pycache__" in dirpath:
                     continue
-                for name in files:
-                    if not name.endswith(".py") or name == "_shell_norm.py":
+                paths += [
+                    os.path.join(dirpath, name) for name in files
+                    if name.endswith(".py") and name != "_shell_norm.py"
+                ]
+        return sorted(paths)
+
+    def test_no_module_outside_shell_norm_splits_on_shell_operators(self):
+        offenders = []
+        for path in self._modules_outside_the_owner():
+            with open(path, encoding="utf-8") as fh:
+                for lineno, line in enumerate(fh, 1):
+                    if not self._SPLIT_CALL_RE.search(line):
                         continue
-                    path = os.path.join(dirpath, name)
-                    with open(path, encoding="utf-8") as fh:
-                        for lineno, line in enumerate(fh, 1):
-                            if not self._SPLIT_CALL_RE.search(line):
-                                continue
-                            if "&&" in line:
-                                offenders.append(
-                                    f"{os.path.relpath(path, REPO_ROOT)}:{lineno}: {line.strip()}"
-                                )
-        assert not offenders, (
-            "Segmentation has one owner (_shell_norm.shell_segments). These "
-            "sites decide it themselves, and a split that disagrees with the "
-            "owner is a hole rather than a nuisance:\n  "
-            + "\n  ".join(offenders)
+                    if "&&" in line:
+                        offenders.append(
+                            f"{os.path.relpath(path, REPO_ROOT)}:{lineno}: {line.strip()}"
+                        )
+        assert not offenders, self._OWNERSHIP + "\n  ".join(offenders)
+
+    def _names_a_separator(self, node: ast.AST) -> bool:
+        return any(
+            isinstance(n, ast.Constant) and n.value in self._SEPARATOR_TOKENS
+            for n in ast.walk(node)
         )
+
+    def test_no_module_outside_shell_norm_segments_on_shell_tokens(self):
+        """A segmenter built on shlex tokens never calls ``re.split``.
+
+        It cuts a token stream wherever a token *is* an operator, so the
+        construct to find is an operator string compared against tokens. Each
+        offender is named by the function doing the comparing, whether the
+        operators are spelled in its body or in a module-level constant it
+        reads.
+        """
+        offenders = []
+        for path in self._modules_outside_the_owner():
+            with open(path, encoding="utf-8") as fh:
+                tree = ast.parse(fh.read())
+            holders = set()
+            for stmt in tree.body:
+                if isinstance(stmt, ast.Assign) and self._names_a_separator(stmt.value):
+                    holders |= {t.id for t in stmt.targets if isinstance(t, ast.Name)}
+                elif (isinstance(stmt, ast.AnnAssign) and stmt.value is not None
+                      and self._names_a_separator(stmt.value)
+                      and isinstance(stmt.target, ast.Name)):
+                    holders.add(stmt.target.id)
+            readers = set()
+            for fn in ast.walk(tree):
+                if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                reads = {n.id for n in ast.walk(fn) if isinstance(n, ast.Name)}
+                if self._names_a_separator(fn) or reads & holders:
+                    readers |= reads & holders
+                    offenders.append(
+                        f"{os.path.relpath(path, REPO_ROOT)}:{fn.lineno}: {fn.name}"
+                    )
+            offenders += [
+                f"{os.path.relpath(path, REPO_ROOT)}: module-level {name}"
+                for name in sorted(holders - readers)
+            ]
+        assert not offenders, self._OWNERSHIP + "\n  ".join(offenders)
+
+
+class TestTheWriteScanReadsTheOwnersSegments:
+    """ho-z85jdyn. ``_bash_write_targets`` segments through ``shell_segments``.
+
+    shlex keeps an unspaced operator glued to the word before it —
+    ``events.toml;`` is one token — so a segmenter that cuts a shlex token
+    stream on operator tokens runs the next command into this one. On tqdm
+    run-1 that read ``grep``'s ``-i`` as ``sed -i`` and the TDD gate refused a
+    read (postmortem §F3). The same glue in front of a real write hides it.
+    """
+
+    @pytest.mark.parametrize("command", [
+        'cd /plugin && sed -n 255,280p enforcement/events.toml; '
+        'grep -n -i "x" enforcement/hooks/*.py | head -10',
+        'sed -n 1,5p src/a.toml&& grep -n -i "x" src/*.py',
+        'sed -n 1,5p src/a.toml|| grep -n -i "x" src/*.py',
+        'sed -n 1,5p src/a.toml| grep -n -i "x" src/*.py',
+    ], ids=[";", "&&", "||", "|"])
+    def test_a_read_after_an_unspaced_operator_writes_nothing(self, command):
+        assert _bash_write_targets(command) == []
+
+    @pytest.mark.parametrize("command", [
+        "true;sed -i 's/a/b/' src/widget.py",
+        "true&&sed -i 's/a/b/' src/widget.py",
+        "false||sed -i 's/a/b/' src/widget.py",
+        "cat src/a.py|tee src/widget.py",
+    ], ids=[";", "&&", "||", "|"])
+    def test_a_write_after_an_unspaced_operator_is_still_a_write(self, command):
+        assert _bash_write_targets(command) == ["src/widget.py"]
+
+    @pytest.mark.parametrize("command,expected", [
+        ('echo "int main() { return 0; }" > src/main.c', ["src/main.c"]),
+        ("printf '%s\\n' 'a && b' > src/widget.sh", ["src/widget.sh"]),
+        ('echo "a; b; c" > src/widget.py', ["src/widget.py"]),
+        ('echo "a; b > src/y.py"', []),
+        ('git commit -m "fix: a | b" && echo done > src/widget.py', ["src/widget.py"]),
+    ])
+    def test_a_quoted_operator_is_read_as_the_shell_reads_it(self, command, expected):
+        """The owner also cuts inside quotes (ho-hk7fpaw).
+
+        A segment that ends inside a quote hands that quote to the next one,
+        so each segment is tokenized as the whole line is: the redirect after
+        a quoted ``;`` is still found, and a ``>`` inside the quotes is not.
+        """
+        assert _bash_write_targets(command) == expected
 
 
 # --------------------------------------------------------------------------

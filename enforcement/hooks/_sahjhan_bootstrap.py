@@ -917,9 +917,6 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
 # heredoc/quoted *data* is never misread as a command (the over-block class #71
 # itself documents).
 
-# Operator tokens that separate one command from the next.
-_SHELL_OP_TOKENS = frozenset({"|", "||", "&&", ";", ";;", "&", "|&"})
-
 # Combined redirect form: >file, >>file, 1>file, 2>>file — a leading fd number
 # (or nothing) then > / >>, but NOT a stream dup (>&, 2>&1). ``word>file`` is
 # deliberately excluded so arrows like ``a->b`` don't read as redirects.
@@ -956,33 +953,31 @@ def _strip_heredoc_bodies(command: str) -> str:
     return "\n".join(out)
 
 
-def _shell_command_segments(command: str) -> list[list[str]]:
-    """Quote-aware split into per-command token lists.
+def _segment_tokens(command: str) -> list[list[str]]:
+    """The shlex tokens of each command ``shell_segments`` finds, in order.
 
-    Splits on newlines first (shlex treats newline as plain whitespace and would
-    otherwise merge adjacent commands), shlex-tokenizes each line (so ``>`` and
-    ``;`` inside quotes stay inside their token), and splits each token stream on
-    unquoted shell operators. Lines shlex can't parse (unbalanced quotes) are
-    skipped rather than guessed at.
+    The owner cuts at an operator even inside quotes, so a segment can end
+    inside a quote the next segment closes. Each segment is tokenized with the
+    quote the one before it left open, and closed with whichever quote lets
+    shlex finish it — so ``echo "a; b" > f.py`` still yields the target
+    ``f.py``, and the ``>`` in ``echo "a; b > f.py"`` stays data. A segment
+    shlex cannot finish either way is skipped rather than guessed at.
     """
     segments: list[list[str]] = []
-    for line in command.split("\n"):
-        if not line.strip():
-            continue
-        try:
-            tokens = shlex.split(line, comments=False, posix=True)
-        except ValueError:
-            continue
-        cur: list[str] = []
-        for tok in tokens:
-            if tok in _SHELL_OP_TOKENS:
-                if cur:
-                    segments.append(cur)
-                    cur = []
-            else:
-                cur.append(tok)
-        if cur:
-            segments.append(cur)
+    open_quote = ""
+    for segment in shell_segments(command, resolve=False):
+        text = open_quote + segment
+        for close in ("", '"', "'"):
+            try:
+                tokens = shlex.split(text + close, comments=False, posix=True)
+            except ValueError:
+                continue
+            open_quote = close
+            if tokens:
+                segments.append(tokens)
+            break
+        else:
+            open_quote = ""
     return segments
 
 
@@ -1036,19 +1031,12 @@ def _bash_write_targets(command: str) -> list[str]:
     literal source paths and would only add false positives.
     """
     targets: list[str] = []
-    for tokens in _shell_command_segments(_strip_heredoc_bodies(command)):
+    for tokens in _segment_tokens(_strip_heredoc_bodies(command)):
         targets += _redirect_targets(tokens)
         targets += _tee_targets(tokens)
         targets += _sed_inplace_targets(tokens)
-    # shlex leaves a trailing operator glued to a target when it isn't space-
-    # separated (``> one.py; echo`` -> token ``one.py;``). Strip it, and drop
-    # shell-expansion targets ($VAR / $(...) / backticks) — not literal paths.
-    cleaned: list[str] = []
-    for t in targets:
-        t = t.rstrip(";&|")
-        if t and "$" not in t and "`" not in t:
-            cleaned.append(t)
-    return cleaned
+    # Drop shell-expansion targets ($VAR / $(...) / backticks) — not literal paths.
+    return [t for t in targets if t and "$" not in t and "`" not in t]
 
 
 def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
