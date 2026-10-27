@@ -8,7 +8,8 @@ PostToolUse hook. Calls `sahjhan hook eval` which:
 
 The wrapper enriches auto_record fields with data from tool_input
 (line spans for Read, lines_changed for Edit, etc.) and additionally
-records bash_command events for Bash tools.
+records bash_command events for Bash tools — a lens-quiz staging call's
+without its command line.
 
 A missing binary, a failed subprocess or a reply it cannot read is a warning
 during a fresh audit (``exit_enforcement_error``) and an allow outside one —
@@ -86,9 +87,25 @@ def _enrich_auto_record(
     return {"event_type": event_type, "fields": fields}
 
 
+#: The script the quiz-generation subagent stages each lens-quiz question with.
+#: Its command line is the question — text, options, answer, anchor, keywords.
+QUIZ_STAGE_SCRIPT = "quiz_stage.py"
+
+#: What a staging call records in place of its command line. The bank lives in
+#: the vault because the ledger can be read with `cat` (#73).
+QUIZ_STAGE_WITHHELD = f"{QUIZ_STAGE_SCRIPT} (arguments withheld; the quiz bank stays in the vault)"
+
+
 def _build_bash_event(tool_input: dict[str, Any]) -> dict[str, Any]:
-    """Build a bash_command event from Bash tool_input."""
+    """Build a bash_command event from Bash tool_input.
+
+    A command that names ``quiz_stage.py`` anywhere is recorded as
+    ``QUIZ_STAGE_WITHHELD`` — the whole line, not the script's own arguments,
+    since a variable set earlier in the line can carry the question too.
+    """
     command = tool_input.get("command", "")
+    if QUIZ_STAGE_SCRIPT in command:
+        command = QUIZ_STAGE_WITHHELD
     return {"event_type": "bash_command", "fields": {"command": command}}
 
 
