@@ -135,12 +135,43 @@ _INTERP_INLINE_FLAGS: dict[str, tuple[str, ...]] = {
 # Interpreters whose command line may carry a script path to execute.
 _SCRIPT_INTERPS = {"python", "python3", "bash", "sh", "ruby", "node"}
 
+# Options that take the next token as their argument, from each interpreter's
+# own ``--help``: (long spellings, short letters, characters a short option
+# starts with). A short letter takes the next token only when it ends its
+# cluster — ``-uW ignore`` — since earlier in one the rest of the cluster is
+# its argument: ``-Wignore``. Read as a lone flag, such an option hands its
+# argument over as the script, and an in-tree argument vouches for a script
+# the guard never reads.
+_PY_OPTION_ARGS = (frozenset({"--check-hash-based-pycs"}), "WX", "-")
+_SH_OPTION_ARGS = (frozenset({"--init-file", "--rcfile"}), "oO", "-+")
+_OPTION_ARGS: dict[str, tuple[frozenset[str], str, str]] = {
+    "python": _PY_OPTION_ARGS,
+    "python3": _PY_OPTION_ARGS,
+    "bash": _SH_OPTION_ARGS,
+    "sh": _SH_OPTION_ARGS,
+}
+_NO_OPTION_ARGS: tuple[frozenset[str], str, str] = (frozenset(), "", "-")
+
+
+def _takes_next_token(tok: str, option_args: tuple[frozenset[str], str, str]) -> bool:
+    """Whether option ``tok`` consumes the token after it."""
+    longs, letters, starts = option_args
+    if tok in longs:
+        return True
+    if tok.startswith("--") or not tok.startswith(tuple(starts)):
+        return False
+    for i, letter in enumerate(tok[1:], 1):
+        if letter in letters:
+            return i == len(tok) - 1
+    return False
+
 
 def _script_path_from_command(seg_cmd: str) -> str | None:
     """Return the script-path argument from an interpreter invocation, or None.
 
     Recognizes ``python[3] [flags] <script>``, ``bash [flags] <script>``,
-    etc. Returns None when:
+    etc., stepping over each option's argument as ``_OPTION_ARGS`` lists it.
+    Returns None when:
     - first token isn't a known interpreter
     - inline-code flags (-c, -e, --eval) are present (code is on the
       command line, not in a script file — handled by the inline check)
@@ -160,6 +191,7 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
     interp = os.path.basename(tokens[0])
     if interp not in _SCRIPT_INTERPS:
         return None
+    option_args = _OPTION_ARGS.get(interp, _NO_OPTION_ARGS)
     i = 1
     while i < len(tokens):
         tok = tokens[i]
@@ -167,8 +199,8 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
             return None
         if tok == "-":
             return None
-        if tok.startswith("-"):
-            i += 1
+        if tok.startswith(tuple(option_args[2])):
+            i += 2 if _takes_next_token(tok, option_args) else 1
             continue
         return tok
     return None
@@ -196,6 +228,37 @@ def _expand_script_path(path: str) -> str:
     return expanded
 
 
+_PATH_VAR_RE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+
+
+def _unreadable_script_reason(written: str, expanded: str) -> str:
+    """The refusal for a script the guard cannot read, with the way through.
+
+    Fail-closed: a script the guard cannot read is refused. The reason names
+    the two ways that happens to a script the shell *can* run — the call
+    writes it before running it, and the guard reads it first; or its path
+    goes through a shell variable, which the guard expands from its own
+    environment rather than the shell's.
+    """
+    reason = f"BLOCKED: Bash command invokes unreadable out-of-tree script '{expanded}'. "
+    names = sorted({a or b for a, b in _PATH_VAR_RE.findall(written)} - {"CLAUDE_PLUGIN_ROOT"})
+    if names:
+        spelled = ", ".join(f"${name}" for name in names)
+        reason += (
+            f"The command names it '{written}', and the guard expands {spelled} "
+            "from its own environment, which can differ from the shell's — the "
+            "sandbox gives the shell its own $TMPDIR. Run the script by its "
+            "literal path. "
+        )
+    return reason + (
+        "During an audit session, a script run through an interpreter must be "
+        "in-tree (committed to the repo, so its own writes are protected) or "
+        "readable before the call runs, so its contents can be checked. If "
+        "this command writes the script, write it in one Bash call and run it "
+        "in the next."
+    )
+
+
 def _out_of_tree_script_block(
     seg_cmd: str, cwd: str | None, protected: list[str],
 ) -> str | None:
@@ -214,10 +277,10 @@ def _out_of_tree_script_block(
     """
     if cwd is None:
         return None
-    script_path = _script_path_from_command(seg_cmd)
-    if not script_path:
+    written = _script_path_from_command(seg_cmd)
+    if not written:
         return None
-    script_path = _expand_script_path(script_path)
+    script_path = _expand_script_path(written)
     # Resolve path relative to cwd if not absolute.
     resolved = script_path if os.path.isabs(script_path) else os.path.join(cwd, script_path)
     try:
@@ -237,16 +300,7 @@ def _out_of_tree_script_block(
         with open(resolved_real, encoding="utf-8", errors="replace") as f:
             contents = f.read()
     except OSError:
-        # Script can't be read — block conservatively. The agent should
-        # either bring the script into the tree or invoke inline code
-        # (where the content is visible on the command line).
-        return (
-            f"BLOCKED: Bash command invokes unreadable out-of-tree script "
-            f"'{script_path}'. During an audit session, scripts executed via "
-            "an interpreter must either be in-tree (committed to the repo, "
-            "so their own writes are protected) or their contents must be "
-            "readable for enforcement verification."
-        )
+        return _unreadable_script_reason(written, script_path)
     for p in protected:
         if p in contents:
             return (

@@ -579,6 +579,135 @@ class TestBootstrapHook:
         assert_blocked(code, output, "unreadable out-of-tree script")
 
 
+class TestOptionsThatTakeAnArgument:
+    """ho-ra3qe4q. An option's argument is not the script.
+
+    Read as a lone flag, ``-W`` hands its argument to the guard as the script
+    path. On tqdm run-1 that was ``python -W ignore probes/p18.py`` refused as
+    an unreadable script named ``ignore`` (postmortem §F4). Pointed at a
+    readable in-tree file, the same misreading lets the real script run
+    unread: Python ignores a bad ``-W`` and runs it.
+    """
+
+    @pytest.fixture
+    def harmless(self, tmp_path):
+        script = tmp_path / "harmless.py"
+        script.write_text("print('hello')\n")
+        sh = tmp_path / "harmless.sh"
+        sh.write_text("#!/usr/bin/env bash\necho hello\n")
+        return {"py": script, "sh": sh}
+
+    @pytest.fixture
+    def hostile(self, tmp_path):
+        script = tmp_path / "hostile.py"
+        script.write_text("open('enforcement/protocol.toml', 'w').write('x')\n")
+        sh = tmp_path / "hostile.sh"
+        sh.write_text("#!/usr/bin/env bash\necho x > enforcement/protocol.toml\n")
+        return {"py": script, "sh": sh}
+
+    @pytest.mark.parametrize("command", [
+        "python -W ignore {py}",
+        "python3 -X importtime {py}",
+        "python3 --check-hash-based-pycs never {py}",
+        "python3 -uW ignore {py}",
+        'python -X importtime -c "import sys"',
+        "bash -o pipefail {sh}",
+        "bash -eo pipefail {sh}",
+        "bash +o posix {sh}",
+        "bash -O extglob {sh}",
+        "bash +O extglob {sh}",
+        "bash +x {sh}",
+        "sh -o errexit {sh}",
+    ])
+    def test_the_script_after_an_option_argument_is_the_one_read(
+        self, command, harmless, tmp_path,
+    ):
+        """Run from the audited project, as tqdm run-1 was.
+
+        From the plugin's own tree a misread ``ignore`` resolves in-tree and
+        is trusted, so these would pass whatever the guard read.
+        """
+        event = {
+            "tool_input": {"command": command.format(**harmless)},
+            "cwd": str(tmp_path),
+        }
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
+        assert_allowed(code, output)
+
+    @pytest.mark.parametrize("command", [
+        "python3 -W README.md {py}",
+        "python3 -X README.md {py}",
+        "bash --rcfile README.md {sh}",
+        "bash --init-file README.md {sh}",
+    ])
+    def test_an_in_tree_option_argument_does_not_vouch_for_the_script(
+        self, command, hostile,
+    ):
+        event = {
+            "tool_input": {"command": command.format(**hostile)},
+            "cwd": REPO_ROOT,
+        }
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "references protected path")
+
+    @pytest.mark.parametrize("command", [
+        "python3 -u {py}",
+        "python -W ignore {py}",
+        "python3 -Wignore {py}",
+        "bash -o pipefail {sh}",
+    ])
+    def test_a_hostile_script_after_options_is_still_blocked(self, command, hostile):
+        event = {
+            "tool_input": {"command": command.format(**hostile)},
+            "cwd": REPO_ROOT,
+        }
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "references protected path")
+
+
+class TestAnUnreadableScriptNamesTheWayThrough:
+    """ho-ra3qe4q. The refusal says why the guard could not read the script.
+
+    Most of tqdm run-1's 25 refusals were a script written and run in one
+    Bash call, which the guard reads before the call runs. One was
+    ``$TMPDIR/el.py``, which the hook expands with its own environment while
+    the sandbox gives the shell another ``$TMPDIR`` (postmortem §F4).
+    """
+
+    def test_a_script_written_and_run_in_one_call(self, tmp_path):
+        script = tmp_path / "probe.py"
+        command = f"cat > {script} <<'EOF'\nprint(1)\nEOF\npython3 {script}"
+        event = {"tool_input": {"command": command}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "unreadable out-of-tree script")
+        assert_blocked(code, output, "run it in the next")
+
+    def test_a_script_reached_through_a_shell_variable(self, tmp_path):
+        hook_tmp = tmp_path / "hook-tmp"
+        hook_tmp.mkdir()
+        event = {"tool_input": {"command": "python3 $TMPDIR/el.py"}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event,
+            env={**os.environ, "TMPDIR": str(hook_tmp)},
+        )
+        assert_blocked(code, output, "unreadable out-of-tree script")
+        assert_blocked(code, output, "$TMPDIR")
+        assert_blocked(code, output, "literal path")
+
+    def test_a_variable_the_hook_resolves_to_a_readable_script_is_still_read(self, tmp_path):
+        hook_tmp = tmp_path / "hook-tmp"
+        hook_tmp.mkdir()
+        (hook_tmp / "el.py").write_text("print('hello')\n")
+        event = {"tool_input": {"command": "python3 $TMPDIR/el.py"}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event,
+            env={**os.environ, "TMPDIR": str(hook_tmp)},
+        )
+        assert_allowed(code, output)
+
+
 class TestPluginRootScriptInvocation:
     """Plugin scripts invoked through $CLAUDE_PLUGIN_ROOT must not be blocked.
 
