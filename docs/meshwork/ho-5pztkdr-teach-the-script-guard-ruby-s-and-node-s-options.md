@@ -1,0 +1,41 @@
+---
+id: ho-5pztkdr
+title: Teach the script guard ruby's and node's options that take an argument
+status: open
+category: fixes
+discovered-from: ho-ra3qe4q
+verify: "all(contains tests/test_sahjhan_integration.py /ruby -r/, contains tests/test_sahjhan_integration.py /node -r/)"
+docs:
+  - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f4-the-script-guard-misreads-interpreter-flags
+seq: 37
+created: 2026-10-27T23:47Z
+---
+
+Found while doing ho-ra3qe4q, which taught `_script_path_from_command` the
+argument-taking options of python and bash/sh (`_OPTION_ARGS`, from each
+one's `--help`). ruby and node, the other two `_SCRIPT_INTERPS`, still read
+an option's argument as the script. That is a bypass as well as a false
+block. Run on this machine (ruby 2.6.10, node v24.21.0):
+
+```
+ruby -r /x/benign.rb /x/real.rb   -> prints "benign" then "REAL RUBY RAN"
+node -r /x/benign.js /x/real.js   -> prints "benign" then "REAL NODE RAN"
+_script_path_from_command(…)      -> benign.rb / benign.js
+```
+
+The guard reads the decoy. An in-tree decoy is trusted unread, and the real
+script runs unchecked.
+
+ruby takes a separate argument after `-r`, `-I`, `-C` and `-E` (its `--help`
+shows the glued forms). node's `--help` lists 64 options that take a value
+(`-r/--require`, `--import`, `-C/--conditions`, `--loader`, …), and that list
+moves with node releases. A hand-copied table will drift. Decide how the
+table stays true before building one. `-p/--print` also evaluates code like
+`-e`, and `_INTERP_INLINE_FLAGS` does not list it.
+
+Shape: `TestOptionsThatTakeAnArgument` in tests/test_sahjhan_integration.py.
+A hostile script after `-r <in-tree file>` is blocked, and a harmless one
+after each option is allowed, run from the audited project's cwd. RED first.
+
+## log
+- 2026-10-27T23:47Z created

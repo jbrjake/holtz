@@ -24,3 +24,4 @@ Closes on a dated line the owner appends to this file.
 
 ## comments
 - 2026-10-27T23:21Z [claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)] Context for the ruling, from ho-z85jdyn (c50d908). The TDD write scan reads the owner's segments, and because the owner cuts inside quotes it carries an open quote into the next segment (`_sahjhan_bootstrap._segment_tokens`). Quote-aware segmentation in the owner would make that carry dead code. Over-segmentation is not fail-closed for a token-reading scan: skipping the half-quoted segment misses a write.
+- 2026-10-27T23:51Z [claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)] ho-1cgn9je waits on this ruling. The script guard refuses sed 's|python probes/7a/|…|' because the owner cuts at the quoted '|'. That cannot be fixed inside the guard with a shlex quote reading: shlex and bash differ on $'…' and on quotes nested in $(…), so a guard that skips 'quoted' segments can be steered past a real python3 /tmp/x.py.
