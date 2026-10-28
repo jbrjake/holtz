@@ -12,15 +12,25 @@ from git_env import scrubbed_env  # noqa: E402
 HOOK_PATH = Path(__file__).parent.parent / "git-hooks" / "post-commit"
 
 
+def _env() -> dict[str, str]:
+    """`scrubbed_env()` without the suite's own coverage settings either.
+
+    Under `--cov`, conftest exports `COVERAGE_FILE` and `COVERAGE_PROCESS_START`
+    at this repo's database. Left in place, the fixture's `coverage run` and
+    the tmp repo's post-commit both use holtz's `.coverage` instead of their own.
+    """
+    return {k: v for k, v in scrubbed_env().items() if not k.startswith(("COVERAGE_", "COV_CORE_"))}
+
+
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=scrubbed_env()
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=_env()
     )
 
 
 def _setup_git_repo(tmp_path: Path, version: str = "0.4.0") -> Path:
     """Create a minimal git repo with plugin.json and the commit-msg hook installed."""
-    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True, env=scrubbed_env())
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True, env=_env())
     _git(tmp_path, "config", "user.email", "test@test.com")
     _git(tmp_path, "config", "user.name", "Test")
 
@@ -51,7 +61,7 @@ def _make_commit(repo: Path, msg: str, touch_file: str = "dummy.txt", body: str 
     cmd = ["git", "-C", str(repo), "commit", "-m", msg]
     if body:
         cmd.extend(["-m", body])
-    return subprocess.run(cmd, capture_output=True, text=True, env=scrubbed_env())
+    return subprocess.run(cmd, capture_output=True, text=True, env=_env())
 
 
 def _get_version(repo: Path) -> str:
@@ -223,7 +233,7 @@ def _coverage_repo(tmp_path: Path, pyproject: str = '[tool.coverage.report]\ninc
     _git(repo, "commit", "-m", "chore: add the measured module")
     subprocess.run(
         [sys.executable, "-m", "coverage", "run", "run.py"],
-        cwd=repo, check=True, capture_output=True, env=scrubbed_env(),
+        cwd=repo, check=True, capture_output=True, env=_env(),
     )
     measured = (repo / ".coverage").stat().st_mtime
     os.utime(repo / "src" / "mod.py", (measured - 100, measured - 100))
@@ -280,7 +290,7 @@ class TestCoverageBadge:
         _git(repo, "add", "src/new.py")
         result = subprocess.run(
             ["git", "-C", str(repo), "commit", "-m", "chore: add a module"],
-            capture_output=True, text=True, env=scrubbed_env(),
+            capture_output=True, text=True, env=_env(),
         )
         assert result.returncode == 0, result.stderr
         assert "coverage-90%25" in _committed_readme(repo)
