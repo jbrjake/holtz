@@ -5,7 +5,7 @@ category: rulings
 labels: [owner-call]
 seq: 115
 parent: "ho-z4x8jgy"
-relates: ["ho-0mvwg8q"]
+relates: [ho-0mvwg8q, ho-w0gs9mn]
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f1-concurrent-finding-writes-record-permanent-violations
 status: open
