@@ -9,6 +9,36 @@ docs:
 verify: lacks skills/holtz/references/phase-audit.md /Report completion by writing docs\/holtz\/justine\/SUMMARY\.md/
 status: open
 created: 2026-10-22T18:05Z
+handoff: |
+  Not started. It waits on the owner's choice between two routes, put to
+  Jon on 2026-10-28.
+  
+  **Established** (comment of 2026-10-28, Claude Code 2.1.312). The Write
+  tool
+  refuses a subagent Write when the basename matches
+  `/^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$/i`. The directory plays no
+  part.
+  Confirmed in the binary and by a probe subagent over 12 names.
+  
+  **Route A, rename.** Give Justine's file a basename outside the pattern,
+  for
+  example `docs/holtz/justine/JUSTINE-SUMMARY.md`, in `phase-audit.md:15`,
+  `justine-skill.md:54/151/174/193`, `status-file-format.md:42` and
+  `recommendation-escalation.md:11`. It keeps working only while the
+  harness's
+  regex stays as it is.
+  
+  **Route B, the body's default.** Justine returns the summary as her
+  final
+  report, and the orchestrator writes `docs/holtz/justine/SUMMARY.md` from
+  it, so
+  the prior-run check at `justine-skill.md:151` still finds it.
+  
+  Either is a skill-file change. It needs contract tests and
+  `python3 scripts/contract_gate.py` in the same commit, typed `fix:`. The
+  verify
+  wants the dispatch prompt's "Report completion by writing
+  docs/holtz/justine/SUMMARY.md" gone from phase-audit.md.
 ---
 Claude Code 2.1.305 refused Justine's `Write` of
 `docs/holtz/justine/SUMMARY.md` with `Subagents should return findings as text,
@@ -29,6 +59,7 @@ in the same commit, typed `fix:`.
 
 ## log
 - 2026-10-22T18:05Z created
+- 2026-10-28T18:27Z handoff by claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)
 
 ## comments
 - 2026-10-28T17:48Z [claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)] Trigger established against the installed binary, Claude Code 2.1.312 (`~/.local/share/claude/versions/2.1.312`), by reading it and by running it.
