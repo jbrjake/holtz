@@ -17,7 +17,7 @@
 "hooks/stop_hook.py" = "sha256:d7bed734924015989212e27f7fc80deafa2435e1c439f4bd2ee156540dc152b4"
 "hooks/primer.py" = "sha256:ad48327a5ea98ad434789ead5cc6844986b9b16d611a38d66f1268d74cc5f893"
 "hooks/sandbox_control.py" = "sha256:b59ae0b47c79f23ddb4fe9b0e9a7c5d6d369054c6254101a33b813c1caefc38d"
-"hooks/session_start.py" = "sha256:9796960aa13d9b0209544ca151f47d952ad3b4c19f94801c7cc70d6abdc37426"
+"hooks/session_start.py" = "sha256:23b0b6b6d4e1cff22ef5fa482481b41337ba10a67c55a43132bd54506e1ed3a4"
 "hooks/pre_tool_hook.py" = "sha256:1445ff3b039a57e87015a745be549d2e65469877c301c3d67490a395de860980"
 "hooks/post_tool_hook.py" = "sha256:669229f3f6c08434a4adaacef6ac2e29007fa4fb9ba76442f5bff0e68625c8be"
 "hooks/commit_gate.py" = "sha256:67f1ec67935b37d1ea5c09164e54382e0f56eeed3f93c0530fab0d84e2016189"
