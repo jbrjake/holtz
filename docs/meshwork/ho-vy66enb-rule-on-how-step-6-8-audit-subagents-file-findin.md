@@ -27,3 +27,6 @@ Closes on a dated line the owner appends to this file.
 
 ## log
 - 2026-10-22T18:05Z created
+
+## comments
+- 2026-10-28T17:48Z [claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)] Input from ho-w0gs9mn's probe of Claude Code 2.1.312. The Write tool refuses any subagent Write whose basename matches /^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$/i ('Subagents should return findings as text, not write report files'). phase-audit.md Step 7 tells test-audit subagents to write findings 'directly to a temp file' and names no file. A subagent that picks findings-batch1.md, or FINDINGS.md, is refused. If the ruling keeps file writes, the skill file has to name the file outside that pattern.
