@@ -7,7 +7,7 @@ parent: "ho-z4x8jgy"
 to: sahjhan
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f1-concurrent-finding-writes-record-permanent-violations
-status: open
+status: done
 created: 2026-10-22T18:05Z
 verify: contains docs/meshwork/ho-0mvwg8q-make-sahjhan-s-render-and-manifest-seal-atomic-a.md /^- 2026-\d\d-\d\d answered by sahjhan v\d+\.\d+\.\d+/
 ---
@@ -40,5 +40,9 @@ the same lock shared. The test runs N concurrent `event` writers, some with
 them. It asserts that verify never fails and that the final manifest matches
 every rendered file.
 
+- 2026-10-28 answered by sahjhan v0.28.3 (sahjhan#sj-1zq2xr5, fix `49277b9`,
+  an ancestor of the `v0.28.3` tag)
+
 ## log
 - 2026-10-22T18:05Z created
+- 2026-10-28T17:17Z open→done — verify exit 0 @ 01b7511+3
