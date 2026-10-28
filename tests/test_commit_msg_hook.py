@@ -1,17 +1,28 @@
-"""Tests for the post-commit git hook version bumping logic."""
+"""Tests for the post-commit git hook: version bumping and the README badges."""
 
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from git_env import scrubbed_env  # noqa: E402
 
 HOOK_PATH = Path(__file__).parent.parent / "git-hooks" / "post-commit"
 
 
+def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=scrubbed_env()
+    )
+
+
 def _setup_git_repo(tmp_path: Path, version: str = "0.4.0") -> Path:
     """Create a minimal git repo with plugin.json and the commit-msg hook installed."""
-    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "test@test.com"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "Test"], check=True, capture_output=True)
+    subprocess.run(["git", "init", str(tmp_path)], check=True, capture_output=True, env=scrubbed_env())
+    _git(tmp_path, "config", "user.email", "test@test.com")
+    _git(tmp_path, "config", "user.name", "Test")
 
     # Create plugin.json
     plugin_dir = tmp_path / ".claude-plugin"
@@ -26,12 +37,8 @@ def _setup_git_repo(tmp_path: Path, version: str = "0.4.0") -> Path:
     hook_dest.symlink_to(HOOK_PATH.resolve())
 
     # Initial commit (without hook — use a no-bump prefix)
-    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True, capture_output=True)
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "commit", "-m", "chore: initial commit"],
-        check=True,
-        capture_output=True,
-    )
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-m", "chore: initial commit")
 
     return tmp_path
 
@@ -40,11 +47,11 @@ def _make_commit(repo: Path, msg: str, touch_file: str = "dummy.txt", body: str 
     """Create a file and commit with the given message. Returns the completed process."""
     dummy = repo / touch_file
     dummy.write_text(msg)
-    subprocess.run(["git", "-C", str(repo), "add", touch_file], check=True, capture_output=True)
+    _git(repo, "add", touch_file)
     cmd = ["git", "-C", str(repo), "commit", "-m", msg]
     if body:
         cmd.extend(["-m", body])
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, env=scrubbed_env())
 
 
 def _get_version(repo: Path) -> str:
@@ -183,3 +190,98 @@ class TestGuards:
         result = _make_commit(repo, "feat: bumps from disk version", "a.txt")
         assert result.returncode == 0
         assert _get_version(repo) == "1.1.0"
+
+
+_README = (
+    "![3 tests](https://img.shields.io/badge/tests-3_total-brightgreen.svg)\n"
+    "![90% coverage](https://img.shields.io/badge/coverage-90%25-brightgreen.svg)\n"
+)
+
+# Four statements, three run by _RUNNER: a fresh database reports 75%.
+_MODULE = "def a():\n    return 1\n\n\ndef b():\n    return 2\n"
+_RUNNER = "import sys\nsys.path.insert(0, 'src')\nimport mod\nmod.a()\n"
+
+
+def _coverage_repo(tmp_path: Path, pyproject: str = '[tool.coverage.report]\ninclude = ["src/*"]\n') -> Path:
+    """A repo whose `.coverage` measured `src/mod.py` at 75%, every source file older than it.
+
+    The hook reads coverage with `.venv/bin/python` when that exists, and the
+    system python3 has no coverage, so the repo's `.venv/bin/python` execs this
+    interpreter.
+    """
+    repo = _setup_git_repo(tmp_path)
+    (repo / "README.md").write_text(_README)
+    (repo / "pyproject.toml").write_text(pyproject)
+    (repo / "src").mkdir()
+    (repo / "src" / "mod.py").write_text(_MODULE)
+    (repo / "run.py").write_text(_RUNNER)
+    venv_python = repo / ".venv" / "bin" / "python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    venv_python.chmod(0o755)
+    _git(repo, "add", "README.md", "pyproject.toml", "src/mod.py", "run.py")
+    _git(repo, "commit", "-m", "chore: add the measured module")
+    subprocess.run(
+        [sys.executable, "-m", "coverage", "run", "run.py"],
+        cwd=repo, check=True, capture_output=True, env=scrubbed_env(),
+    )
+    measured = (repo / ".coverage").stat().st_mtime
+    os.utime(repo / "src" / "mod.py", (measured - 100, measured - 100))
+    return repo
+
+
+def _committed_readme(repo: Path) -> str:
+    return _git(repo, "show", "HEAD:README.md").stdout
+
+
+class TestCoverageBadge:
+    """The coverage badge moves only on a `.coverage` that measured the tree being committed.
+
+    coverage.py maps a database's line numbers onto whatever source is on disk,
+    so a database older than the source reports statements added since as missed.
+    """
+
+    def test_fresh_database_moves_the_coverage_badge(self, tmp_path: Path) -> None:
+        repo = _coverage_repo(tmp_path)
+        result = _make_commit(repo, "chore: unrelated", "a.txt")
+        assert result.returncode == 0, result.stderr
+        assert "coverage-75%25" in _committed_readme(repo)
+
+    def test_source_edited_after_the_run_leaves_the_coverage_badge(self, tmp_path: Path) -> None:
+        repo = _coverage_repo(tmp_path)
+        measured = (repo / ".coverage").stat().st_mtime
+        os.utime(repo / "src" / "mod.py", (measured + 100, measured + 100))
+        result = _make_commit(repo, "chore: unrelated", "a.txt")
+        assert result.returncode == 0, result.stderr
+        assert "coverage-90%25" in _committed_readme(repo)
+        assert "src/mod.py" in result.stderr
+
+    def test_without_include_a_non_python_edit_moves_the_coverage_badge(self, tmp_path: Path) -> None:
+        # The report then covers run.py too: seven of eight statements, which
+        # its TOTAL line rounds to 88%.
+        repo = _coverage_repo(tmp_path, pyproject="")
+        result = _make_commit(repo, "chore: unrelated", "a.txt")
+        assert result.returncode == 0, result.stderr
+        assert "coverage-88%25" in _committed_readme(repo)
+
+    def test_without_include_any_tracked_source_edit_leaves_the_coverage_badge(self, tmp_path: Path) -> None:
+        repo = _coverage_repo(tmp_path, pyproject="")
+        measured = (repo / ".coverage").stat().st_mtime
+        os.utime(repo / "src" / "mod.py", (measured + 100, measured + 100))
+        result = _make_commit(repo, "chore: unrelated", "a.txt")
+        assert result.returncode == 0, result.stderr
+        assert "coverage-90%25" in _committed_readme(repo)
+        assert "src/mod.py" in result.stderr
+
+    def test_source_file_added_after_the_run_leaves_the_coverage_badge(self, tmp_path: Path) -> None:
+        # The database never saw src/new.py, so its report omits it entirely.
+        repo = _coverage_repo(tmp_path)
+        (repo / "src" / "new.py").write_text("def c():\n    return 3\n")
+        _git(repo, "add", "src/new.py")
+        result = subprocess.run(
+            ["git", "-C", str(repo), "commit", "-m", "chore: add a module"],
+            capture_output=True, text=True, env=scrubbed_env(),
+        )
+        assert result.returncode == 0, result.stderr
+        assert "coverage-90%25" in _committed_readme(repo)
+        assert "src/new.py" in result.stderr
