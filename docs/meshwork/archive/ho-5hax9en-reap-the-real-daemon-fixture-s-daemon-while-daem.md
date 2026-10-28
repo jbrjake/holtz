@@ -1,7 +1,7 @@
 ---
 id: ho-5hax9en
 title: "Reap the real_daemon fixture's daemon while daemon stop waits, not after its 5 s poll"
-status: open
+status: done
 category: fixes
 verify: contains tests/conftest.py /stopper = subprocess\.Popen/
 docs:
@@ -37,3 +37,8 @@ process that runs `daemon stop`.
 
 ## log
 - 2026-10-28T17:42Z created
+- 2026-10-28T17:56Z open→doing — claimed by claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)
+- 2026-10-28T18:02Z doing→done — verify exit 0 @ 7f756a5+1
+
+## comments
+- 2026-10-28T18:02Z [claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)] Done in 7f756a5. Teardown went from 5.01 s to 0.12–0.15 s. tests/test_worktree_boundary.py's daemon fixture had the identical teardown and got the same change. The 19 targeted files from d83f94c plus test_worktree_boundary.py: 704 passed in 2:10, against 9:18 for 693 before.
