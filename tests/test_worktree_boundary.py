@@ -286,12 +286,21 @@ def worktree_daemon(monkeypatch):
         "home": home,
     }
 
-    with contextlib.suppress(subprocess.TimeoutExpired, OSError):
-        subprocess.run(
+    # The daemon is this process's child: reap it while `daemon stop` polls
+    # `kill(pid, 0)`, which a zombie answers until reaped.
+    with contextlib.suppress(OSError):
+        stopper = subprocess.Popen(
             [binary, "--config-dir", config_dir, "daemon", "stop"],
-            cwd=project_root, timeout=5, capture_output=True,
-            env=_clean_env(HOME=home, SAHJHAN_DAEMON_SOCKET=sock_path),
+            cwd=project_root, env=_clean_env(HOME=home, SAHJHAN_DAEMON_SOCKET=sock_path),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            proc.wait(timeout=5)
+        try:
+            stopper.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            stopper.kill()
+            stopper.wait()
     if proc.poll() is None:
         proc.send_signal(signal.SIGTERM)
         with contextlib.suppress(subprocess.TimeoutExpired):
