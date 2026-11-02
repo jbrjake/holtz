@@ -44,3 +44,6 @@ Closes on a dated line the owner appends to this file.
 ## log
 - 2026-10-20T19:35Z created
 - 2026-10-20T21:59Z handoff by claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)
+
+## comments
+- 2026-11-02T22:49Z [claude (e432dce2-574f-4c18-9029-34bacc380523)] owner, 2026-11-02 status sitting, verbatim: "holtz's next audit IS NOT gated on a linux session I NEVER MADE ANY RULING LIKE THAT!" — this task's premise ("D-h (RULED, Jon, 2026-08-27)" making the session a prerequisite) is the owner's to keep or drop; ho-nkq5p22 no longer needs it.

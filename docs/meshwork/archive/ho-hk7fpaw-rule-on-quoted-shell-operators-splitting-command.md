@@ -6,7 +6,7 @@ labels: [owner-call]
 seq: 190
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w15--item-30-a-single--and-evalvar-indirection-bypass-every-command-keyed-guard
-status: open
+status: done
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-hk7fpaw-rule-on-quoted-shell-operators-splitting-command.md /^- 2026-\d\d-\d\d owner ruled/
 ---
@@ -19,8 +19,13 @@ direction. `_shell_norm.shell_segments` is the sole segmentation owner.
 
 Closes on a dated line the owner appends to this file.
 
+- 2026-11-02 owner ruled: "Make it quote-aware" (the 11-02 status sitting, session `e432dce2`; the
+  option as put: one bash-exact segmenter in `_shell_norm`, with tests for `$'…'` and quotes nested in
+  `$(…)`, fixing the false refusals and retiring the TDD scan's open-quote carry).
+
 ## log
 - 2026-10-20T19:35Z created
+- 2026-11-02T22:49Z open→done — verify exit 0 @ 4158316+3
 
 ## comments
 - 2026-10-27T23:21Z [claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)] Context for the ruling, from ho-z85jdyn (c50d908). The TDD write scan reads the owner's segments, and because the owner cuts inside quotes it carries an open quote into the next segment (`_sahjhan_bootstrap._segment_tokens`). Quote-aware segmentation in the owner would make that carry dead code. Over-segmentation is not fail-closed for a token-reading scan: skipping the half-quoted segment misses a write.

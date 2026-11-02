@@ -32,3 +32,6 @@ and this closes with a test. If it rules against, this closes as won't-fix.
 
 ## log
 - 2026-10-27T23:47Z created
+
+## comments
+- 2026-11-02T22:49Z [claude (e432dce2-574f-4c18-9029-34bacc380523)] ho-hk7fpaw is ruled (2026-11-02): "Make it quote-aware" — the fix for the quoted sed lands in _shell_norm.shell_segments as one bash-exact segmenter, not inside the script guard.
