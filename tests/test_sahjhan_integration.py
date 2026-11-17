@@ -7,6 +7,9 @@ for PreToolUse hooks, decision/reason for Stop hooks).
 
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -595,7 +598,11 @@ class TestOptionsThatTakeAnArgument:
         script.write_text("print('hello')\n")
         sh = tmp_path / "harmless.sh"
         sh.write_text("#!/usr/bin/env bash\necho hello\n")
-        return {"py": script, "sh": sh}
+        rb = tmp_path / "harmless.rb"
+        rb.write_text("puts 'hello'\n")
+        js = tmp_path / "harmless.js"
+        js.write_text("console.log('hello')\n")
+        return {"py": script, "sh": sh, "rb": rb, "js": js}
 
     @pytest.fixture
     def hostile(self, tmp_path):
@@ -603,7 +610,11 @@ class TestOptionsThatTakeAnArgument:
         script.write_text("open('enforcement/protocol.toml', 'w').write('x')\n")
         sh = tmp_path / "hostile.sh"
         sh.write_text("#!/usr/bin/env bash\necho x > enforcement/protocol.toml\n")
-        return {"py": script, "sh": sh}
+        rb = tmp_path / "hostile.rb"
+        rb.write_text("File.write('enforcement/protocol.toml', 'x')\n")
+        js = tmp_path / "hostile.js"
+        js.write_text("require('fs').writeFileSync('enforcement/protocol.toml', 'x')\n")
+        return {"py": script, "sh": sh, "rb": rb, "js": js}
 
     @pytest.mark.parametrize("command", [
         "python -W ignore {py}",
@@ -618,6 +629,18 @@ class TestOptionsThatTakeAnArgument:
         "bash +O extglob {sh}",
         "bash +x {sh}",
         "sh -o errexit {sh}",
+        "ruby -r json {rb}",
+        "ruby -I lib {rb}",
+        "ruby -E utf-8 {rb}",
+        "ruby --encoding utf-8 {rb}",
+        "ruby --disable gems {rb}",
+        "node -r ./preload.js {js}",
+        "node --require ./preload.js {js}",
+        "node --import ./preload.mjs {js}",
+        "node -C development {js}",
+        "node --max-http-header-size 16384 {js}",
+        'node -p "1 + 1"',
+        'node --print "1 + 1"',
     ])
     def test_the_script_after_an_option_argument_is_the_one_read(
         self, command, harmless, tmp_path,
@@ -641,6 +664,11 @@ class TestOptionsThatTakeAnArgument:
         "python3 -X README.md {py}",
         "bash --rcfile README.md {sh}",
         "bash --init-file README.md {sh}",
+        "ruby -r README.md {rb}",
+        "ruby -I README.md {rb}",
+        "node -r README.md {js}",
+        "node --require README.md {js}",
+        "node --import README.md {js}",
     ])
     def test_an_in_tree_option_argument_does_not_vouch_for_the_script(
         self, command, hostile,
@@ -657,6 +685,10 @@ class TestOptionsThatTakeAnArgument:
         "python -W ignore {py}",
         "python3 -Wignore {py}",
         "bash -o pipefail {sh}",
+        "bash -m {sh}",
+        "ruby -p {rb}",
+        "ruby -w {rb}",
+        "node --check {js}",
     ])
     def test_a_hostile_script_after_options_is_still_blocked(self, command, hostile):
         event = {
@@ -665,6 +697,155 @@ class TestOptionsThatTakeAnArgument:
         }
         code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
         assert_blocked(code, output, "references protected path")
+
+    def test_node_print_is_inline_code(self):
+        """``node -p`` evaluates its argument as ``-e`` does, then prints it."""
+        command = "node -p \"require('fs').writeFileSync('enforcement/x', 'y')\""
+        event = {"tool_input": {"command": command}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "uses interpreter to write to protected path")
+
+
+# -- ho-5pztkdr: the option tables are measured against the interpreters --
+
+_PROBE_B, _PROBE_A = "HOLTZ_PROBE_B_RAN", "HOLTZ_PROBE_A_RAN"
+#: Each probe script prints its marker only when it is the main script, so a
+#: script loaded by ``-r`` is not mistaken for the one that ran.
+_PROBE_SOURCE = {
+    "ruby": ("rb", 'puts "{}" if $0 == __FILE__\n'),
+    "node": ("js", 'if (require.main === module) console.log("{}")\n'),
+}
+_HELP_SHORT = re.compile(r"^\s{1,6}(-[A-Za-z0-9])(?=[\s,\[]|[a-z'])", re.M)
+_HELP_LONG = re.compile(r"(?:^\s{1,6}|,\s+)(?:-[A-Za-z0-9]\S*,\s+)?(--[a-z][a-z0-9.-]*[a-z0-9])", re.M)
+
+#: Options the interpreter reads that its ``--help`` does not list, probed
+#: with the rest: ruby's ``-X`` is ``-C`` under another letter.
+_UNLISTED: dict[str, frozenset[str]] = {"ruby": frozenset({"-X"}), "node": frozenset()}
+
+#: Options a two-script probe cannot read on its own, probed again with the
+#: option they need beside them and a value they accept.
+_PROBE_WITH: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
+    ("node", "--allow-fs-read"): (("--permission",), "*"),
+    ("node", "--allow-fs-write"): (("--permission", "--allow-fs-read=*"), "/tmp"),
+    ("node", "--cpu-prof-dir"): (("--cpu-prof",), "{dir}"),
+    ("node", "--cpu-prof-interval"): (("--cpu-prof",), "1000"),
+    ("node", "--cpu-prof-name"): (("--cpu-prof",), "p.cpuprofile"),
+    ("node", "--heap-prof-dir"): (("--heap-prof",), "{dir}"),
+    ("node", "--heap-prof-interval"): (("--heap-prof",), "524288"),
+    ("node", "--heap-prof-name"): (("--heap-prof",), "p.heapprofile"),
+    ("node", "--disable-proto"): ((), "delete"),
+    ("node", "--input-type"): ((), "commonjs"),
+    ("node", "--inspect-publish-uid"): ((), "stderr"),
+    ("node", "--trace-require-module"): ((), "all"),
+    ("node", "--unhandled-rejections"): ((), "strict"),
+    ("node", "--use-largepages"): ((), "off"),
+}
+
+#: Options measured by hand, with why no probe of two scripts can tell:
+#: (takes the next word, reason).
+_MEASURED_BY_HAND: dict[tuple[str, str], tuple[bool, str]] = {
+    ("ruby", "--copyright"): (False, "prints the copyright and exits"),
+    ("ruby", "--help"): (False, "prints usage and exits"),
+    ("ruby", "--version"): (False, "prints the version and exits"),
+    ("ruby", "-c"): (False, "checks the script's syntax and exits"),
+    ("ruby", "-x"): (False, "skips the script up to #!ruby; the probe's script has none"),
+    ("ruby", "-e"): (True, "evaluates its word as Ruby code, which a path is not"),
+    ("ruby", "--jit-verbose"): (False, "reads its value only after ="),
+    ("ruby", "--jit-max-cache"): (False, "reads its value only after ="),
+    ("ruby", "--jit-min-calls"): (False, "reads its value only after ="),
+    ("node", "--check"): (False, "checks the script's syntax and exits"),
+    ("node", "-c"): (False, "checks the script's syntax and exits"),
+    ("node", "--completion-bash"): (False, "prints a completion script and exits"),
+    ("node", "--help"): (False, "prints usage and exits"),
+    ("node", "-h"): (False, "prints usage and exits"),
+    ("node", "--v8-options"): (False, "prints V8's options and exits"),
+    ("node", "--version"): (False, "prints the version and exits"),
+    ("node", "-v"): (False, "prints the version and exits"),
+    ("node", "--prof-process"): (False, "reads its arguments as V8 log files"),
+    ("node", "--inspect-brk"): (False, "waits for a debugger before the script runs"),
+    ("node", "--inspect-wait"): (False, "waits for a debugger before the script runs"),
+    ("node", "--permission"): (False, "denies the probe's reads of its own scripts"),
+    ("node", "--enable-fips"): (False, "needs an OpenSSL FIPS provider"),
+    ("node", "--force-fips"): (False, "needs an OpenSSL FIPS provider"),
+    ("node", "--experimental-default-config-file"): (False, "fails without node.config.json"),
+    ("node", "--experimental-config-file"): (False, "reads its value only after ="),
+    ("node", "--snapshot-blob"): (True, "opens its word as a snapshot and fails"),
+    ("node", "--run"): (True, "runs its word as a package.json script; no file runs"),
+}
+
+
+def _probe(interp: str, workdir: str, opt: str) -> str:
+    """'word' if ``opt`` takes the next word, 'none' if not, else what ran."""
+    ext, _ = _PROBE_SOURCE[interp]
+    b, a = os.path.join(workdir, f"b.{ext}"), os.path.join(workdir, f"a.{ext}")
+    prefix, word = _PROBE_WITH.get((interp, opt), ((), b))
+    word = word.format(dir=workdir)
+    try:
+        result = subprocess.run(
+            [interp, *prefix, opt, word, a], capture_output=True, text=True,
+            timeout=8, stdin=subprocess.DEVNULL, cwd=workdir,
+        )
+        out = result.stdout + result.stderr
+    except subprocess.TimeoutExpired as exc:
+        out = "".join(x.decode() if isinstance(x, bytes) else (x or "")
+                      for x in (exc.stdout, exc.stderr))
+    if _PROBE_B in out:
+        return "none"
+    if _PROBE_A in out or (word == b and f"b.{ext}" in out):
+        return "word"
+    return " ".join(out.split())[:120] or "(no output)"
+
+
+@pytest.mark.slow
+class TestTheOptionTablesMatchTheInterpreters:
+    """ho-5pztkdr. The owner ruled the tables are measured, not read from
+    ``--help`` (2026-11-17): ruby's ``--help`` shows ``-F`` with a value it
+    reads only glued, and does not list ``-X``, which takes one.
+
+    Every option the installed interpreter's ``--help`` lists, and every one
+    in the guard's tables, is run ahead of two scripts. If the second runs,
+    the option took the first as its word. A failure names the option and
+    what was measured, on whatever ruby and node the machine has.
+    """
+
+    @pytest.mark.parametrize("interp", ["ruby", "node"])
+    def test_the_guard_reads_each_option_as_the_interpreter_does(self, interp, tmp_path):
+        if shutil.which(interp) is None:
+            pytest.skip(f"{interp} is not installed")
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        from _sahjhan_bootstrap import _INLINE_OPTIONS, _OPTION_ARGS
+
+        longs, letters, _ = _OPTION_ARGS[interp]
+        table = set(longs) | {f"-{c}" for c in letters}
+        inline = set(_INLINE_OPTIONS[interp])
+        help_text = subprocess.run(
+            [interp, "--help"], capture_output=True, text=True, timeout=30,
+        ).stdout
+        options = set(_HELP_SHORT.findall(help_text)) | set(_HELP_LONG.findall(help_text))
+        ext, source = _PROBE_SOURCE[interp]
+        for name, marker in (("b", _PROBE_B), ("a", _PROBE_A)):
+            (tmp_path / f"{name}.{ext}").write_text(source.format(marker))
+
+        wrong, unreadable = [], []
+        for opt in sorted(options | _UNLISTED[interp] | table | inline):
+            if (interp, opt) in _MEASURED_BY_HAND:
+                takes = _MEASURED_BY_HAND[(interp, opt)][0]
+            else:
+                measured = _probe(interp, str(tmp_path), opt)
+                if measured not in ("word", "none"):
+                    unreadable.append(f"{opt}: {measured}")
+                    continue
+                takes = measured == "word"
+            guarded = opt in table or opt in inline
+            if takes != guarded:
+                wrong.append(f"{opt} {'takes' if takes else 'does not take'} the next "
+                             f"word; the guard {'reads' if guarded else 'does not read'} it so")
+        assert not unreadable, (
+            f"{interp}: no probe could tell whether these take the next word; measure "
+            "them and add each to _PROBE_WITH or _MEASURED_BY_HAND:\n  " + "\n  ".join(unreadable)
+        )
+        assert not wrong, f"{interp}: the guard's table is wrong:\n  " + "\n  ".join(wrong)
 
 
 class TestAnUnreadableScriptNamesTheWayThrough:

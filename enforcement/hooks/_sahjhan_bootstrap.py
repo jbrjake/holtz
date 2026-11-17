@@ -133,7 +133,7 @@ _INTERP_INLINE_FLAGS: dict[str, tuple[str, ...]] = {
     "bash ":    (" -c ",),
     "sh ":      (" -c ",),
     "ruby ":    (" -e ",),
-    "node ":    (" -e ", " --eval "),
+    "node ":    (" -e ", " --eval ", " -p ", " --print "),
 }
 
 
@@ -149,11 +149,62 @@ _SCRIPT_INTERPS = {"python", "python3", "bash", "sh", "ruby", "node"}
 # the guard never reads.
 _PY_OPTION_ARGS = (frozenset({"--check-hash-based-pycs"}), "WX", "-")
 _SH_OPTION_ARGS = (frozenset({"--init-file", "--rcfile"}), "oO", "-+")
+# ruby's and node's are measured, not read from --help: each option was run
+# ahead of two scripts to see which one ran, and
+# test_sahjhan_integration.py::TestTheOptionTablesMatchTheInterpreters runs
+# the same measurement against the installed ruby and node. ruby's --help
+# shows -F with a value it reads only glued, and does not list -X, which
+# takes one.
+_RUBY_OPTION_ARGS = (
+    frozenset({"--disable", "--dump", "--enable", "--encoding", "--external-encoding",
+               "--internal-encoding"}),
+    "CEIrX", "-",
+)
+_NODE_OPTION_ARGS = (
+    frozenset({
+        "--allow-fs-read", "--allow-fs-write", "--build-snapshot-config", "--conditions",
+        "--cpu-prof-dir", "--cpu-prof-interval", "--cpu-prof-name", "--debug-port",
+        "--diagnostic-dir", "--disable-proto", "--disable-warning", "--dns-result-order",
+        "--env-file", "--env-file-if-exists", "--experimental-loader",
+        "--experimental-package-map", "--experimental-sea-config",
+        "--experimental-test-isolation", "--experimental-test-tag-filter",
+        "--heap-prof-dir", "--heap-prof-interval", "--heap-prof-name",
+        "--heapsnapshot-near-heap-limit", "--heapsnapshot-signal", "--icu-data-dir",
+        "--import", "--input-type", "--inspect-port", "--inspect-publish-uid", "--loader",
+        "--localstorage-file", "--max-http-header-size", "--max-old-space-size-percentage",
+        "--network-family-autoselection-attempt-timeout", "--redirect-warnings",
+        "--report-dir", "--report-directory", "--report-filename", "--report-signal",
+        "--require", "--run", "--secure-heap", "--secure-heap-min", "--snapshot-blob",
+        "--test-concurrency", "--test-coverage-branches", "--test-coverage-exclude",
+        "--test-coverage-functions", "--test-coverage-include", "--test-coverage-lines",
+        "--test-global-setup", "--test-isolation", "--test-name-pattern",
+        "--test-random-seed", "--test-reporter", "--test-reporter-destination",
+        "--test-rerun-failures", "--test-shard", "--test-skip-pattern", "--test-timeout",
+        "--title", "--tls-cipher-list", "--tls-keylog", "--trace-event-categories",
+        "--trace-event-file-pattern", "--trace-require-module", "--unhandled-rejections",
+        "--use-largepages", "--v8-pool-size", "--watch-kill-signal", "--watch-path",
+    }),
+    "Cr", "-",
+)
 _OPTION_ARGS: dict[str, tuple[frozenset[str], str, str]] = {
     "python": _PY_OPTION_ARGS,
     "python3": _PY_OPTION_ARGS,
     "bash": _SH_OPTION_ARGS,
     "sh": _SH_OPTION_ARGS,
+    "ruby": _RUBY_OPTION_ARGS,
+    "node": _NODE_OPTION_ARGS,
+}
+
+# The options whose argument is the program itself (code or a module), so the
+# command line names no script file. Per interpreter: bash's -m is job control
+# and ruby's -p a loop, and either is followed by a script.
+_INLINE_OPTIONS: dict[str, frozenset[str]] = {
+    "python": frozenset({"-c", "-m"}),
+    "python3": frozenset({"-c", "-m"}),
+    "bash": frozenset({"-c"}),
+    "sh": frozenset({"-c"}),
+    "ruby": frozenset({"-e"}),
+    "node": frozenset({"-e", "--eval", "-p", "--print"}),
 }
 _NO_OPTION_ARGS: tuple[frozenset[str], str, str] = (frozenset(), "", "-")
 
@@ -197,10 +248,11 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
     if interp not in _SCRIPT_INTERPS:
         return None
     option_args = _OPTION_ARGS.get(interp, _NO_OPTION_ARGS)
+    inline = _INLINE_OPTIONS[interp]
     i = 1
     while i < len(tokens):
         tok = tokens[i]
-        if tok in {"-c", "-e", "--eval", "-m"}:
+        if tok in inline or (tok.startswith("--") and tok.split("=", 1)[0] in inline):
             return None
         if tok == "-":
             return None
