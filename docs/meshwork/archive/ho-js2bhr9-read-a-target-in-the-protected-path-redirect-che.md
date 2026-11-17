@@ -1,7 +1,7 @@
 ---
 id: ho-js2bhr9
 title: Read a >| target in the protected-path redirect check
-status: open
+status: done
 category: fixes
 discovered-from: ho-e7twdah
 verify: contains tests/test_shell_segmentation.py /date >\| enforcement/
@@ -30,3 +30,8 @@ and `>| /tmp/x` is not. RED first.
 
 ## log
 - 2026-11-17T22:37Z created
+- 2026-11-17T22:47Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-17T22:52Z doing→done — verify exit 0 @ f042e12+1
+
+## comments
+- 2026-11-17T22:52Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Closed by f042e12: the protected-path redirect check steps over the | of >|; the three spellings are denied through the hook.
