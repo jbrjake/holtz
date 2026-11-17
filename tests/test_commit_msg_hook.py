@@ -274,6 +274,14 @@ class TestCoverageBadge:
         assert result.returncode == 0, result.stderr
         assert "coverage-88%25" in _committed_readme(repo)
 
+    def test_a_fractional_total_rounds_as_the_report_does(self, tmp_path: Path) -> None:
+        """ho-t7ez9z9. With `precision = 2` the TOTAL line reads 87.50%, and the
+        badge rounds it to 88% as the report at precision 0 does."""
+        repo = _coverage_repo(tmp_path, pyproject="[tool.coverage.report]\nprecision = 2\n")
+        result = _make_commit(repo, "chore: unrelated", "a.txt")
+        assert result.returncode == 0, result.stderr
+        assert "coverage-88%25" in _committed_readme(repo)
+
     def test_without_include_any_tracked_source_edit_leaves_the_coverage_badge(self, tmp_path: Path) -> None:
         repo = _coverage_repo(tmp_path, pyproject="")
         measured = (repo / ".coverage").stat().st_mtime

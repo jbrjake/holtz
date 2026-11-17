@@ -49,6 +49,10 @@ include = [
     "enforcement/hooks/*",
     "enforcement/scripts/*",
 ]
+# pytest-cov rounds the total to this precision before it compares it with
+# --cov-fail-under, so at 0 a 79.6% total passes the 80% gate under a summary
+# line that says it missed.
+precision = 2
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

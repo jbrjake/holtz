@@ -65,7 +65,9 @@ for path in tracked.split("\0"):
         if [[ -n "$COV_NEWER" ]]; then
             echo "post-commit: coverage badge unchanged: .coverage is older than $(grep -c . <<< "$COV_NEWER") source file(s), ${COV_NEWER%%$'\n'*} first" >&2
         else
-            ACTUAL_COV=$($COV_PYTHON -m coverage report 2>/dev/null | grep '^TOTAL' | awk '{print int($NF)}' || echo "")
+            # Rounded, not truncated: at `precision = 2` the TOTAL line reads
+            # 90.78%, which the badge shows as 91%, as a precision-0 report does.
+            ACTUAL_COV=$($COV_PYTHON -m coverage report 2>/dev/null | grep '^TOTAL' | awk '{printf "%d\n", $NF + 0.5}' || echo "")
         fi
         if [[ -n "$ACTUAL_COV" ]]; then
             BADGE_COV=$(sed -n 's/.*coverage-\([0-9]*\)%25.*/\1/p' "$README" | head -1)
