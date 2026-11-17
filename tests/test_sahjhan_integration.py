@@ -698,6 +698,29 @@ class TestOptionsThatTakeAnArgument:
         code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
         assert_blocked(code, output, "references protected path")
 
+    @pytest.mark.parametrize("form", [
+        "ruby -C {dir} x.rb", "ruby -X {dir} x.rb", "ruby -C{dir} x.rb", "ruby -wC {dir} x.rb",
+    ])
+    def test_ruby_runs_its_script_from_the_c_directory(self, form, tmp_path):
+        """ho-4yjyr8b. ``-C dir`` moves to ``dir`` before ruby opens the
+        script, so ``x.rb`` is ``dir/x.rb``, not the in-tree path cwd names."""
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "x.rb").write_text("File.write('enforcement/protocol.toml', 'x')\n")
+        event = {"tool_input": {"command": form.format(dir=elsewhere)}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "references protected path")
+
+    def test_a_harmless_script_in_the_c_directory_is_read_there(self, tmp_path):
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "ok.rb").write_text("puts 'hello'\n")
+        event = {"tool_input": {"command": f"ruby -C {elsewhere} ok.rb"}, "cwd": str(tmp_path)}
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
+        assert_allowed(code, output)
+
     def test_node_print_is_inline_code(self):
         """``node -p`` evaluates its argument as ``-e`` does, then prints it."""
         command = "node -p \"require('fs').writeFileSync('enforcement/x', 'y')\""

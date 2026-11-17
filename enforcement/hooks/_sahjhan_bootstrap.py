@@ -249,6 +249,8 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
         return None
     option_args = _OPTION_ARGS.get(interp, _NO_OPTION_ARGS)
     inline = _INLINE_OPTIONS[interp]
+    # ruby's -C and -X move to a directory before ruby opens the script.
+    chdir = ""
     i = 1
     while i < len(tokens):
         tok = tokens[i]
@@ -257,9 +259,20 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
         if tok == "-":
             return None
         if tok.startswith(tuple(option_args[2])):
-            i += 2 if _takes_next_token(tok, option_args) else 1
+            takes = _takes_next_token(tok, option_args)
+            if interp == "ruby" and not tok.startswith("--"):
+                # The first letter that takes an argument takes the rest of
+                # the cluster, or the next word: ``-rCfoo`` requires ``Cfoo``.
+                for j, letter in enumerate(tok[1:], 1):
+                    if letter in option_args[1]:
+                        if letter in "CX":
+                            directory = tok[j + 1:] or (
+                                tokens[i + 1] if i + 1 < len(tokens) else "")
+                            chdir = os.path.join(chdir, directory)
+                        break
+            i += 2 if takes else 1
             continue
-        return tok
+        return os.path.join(chdir, tok) if chdir else tok
     return None
 
 
