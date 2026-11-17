@@ -7,38 +7,8 @@ parent: "ho-z4x8jgy"
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f5-the-harness-refuses-the-justine-summary-file
 verify: "all(lacks skills/holtz/references/phase-audit.md /Report completion by writing docs\\/holtz\\/justine\\/SUMMARY\\.md/, contains skills/holtz/references/phase-audit.md /docs\\/holtz\\/justine\\/JUSTINE-SUMMARY\\.md/)"
-status: open
+status: done
 created: 2026-10-22T18:05Z
-handoff: |
-  Not started. It waits on the owner's choice between two routes, put to
-  Jon on 2026-10-28.
-  
-  **Established** (comment of 2026-10-28, Claude Code 2.1.312). The Write
-  tool
-  refuses a subagent Write when the basename matches
-  `/^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$/i`. The directory plays no
-  part.
-  Confirmed in the binary and by a probe subagent over 12 names.
-  
-  **Route A, rename.** Give Justine's file a basename outside the pattern,
-  for
-  example `docs/holtz/justine/JUSTINE-SUMMARY.md`, in `phase-audit.md:15`,
-  `justine-skill.md:54/151/174/193`, `status-file-format.md:42` and
-  `recommendation-escalation.md:11`. It keeps working only while the
-  harness's
-  regex stays as it is.
-  
-  **Route B, the body's default.** Justine returns the summary as her
-  final
-  report, and the orchestrator writes `docs/holtz/justine/SUMMARY.md` from
-  it, so
-  the prior-run check at `justine-skill.md:151` still finds it.
-  
-  Either is a skill-file change. It needs contract tests and
-  `python3 scripts/contract_gate.py` in the same commit, typed `fix:`. The
-  verify
-  wants the dispatch prompt's "Report completion by writing
-  docs/holtz/justine/SUMMARY.md" gone from phase-audit.md.
 ---
 Claude Code 2.1.305 refused Justine's `Write` of
 `docs/holtz/justine/SUMMARY.md` with `Subagents should return findings as text,
@@ -60,6 +30,8 @@ in the same commit, typed `fix:`.
 ## log
 - 2026-10-22T18:05Z created
 - 2026-10-28T18:27Z handoff by claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)
+- 2026-11-17T22:39Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-17T22:45Z doing→done — verify exit 0 @ c833bf1+1
 
 ## comments
 - 2026-10-28T17:48Z [claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)] Trigger established against the installed binary, Claude Code 2.1.312 (`~/.local/share/claude/versions/2.1.312`), by reading it and by running it.
@@ -81,3 +53,4 @@ in the same commit, typed `fix:`.
   
   In the same skill files, only Justine's file matches. Holtz's own `docs/holtz/SUMMARY.md` is a sahjhan render (`renders.toml`), not a subagent Write.
 - 2026-11-17T22:38Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Owner ruled 2026-11-17 (session 6c8e018e), verbatim: "have justine rename her file, it's important she writes it not the prime holtz agent." Route: the rename. The orchestrator-writes default in the body is declined. Name: docs/holtz/justine/JUSTINE-SUMMARY.md, which the 2.1.312 probe wrote from a subagent.
+- 2026-11-17T22:45Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Closed by c833bf1: Justine writes docs/holtz/justine/JUSTINE-SUMMARY.md herself. On Claude Code 2.1.326 a subagent's Write of that name succeeded and of SUMMARY.md was refused (probe this session).

@@ -1,7 +1,7 @@
 ---
 id: ho-5pztkdr
 title: Teach the script guard ruby's and node's options that take an argument
-status: open
+status: doing
 category: fixes
 discovered-from: ho-ra3qe4q
 verify: "all(contains tests/test_sahjhan_integration.py /ruby -r/, contains tests/test_sahjhan_integration.py /node -r/)"
@@ -9,6 +9,7 @@ docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f4-the-script-guard-misreads-interpreter-flags
 seq: 37
 created: 2026-10-27T23:47Z
+claimed-by: claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
 ---
 
 Found while doing ho-ra3qe4q, which taught `_script_path_from_command` the
@@ -39,6 +40,7 @@ after each option is allowed, run from the audited project's cwd. RED first.
 
 ## log
 - 2026-10-27T23:47Z created
+- 2026-11-17T22:45Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
 
 ## comments
 - 2026-11-17T22:38Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Owner ruled 2026-11-17 (session 6c8e018e) on how the table stays true: "sure", to the proposal of a hand-written table for ruby and node plus a test that compares it with each installed interpreter's --help and fails when they differ (skipped where the interpreter is absent).
