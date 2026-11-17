@@ -155,7 +155,8 @@ def main() -> None:
             timeout=5,
             cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"session_start: sahjhan status failed: {type(exc).__name__}", file=sys.stderr)
         exit_ok()
 
     if result.returncode != 0:

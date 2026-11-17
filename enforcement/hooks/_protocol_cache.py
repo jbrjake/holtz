@@ -594,7 +594,8 @@ def query_named_rows(
             [binary, "--config-dir", config_dir, "query", sql, "--format", "json"],
             capture_output=True, text=True, timeout=5, cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"query_named_rows: {name} could not run: {type(exc).__name__}", file=sys.stderr)
         return None
     if result.returncode != 0:
         return None

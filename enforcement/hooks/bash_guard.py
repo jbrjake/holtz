@@ -81,8 +81,10 @@ def main() -> None:
             timeout=10,
             cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        exit_enforcement_error(cwd, "Manifest verify failed", "PostToolUse")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        exit_enforcement_error(
+            cwd, f"Manifest verify failed: {type(exc).__name__}", "PostToolUse",
+        )
 
     if result.returncode != 0:
         # One violation event per mismatched file, with the real path and
@@ -181,7 +183,9 @@ def _recorded_violations(binary: str, config_dir: str, cwd: str) -> set[tuple[st
             [binary, "--config-dir", config_dir, "query", _VIOLATION_SQL, "--format", "json"],
             capture_output=True, text=True, timeout=5, cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"bash_guard: recorded-violation query failed: {type(exc).__name__}",
+              file=sys.stderr)
         return set()
     if proc.returncode != 0:
         return set()

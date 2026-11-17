@@ -169,8 +169,10 @@ def main() -> None:
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=5, cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        exit_enforcement_error(cwd, "Hook eval subprocess failed", "PostToolUse")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        exit_enforcement_error(
+            cwd, f"Hook eval subprocess failed: {type(exc).__name__}", "PostToolUse",
+        )
 
     eval_data, failure = read_hook_eval(result.stdout, result.returncode, result.stderr)
     if eval_data is None:

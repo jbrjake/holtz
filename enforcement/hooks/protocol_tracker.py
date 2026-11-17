@@ -178,7 +178,8 @@ def _refresh_fields(cwd: str, cache: dict) -> dict:
             cmd,
             capture_output=True, text=True, timeout=5, cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"protocol_tracker: sahjhan status failed: {type(exc).__name__}", file=sys.stderr)
         return {}
 
     if result.returncode != 0:

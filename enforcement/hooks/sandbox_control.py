@@ -419,7 +419,8 @@ def disarm(cwd: str) -> str:
                 capture_output=True, text=True, timeout=15,
             )
             stopped = result.returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"sandbox_control: daemon stop failed: {type(exc).__name__}", file=sys.stderr)
             stopped = False
 
     if not stopped:

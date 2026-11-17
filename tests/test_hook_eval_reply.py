@@ -400,3 +400,44 @@ class TestThePinnedEngineReportsALoadFailure:
         assert DEGRADED in post, f"post_tool_hook said nothing: {post!r}"
         assert code in pre, pre
         assert pre.split(DEGRADED, 1)[1] == post.split(DEGRADED, 1)[1]
+
+
+@pytest.mark.hook_e2e
+class TestAFailedEngineCallSaysWhichFailure:
+    """ho-hgdy3td. A timeout says load or a wedged daemon; an OSError says the
+    binary or socket is wrong. The hooks caught the two as one and said
+    "subprocess failed", so the load-flaky family could not be told apart from
+    a broken install. Instrumentation only: what each site does is unchanged.
+    """
+
+    @pytest.mark.parametrize("hook", ["pre_tool_hook.py", "post_tool_hook.py"])
+    def test_a_hung_eval_is_named_a_timeout(self, live_audit, hook):
+        _stand_in(live_audit, "sleep 8")
+        output = _run(hook, live_audit, _edit_event(live_audit))
+        said = _pre_denial(output) if hook == "pre_tool_hook.py" else _post_context(output)
+        assert "Hook eval subprocess failed" in said, said
+        assert "TimeoutExpired" in said, f"{hook} did not say the eval timed out: {said!r}"
+
+    def test_a_named_query_that_cannot_run_says_why_on_stderr(self, tmp_path, capsys):
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        import _protocol_cache as pc
+
+        rows = pc.query_named_rows(
+            str(tmp_path / "no-such-sahjhan"), os.path.join(REPO_ROOT, "enforcement"),
+            str(tmp_path), "all_findings_closed",
+        )
+        assert rows is None
+        assert "FileNotFoundError" in capsys.readouterr().err
+
+    def test_a_violation_lookup_that_cannot_run_says_why_on_stderr(self, tmp_path, capsys):
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        import bash_guard
+
+        found = bash_guard._recorded_violations(
+            str(tmp_path / "no-such-sahjhan"), os.path.join(REPO_ROOT, "enforcement"),
+            str(tmp_path),
+        )
+        assert found == set()
+        assert "FileNotFoundError" in capsys.readouterr().err

@@ -1202,10 +1202,10 @@ def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
             result = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=5, cwd=cwd,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
             return (
                 f"BLOCKED: cannot verify the TDD gate for bash write to '{rel}' "
-                "(enforcement eval failed). During an active audit, source changes "
+                f"(enforcement eval failed: {type(exc).__name__}). During an active audit, source changes "
                 "require a recorded failing test. Use Write/Edit, or retry."
             )
         try:
