@@ -20,7 +20,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _shell_norm import resolve_indirection, shell_segments  # noqa: E402
+from _shell_norm import resolve_indirection, shell_segments, shell_words  # noqa: E402
 
 PROTECTED = [
     "enforcement/",
@@ -737,10 +737,10 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
     else:
         protected = list(MANAGED_DOCS + MANAGED_DATA)
 
-    # Issue #33: Pre-split interpreter check — python3 -c commands with
-    # semicolons inside the string argument get split by the segment splitter,
-    # causing the interpreter prefix and the path reference to appear in
-    # different segments. Check the full command first.
+    # Issue #33: Pre-split interpreter check. A line the segmenter cannot
+    # finish is split at every operator from where it stopped, quoted or not,
+    # so a python3 -c argument holding a semicolon can put the interpreter and
+    # the path in different segments. Check the full command first.
     # Env var regex handles quoted values: FOO="bar baz", FOO='x y', FOO=simple
     _ENV_RE = r'''(?:(?:export\s+)?\w+=(?:"[^"]*"|'[^']*'|\S*)\s*)+'''
     cmd_stripped = _strip_cmd_escapes(re.sub(r'^' + _ENV_RE, '', command.lstrip()).strip())
@@ -967,90 +967,41 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
 # primitive: `cat > src/foo.py`, heredocs, `tee`, `sed -i` all write source with
 # no failing test recorded. These functions extract the *literal* write targets
 # of a bash command and route in-repo source targets through the same
-# `sahjhan hook eval` TDD gate. The parsing is quote- and heredoc-aware so inert
-# heredoc/quoted *data* is never misread as a command (the over-block class #71
-# itself documents).
+# `sahjhan hook eval` TDD gate. Quotes and heredocs are read by ``_shell_norm``,
+# so inert heredoc/quoted *data* is never misread as a command (the over-block
+# class #71 itself documents).
 
-# Combined redirect form: >file, >>file, 1>file, 2>>file — a leading fd number
-# (or nothing) then > / >>, but NOT a stream dup (>&, 2>&1). ``word>file`` is
-# deliberately excluded so arrows like ``a->b`` don't read as redirects.
-_REDIRECT_COMBINED_RE = re.compile(r'^(\d*)(>>?)(?!&)(.+)$')
-
-
-def _strip_heredoc_bodies(command: str) -> str:
-    """Remove heredoc *bodies* (inert data) from a command, keeping command lines.
-
-    ``cat > f.py <<'EOF'\\n...body...\\nEOF`` -> ``cat > f.py <<'EOF'``.
-
-    The text between a heredoc opener and its terminator is data, not shell —
-    scanning it for redirect targets or command tokens is the false-positive
-    class #71 documents (an issue-body heredoc that merely quotes ``x > y`` must
-    not be read as a redirect). We keep opener lines (with their real redirect
-    target) and drop body + terminator lines. Handles multiple heredocs opened
-    on one line, quoted/unquoted delimiters, and the ``<<-`` form.
-    """
-    lines = command.split("\n")
-    out: list[str] = []
-    opener = re.compile(r"""<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\1""")
-    i = 0
-    n = len(lines)
-    while i < n:
-        line = lines[i]
-        out.append(line)
-        delims = [m.group(2) for m in opener.finditer(line)]
-        i += 1
-        for delim in delims:
-            while i < n and lines[i].strip() != delim:
-                i += 1
-            if i < n:  # drop the terminator line too
-                i += 1
-    return "\n".join(out)
+# Combined redirect form: >file, >>file, >|file, 1>file, 2>>file — a leading
+# fd number (or nothing) then > / >> / >|, but NOT a stream dup (>&, 2>&1).
+# ``word>file`` is deliberately excluded so arrows like ``a->b`` don't read as
+# redirects.
+_REDIRECT_COMBINED_RE = re.compile(r'^(\d*)(>\||>>?(?![&|]))(.+)$')
 
 
 def _segment_tokens(command: str) -> list[list[str]]:
-    """The shlex tokens of each command ``shell_segments`` finds, in order.
+    """The words of each command ``shell_segments`` finds, in order.
 
-    The owner cuts at an operator even inside quotes, so a segment can end
-    inside a quote the next segment closes. Each segment is tokenized with the
-    quote the one before it left open, and closed with whichever quote lets
-    shlex finish it — so ``echo "a; b" > f.py`` still yields the target
-    ``f.py``, and the ``>`` in ``echo "a; b > f.py"`` stays data. A segment
-    shlex cannot finish either way is skipped rather than guessed at.
-
-    The carry stops where bash has no quote for it to carry. Each line starts
-    unquoted, because an apostrophe in a ``#`` comment is one to shlex and not
-    to bash. A segment ending in a lone backslash was cut at an escaped
-    operator (``-exec … \\;``), and the backslash is dropped so it cannot
-    escape the closing quote tried after it.
+    Heredoc bodies are left out: the text between an opener and its
+    terminator is data to this shell, and reading it for redirect targets is
+    the false-positive class #71 documents (an issue-body heredoc that merely
+    quotes ``x > y`` must not be read as a redirect). The opener's own line,
+    with its real redirect target, stays.
     """
-    segments: list[list[str]] = []
-    for line in command.split("\n"):
-        open_quote = ""
-        for segment in shell_segments(line, resolve=False):
-            if (len(segment) - len(segment.rstrip("\\"))) % 2:
-                segment = segment[:-1]
-            text = open_quote + segment
-            for close in ("", '"', "'"):
-                try:
-                    tokens = shlex.split(text + close, comments=False, posix=True)
-                except ValueError:
-                    continue
-                open_quote = close
-                if tokens:
-                    segments.append(tokens)
-                break
-            else:
-                open_quote = ""
-    return segments
+    return [
+        words for words in (
+            shell_words(seg)
+            for seg in shell_segments(command, resolve=False, heredoc_bodies=False)
+        ) if words
+    ]
 
 
 def _redirect_targets(tokens: list[str]) -> list[str]:
-    """Literal stdout-redirect (`>` / `>>`) targets in a command's token list."""
+    """Literal stdout-redirect (`>` / `>>` / `>|`) targets in a command's token list."""
     targets: list[str] = []
     i = 0
     while i < len(tokens):
         tok = tokens[i]
-        if tok in (">", ">>"):
+        if tok in (">", ">>", ">|"):
             if i + 1 < len(tokens):
                 nxt = tokens[i + 1]
                 if nxt not in (">", ">>", "<", "<<") and not nxt.startswith("&"):
@@ -1094,7 +1045,7 @@ def _bash_write_targets(command: str) -> list[str]:
     literal source paths and would only add false positives.
     """
     targets: list[str] = []
-    for tokens in _segment_tokens(_strip_heredoc_bodies(command)):
+    for tokens in _segment_tokens(command):
         targets += _redirect_targets(tokens)
         targets += _tee_targets(tokens)
         targets += _sed_inplace_targets(tokens)

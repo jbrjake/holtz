@@ -7,8 +7,9 @@ failing test recorded, bypassing the whole contract (the forensic log in #71).
 
 Two halves are tested here:
 
-  * The *parser* (``_bash_write_targets`` / ``_strip_heredoc_bodies``) — it must
-    find real write targets while NOT over-blocking quoted or heredoc *data*
+  * The *parser* (``_bash_write_targets``, over ``_shell_norm``'s segments and
+    words) — it must find real write targets while NOT over-blocking quoted or
+    heredoc *data*
     (the false-positive class #71 itself documents: an issue-body heredoc that
     merely quotes ``x > y`` or ``sahjhan pause`` must not be read as a command).
   * The *gate* — a bash write to in-repo source in fix_loop is routed through
@@ -27,10 +28,8 @@ ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
-from _sahjhan_bootstrap import (  # noqa: E402
-    _bash_write_targets,
-    _strip_heredoc_bodies,
-)
+from _sahjhan_bootstrap import _bash_write_targets  # noqa: E402
+from _shell_norm import shell_segments  # noqa: E402
 from test_sahjhan_integration import (  # noqa: E402
     _create_mock_binary,
     _mock_env,
@@ -40,28 +39,33 @@ from test_sahjhan_integration import (  # noqa: E402
 )
 
 # ---------------------------------------------------------------------------
-# Parser: heredoc-body stripping
+# Parser: heredoc bodies are not command lines
 # ---------------------------------------------------------------------------
 
 
-class TestStripHeredocBodies:
+def _command_lines(cmd: str) -> list[str]:
+    return shell_segments(cmd, resolve=False, heredoc_bodies=False)
+
+
+class TestHeredocBodiesAreNotCommandLines:
+    """The write scan reads ``_shell_norm``'s segments with the bodies left out."""
+
     def test_body_and_terminator_dropped(self):
         cmd = "cat > f.py <<'EOF'\nimport os\nx > y\nEOF\necho done"
-        out = _strip_heredoc_bodies(cmd)
-        assert "import os" not in out
-        assert "x > y" not in out
-        assert "cat > f.py <<'EOF'" in out
-        assert "echo done" in out
+        assert _command_lines(cmd) == ["cat > f.py <<'EOF'", "echo done"]
 
     def test_unquoted_and_dash_delimiters(self):
         cmd = "cat <<-END\n\tinert\n\tEND\ncat <<END2\ndata\nEND2"
-        out = _strip_heredoc_bodies(cmd)
-        assert "inert" not in out
-        assert "data" not in out
+        assert _command_lines(cmd) == ["cat <<-END", "cat <<END2"]
 
-    def test_no_heredoc_is_identity(self):
+    def test_no_heredoc_leaves_every_segment(self):
         cmd = "echo hi > f.py && grep x g.py"
-        assert _strip_heredoc_bodies(cmd) == cmd
+        assert _command_lines(cmd) == ["echo hi > f.py", "grep x g.py"]
+
+    def test_a_here_string_opens_no_body(self):
+        """``<<<`` is a here-string. Read as ``<<``, its word would be a
+        delimiter that never arrives, and every later line a body."""
+        assert _bash_write_targets("cat <<<EOF\nsed -i 's/a/b/' src/x.py") == ["src/x.py"]
 
 
 # ---------------------------------------------------------------------------

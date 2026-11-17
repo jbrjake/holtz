@@ -708,6 +708,46 @@ class TestAnUnreadableScriptNamesTheWayThrough:
         assert_allowed(code, output)
 
 
+class TestQuotedTextIsNotAnInterpreterInvocation:
+    """ho-1cgn9je. ``sed 's|python probes/7a/|…|'`` runs sed, not python.
+
+    tqdm run-1's script guard refused it as an unreadable out-of-tree script
+    ``'probes/7a/'`` (postmortem §F4). Text inside quotes is not a command,
+    and an interpreter that does run is still read, quoted context or not.
+    """
+
+    @pytest.mark.parametrize("command", [
+        "sed 's|python probes/7a/|python3 probes/7b/|' notes.md",
+        "grep -n 'a|python3 {absent}|b' notes.md",
+        "echo $'it\\'s; python3 {absent}; ok'",
+    ])
+    def test_quoted_text_is_allowed(self, command, tmp_path):
+        event = {
+            "tool_input": {"command": command.format(absent=tmp_path / "absent.py")},
+            "cwd": str(tmp_path),
+        }
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
+        assert_allowed(code, output)
+
+    @pytest.mark.parametrize("command", [
+        "python probes/7a/x.py",
+        "echo \"$(echo \"'\")\"; python3 {absent}",
+        'echo "$(python3 {absent})"',
+        "if true; then python3 {absent}; fi",
+    ])
+    def test_an_interpreter_that_runs_is_still_read(self, command, tmp_path):
+        event = {
+            "tool_input": {"command": command.format(absent=tmp_path / "absent.py")},
+            "cwd": str(tmp_path),
+        }
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
+        assert_blocked(code, output, "unreadable out-of-tree script")
+
+
 class TestPluginRootScriptInvocation:
     """Plugin scripts invoked through $CLAUDE_PLUGIN_ROOT must not be blocked.
 
