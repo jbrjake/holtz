@@ -39,7 +39,7 @@ The format for `docs/holtz/justine/STATUS.md` — Justine's program counter, han
 - [ ] Step 17: Architecture baseline update (subagent)
 - [ ] Step 18: Pattern library contribution (subagent)
 - [ ] Step 19: Living punchlist update (subagent)
-- [ ] Step 20: Write docs/holtz/justine/SUMMARY.md
+- [ ] Step 20: Write docs/holtz/justine/JUSTINE-SUMMARY.md
 
 ## Next Action
 {Exactly what to do next. One sentence. Specific enough to resume without context.}

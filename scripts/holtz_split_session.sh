@@ -55,9 +55,9 @@ READ THESE FILES FIRST to recover state:
 
 Phase 0 (recon) is COMPLETE. Justine has been dispatched and may still be running.
 
-Proceed through: Phase 1 (doc audit) -> Phase 2 (test audit) -> Phase 3 (adversarial audit) -> check for Justine results at docs/holtz/justine/SUMMARY.md -> merge if available -> Phase 4 (fix loop) -> convergence.
+Proceed through: Phase 1 (doc audit) -> Phase 2 (test audit) -> Phase 3 (adversarial audit) -> check for Justine results at docs/holtz/justine/JUSTINE-SUMMARY.md -> merge if available -> Phase 4 (fix loop) -> convergence.
 
-If Justine's SUMMARY.md does not exist when you reach the merge point, note it in STATUS.md and proceed with Holtz-only findings. The merge can be done in a follow-up if Justine is still running."
+If Justine's JUSTINE-SUMMARY.md does not exist when you reach the merge point, note it in STATUS.md and proceed with Holtz-only findings. The merge can be done in a follow-up if Justine is still running."
 
 echo ""
 echo "=== Holtz Split-Session Audit Complete ==="

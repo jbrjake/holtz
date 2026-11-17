@@ -45,10 +45,10 @@ _CLAUSE = r"[^.|\n]"
 # would actually be a problem.
 _JUSTINE_DOCS = {"justine-skill.md", "justine.md"}
 
-# `LIVING-PUNCHLIST.md` and `step3-recon-summary.md` end with a managed
-# basename but are agent-owned files, and `docs/holtz/justine/SUMMARY.md` ends
-# with one while living in the unmanaged tree. Require a boundary that a
-# hyphen fails and that Justine's directory fails.
+# `LIVING-PUNCHLIST.md`, `JUSTINE-SUMMARY.md` and `step3-recon-summary.md` end
+# with a managed basename but are agent-owned files, and
+# `docs/holtz/justine/STATUS.md` is one while living in the unmanaged tree.
+# Require a boundary that a hyphen fails and that Justine's directory fails.
 _LEFT_BOUNDARY = r"(?<![\w-])(?<!justine/)"
 
 
