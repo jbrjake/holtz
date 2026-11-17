@@ -292,6 +292,30 @@ class TestTheTwoHooksAgree:
             seen[hook] = argv[argv.index("--agent-id") + 1]
         assert seen == {"pre_tool_hook.py": expected, "post_tool_hook.py": expected}
 
+    def test_both_pass_a_notebook_edit_s_file(self, live_audit):
+        """ho-r1f4swz. ``NotebookEdit`` sends ``notebook_path``, not ``file_path``.
+
+        Each hook passes the path in its own form — PreToolUse relative to the
+        project, PostToolUse as the tool sent it, as for an ``Edit`` — but
+        neither may leave ``--file`` off.
+        """
+        notebook = live_audit / "src" / "nb.ipynb"
+        notebook.parent.mkdir(parents=True, exist_ok=True)
+        notebook.write_text("{}\n")
+        event = {
+            "tool_name": "NotebookEdit",
+            "tool_input": {"notebook_path": str(notebook), "new_source": "x = 1"},
+            "cwd": str(live_audit),
+        }
+        seen = {}
+        for hook in ("pre_tool_hook.py", "post_tool_hook.py"):
+            log = _stand_in(live_audit, SUCCESS_REPLY)
+            log.unlink(missing_ok=True)
+            _run(hook, live_audit, event)
+            argv = _hook_eval_argv(log)
+            seen[hook] = argv[argv.index("--file") + 1] if "--file" in argv else None
+        assert seen == {"pre_tool_hook.py": "src/nb.ipynb", "post_tool_hook.py": str(notebook)}
+
 
 @pytest.mark.hook_e2e
 class TestALoadFailureIsNotAnAllow:

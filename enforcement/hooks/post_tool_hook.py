@@ -34,6 +34,7 @@ from _common import (  # noqa: E402
     read_event,
     read_hook_eval,
     resolve_config_dir,
+    write_target,
 )
 from _protocol_cache import (  # noqa: E402
     event_actor,
@@ -128,7 +129,7 @@ def main() -> None:
     event = read_event()
     tool_name = event.get("tool_name", event.get("tool", ""))
     tool_input = event.get("tool_input", {})
-    file_path = tool_input.get("file_path", "")
+    file_path = write_target(tool_input)
     cwd = event.get("cwd", os.getcwd())
 
     cache, boundary, _version = read_cache_with_boundary(cwd)
