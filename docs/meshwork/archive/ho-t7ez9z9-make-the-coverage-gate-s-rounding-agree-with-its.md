@@ -7,7 +7,7 @@ discovered-from: ho-jb2pkyj
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w28--items-12--16-readme-contradiction-then-the-changelog
 verify: contains pyproject.toml /precision = 2/
-status: open
+status: done
 created: 2026-11-17T23:28Z
 ---
 From ho-jb2pkyj's decision (2026-11-17). pytest-cov fails the run only below
@@ -19,3 +19,5 @@ the total they expect.
 
 ## log
 - 2026-11-17T23:28Z created
+- 2026-11-17T23:37Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-17T23:43Z doing→done — verify exit 0 @ 2d4c23f+1
