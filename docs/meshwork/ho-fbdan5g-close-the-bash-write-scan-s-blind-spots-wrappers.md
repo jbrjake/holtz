@@ -51,3 +51,4 @@ throughout.
 
 ## comments
 - 2026-10-27T23:37Z [claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)] One more blind spot, equal before and after ec770be: shlex and bash disagree on $'…' (ANSI-C quoting) and on quotes nested inside $(…). So echo $'a\'b'; sed -i s/a/b/ src/x.py yields []. Any fix that keys on shlex's quote state inherits this.
+- 2026-11-17T21:59Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] From ho-wn1ejgh (a72776f): the write scan's words come from _shell_norm.shell_words now, so the $'…' blind spot in this task's comment is closed (echo $'a\'b'; sed -i … src/x.py yields src/x.py; tested). The three causes in the body are untouched: _bash_write_targets still segments with resolve=False, &> is not read, and x>src/a.py stays one word with the a->b exclusion.

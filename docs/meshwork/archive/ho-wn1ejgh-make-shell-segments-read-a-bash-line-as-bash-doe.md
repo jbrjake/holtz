@@ -1,7 +1,7 @@
 ---
 id: ho-wn1ejgh
 title: "Make shell_segments read a Bash line as bash does, and retire the TDD scan's quote carry"
-status: doing
+status: done
 category: fixes
 discovered-from: ho-hk7fpaw
 relates: [ho-1cgn9je]
@@ -11,7 +11,6 @@ docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f3-a-second-segmenter-turns-a-read-into-a-source-write
 seq: 34
 created: 2026-11-17T21:13Z
-claimed-by: claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
 ---
 
 Builds ho-hk7fpaw's ruling. The owner, 2026-11-02 sitting (session
@@ -68,3 +67,7 @@ Closes when the oracle test is in and the carry is gone.
 ## log
 - 2026-11-17T21:13Z created
 - 2026-11-17T21:13Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-17T21:59Z doing→done — verify exit 0 @ a72776f
+
+## comments
+- 2026-11-17T21:59Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Landed in a72776f. The oracle (TestTheShellIsTheOracle) runs 81 exact + 9 covered lines under real bash; 41 exact and 2 covered fail on the parent's reader. Write-scan differential vs the parent over 2,070 bash-run lines: parent missed 603 real writes and named a decoy 90 times, this tree 0 and 0. Not yet run: the full suite, CI (nothing pushed), and the oracle under bash 5 (it ran on macOS /bin/bash 3.2).

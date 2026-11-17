@@ -1,7 +1,7 @@
 ---
 id: ho-1cgn9je
 title: Stop the script guard reading quoted text as an interpreter invocation
-status: open
+status: done
 category: fixes
 needs: [ho-hk7fpaw, ho-wn1ejgh]
 discovered-from: ho-ra3qe4q
@@ -32,6 +32,8 @@ and this closes with a test. If it rules against, this closes as won't-fix.
 
 ## log
 - 2026-10-27T23:47Z created
+- 2026-11-17T21:59Z open→done — verify exit 0 @ a72776f+2
 
 ## comments
 - 2026-11-02T22:49Z [claude (e432dce2-574f-4c18-9029-34bacc380523)] ho-hk7fpaw is ruled (2026-11-02): "Make it quote-aware" — the fix for the quoted sed lands in _shell_norm.shell_segments as one bash-exact segmenter, not inside the script guard.
+- 2026-11-17T21:59Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Closed by a72776f (ho-wn1ejgh): sed 's|python probes/7a/|…|' is one segment, so the script guard reads sed. TestQuotedTextIsNotAnInterpreterInvocation drives it through the hook from a target-project cwd, with controls that a real python3 of an unreadable script, including the steered "$(echo "'")"; python3 … form and one nested in $(…) or an if body, is still refused.
