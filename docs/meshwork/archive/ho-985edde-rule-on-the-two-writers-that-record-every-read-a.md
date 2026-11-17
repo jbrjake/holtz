@@ -8,7 +8,7 @@ parent: "ho-z4x8jgy"
 relates: [ho-8pgmnbn]
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f8-every-read-and-write-is-recorded-twice
-status: open
+status: done
 created: 2026-10-22T18:05Z
 verify: contains docs/meshwork/ho-985edde-rule-on-the-two-writers-that-record-every-read-a.md /^- 2026-\d\d-\d\d owner ruled/
 ---
@@ -23,5 +23,8 @@ the stamp (`agent:hook-eval`) and the declared producer
 
 Closes on a dated line the owner appends to this file.
 
+- 2026-11-17 owner ruled: delegated, "they seem like decisions you can make, some of them?" (session `6c8e018e`). Decided by the session: one writer, the courier, whose rows carry the required tool field; the auto_record stanzas go; built as ho-kzytx3y.
+
 ## log
 - 2026-10-22T18:05Z created
+- 2026-11-17T23:28Z open→done — verify exit 0 @ 9ba246d+32

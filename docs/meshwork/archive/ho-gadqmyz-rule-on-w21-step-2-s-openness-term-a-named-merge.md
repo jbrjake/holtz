@@ -6,7 +6,7 @@ labels: [owner-call]
 seq: 170
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w21--item-9-merge_finding-has-no-relatedness-or-severity-constraint
-status: open
+status: done
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-gadqmyz-rule-on-w21-step-2-s-openness-term-a-named-merge.md /^- 2026-\d\d-\d\d owner ruled/
 ---
@@ -24,5 +24,8 @@ rather than decided it: if the intent was a new named query
 
 Closes on a dated line the owner appends to this file.
 
+- 2026-11-17 owner ruled: delegated, "they seem like decisions you can make, some of them?" (session `6c8e018e`). Decided by the session: keep the openness term inline, spelled as all_findings_closed and the open_*_findings predicates spell theirs; no merge_target_open.
+
 ## log
 - 2026-10-20T19:35Z created
+- 2026-11-17T23:28Z open→done — verify exit 0 @ 9ba246d+22

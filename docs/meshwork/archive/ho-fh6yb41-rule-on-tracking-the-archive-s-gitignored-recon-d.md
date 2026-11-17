@@ -6,7 +6,7 @@ labels: [owner-call]
 seq: 110
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w27--items-15--45--46-dependency-declaration-migration-tooling-pin-checks
-status: open
+status: done
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-fh6yb41-rule-on-tracking-the-archive-s-gitignored-recon-d.md /^- 2026-\d\d-\d\d owner ruled/
 ---
@@ -19,5 +19,8 @@ them is the owner's call.
 
 Closes on a dated line the owner appends to this file.
 
+- 2026-11-17 owner ruled: delegated, "they seem like decisions you can make, some of them?" (session `6c8e018e`). Decided by the session: leave the archive's recon/ directories untracked; the V4 test judges per directory and holds on a clean clone (218724f).
+
 ## log
 - 2026-10-20T19:35Z created
+- 2026-11-17T23:28Z open→done — verify exit 0 @ 9ba246d+21

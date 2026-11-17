@@ -8,7 +8,7 @@ parent: "ho-z4x8jgy"
 relates: ["ho-8d7yrc6"]
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f2-quiz-answers-reach-the-ledger-and-the-transcripts
-status: open
+status: done
 created: 2026-10-22T18:05Z
 verify: contains docs/meshwork/ho-v3b4rqv-rule-on-the-quiz-bank-s-copies-in-the-generation.md /^- 2026-\d\d-\d\d owner ruled/
 ---
@@ -29,5 +29,8 @@ is relied on.
 
 Closes on a dated line the owner appends to this file.
 
+- 2026-11-17 owner ruled: delegated, "they seem like decisions you can make, some of them?" (session `6c8e018e`). Decided by the session: deny the orchestrator reads of subagent transcripts and persisted tool outputs during an audit; built as ho-ymzptjh.
+
 ## log
 - 2026-10-22T18:05Z created
+- 2026-11-17T23:28Z open→done — verify exit 0 @ 9ba246d+31
