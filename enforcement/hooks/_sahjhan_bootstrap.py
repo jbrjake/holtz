@@ -1017,8 +1017,24 @@ def _redirect_targets(tokens: list[str]) -> list[str]:
     return targets
 
 
+def _arguments(tokens: list[str]) -> list[str]:
+    """A command's words without its redirections, each of which takes the
+    word after it (a file, a descriptor, a heredoc delimiter)."""
+    args: list[str] = []
+    operand = False
+    for tok in tokens:
+        if operand:
+            operand = False
+        elif isinstance(tok, Redirect):
+            operand = True
+        else:
+            args.append(tok)
+    return args
+
+
 def _tee_targets(tokens: list[str]) -> list[str]:
     """File targets of a ``tee`` command (tokens are one command segment)."""
+    tokens = _arguments(tokens)
     if not tokens or tokens[0].rsplit("/", 1)[-1] != "tee":
         return []
     return [t for t in tokens[1:] if not t.startswith("-")]
@@ -1026,6 +1042,7 @@ def _tee_targets(tokens: list[str]) -> list[str]:
 
 def _sed_inplace_targets(tokens: list[str]) -> list[str]:
     """File target of an in-place ``sed -i`` command (last positional arg)."""
+    tokens = _arguments(tokens)
     if not tokens or tokens[0].rsplit("/", 1)[-1] != "sed":
         return []
     if not any(t == "-i" or t.startswith("-i") or t == "--in-place"

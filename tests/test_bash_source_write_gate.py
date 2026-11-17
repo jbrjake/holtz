@@ -103,6 +103,17 @@ class TestWriteTargetsDetected:
         """ho-fbdan5g. Each line writes ``src/a.py`` under bash."""
         assert _bash_write_targets(cmd) == ["src/a.py"]
 
+    @pytest.mark.parametrize("cmd,expected", [
+        ("sed -i 's/a/b/' src/a.py 2>/dev/null", ["/dev/null", "src/a.py"]),
+        ("tee src/a.py < /dev/null", ["src/a.py"]),
+        ("tee src/a.py >/dev/null", ["/dev/null", "src/a.py"]),
+        ("tee -a src/a.py 2>&1", ["src/a.py"]),
+    ])
+    def test_tee_and_sed_targets_step_over_redirections(self, cmd, expected):
+        """ho-b93fham. A redirection and its target are not tee's or sed's
+        arguments; the redirection's own target is reported once, as one."""
+        assert _bash_write_targets(cmd) == expected
+
     def test_heredoc_redirect_target_detected(self):
         cmd = "cat > src/widget.py <<'PY'\nprint('hi')\nPY"
         assert "src/widget.py" in _bash_write_targets(cmd)
