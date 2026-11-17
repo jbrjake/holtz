@@ -1,7 +1,7 @@
 ---
 id: ho-4yjyr8b
 title: Resolve a ruby script against its -C or -X directory in the script guard
-status: open
+status: done
 category: fixes
 discovered-from: ho-5pztkdr
 verify: contains tests/test_sahjhan_integration.py /ruby -C /
@@ -32,3 +32,8 @@ and the same with a harmless one is allowed. RED first.
 
 ## log
 - 2026-11-17T23:11Z created
+- 2026-11-17T23:15Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-17T23:20Z doing→done — verify exit 0 @ 9fbeb24+1
+
+## comments
+- 2026-11-17T23:20Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Closed by 9fbeb24: a relative ruby script is joined to its -C/-X directories in order.
