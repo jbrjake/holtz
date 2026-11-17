@@ -39,3 +39,6 @@ after each option is allowed, run from the audited project's cwd. RED first.
 
 ## log
 - 2026-10-27T23:47Z created
+
+## comments
+- 2026-11-17T22:38Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Owner ruled 2026-11-17 (session 6c8e018e) on how the table stays true: "sure", to the proposal of a hand-written table for ruby and node plus a test that compares it with each installed interpreter's --help and fails when they differ (skipped where the interpreter is absent).

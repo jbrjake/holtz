@@ -1,12 +1,12 @@
 ---
 id: ho-w0gs9mn
-title: Have the orchestrator write Justine's SUMMARY.md from her final report
+title: Rename Justine's summary file so the harness lets her write it
 category: fixes
 seq: 16
 parent: "ho-z4x8jgy"
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f5-the-harness-refuses-the-justine-summary-file
-verify: lacks skills/holtz/references/phase-audit.md /Report completion by writing docs\/holtz\/justine\/SUMMARY\.md/
+verify: "all(lacks skills/holtz/references/phase-audit.md /Report completion by writing docs\\/holtz\\/justine\\/SUMMARY\\.md/, contains skills/holtz/references/phase-audit.md /docs\\/holtz\\/justine\\/JUSTINE-SUMMARY\\.md/)"
 status: open
 created: 2026-10-22T18:05Z
 handoff: |
@@ -80,3 +80,4 @@ in the same commit, typed `fix:`.
   **This is the narrow case the body says to raise before choosing.** Renaming Justine's file avoids the refusal, for example `docs/holtz/justine/JUSTINE-SUMMARY.md`, or any basename outside the pattern. The rename would carry to `phase-audit.md:15`, `justine-skill.md:54/151/174/193`, `status-file-format.md:42` and `recommendation-escalation.md:11`. The other route is the body's default: Justine returns the summary as her final report, and the orchestrator writes `SUMMARY.md`. A rename keeps working only while the harness's regex stays as it is. The default does not depend on it. Not started; this waits on the owner's choice.
   
   In the same skill files, only Justine's file matches. Holtz's own `docs/holtz/SUMMARY.md` is a sahjhan render (`renders.toml`), not a subagent Write.
+- 2026-11-17T22:38Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Owner ruled 2026-11-17 (session 6c8e018e), verbatim: "have justine rename her file, it's important she writes it not the prime holtz agent." Route: the rename. The orchestrator-writes default in the body is declined. Name: docs/holtz/justine/JUSTINE-SUMMARY.md, which the 2.1.312 probe wrote from a subagent.
