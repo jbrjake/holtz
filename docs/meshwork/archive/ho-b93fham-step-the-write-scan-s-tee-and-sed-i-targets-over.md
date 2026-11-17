@@ -1,7 +1,7 @@
 ---
 id: ho-b93fham
 title: Step the write scan's tee and sed -i targets over redirections
-status: doing
+status: done
 category: fixes
 discovered-from: ho-fbdan5g
 verify: contains tests/test_bash_source_write_gate.py /src\/a\.py 2>\/dev\/null/
@@ -9,7 +9,6 @@ docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f3-a-second-segmenter-turns-a-read-into-a-source-write
 seq: 36
 created: 2026-11-17T22:01Z
-claimed-by: claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
 ---
 
 Found while doing ho-fbdan5g. `_tee_targets` returns every word after
@@ -35,3 +34,7 @@ own target is reported only by `_redirect_targets`.
 ## log
 - 2026-11-17T22:01Z created
 - 2026-11-17T22:11Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-17T22:17Z doing→done — verify exit 0 @ 62f2169
+
+## comments
+- 2026-11-17T22:17Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Closed by 62f2169: tee and sed -i read _arguments(), the words left once each redirection and its operand are removed. Differential vs b34f6ba over 3,900 bash-run lines: 156 real writes missed before, 0 after.
