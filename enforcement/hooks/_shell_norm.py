@@ -794,14 +794,40 @@ def _ansi_c(body: str) -> str:
     return _ANSI_C_RE.sub(repl, body)
 
 
+class Redirect(str):
+    """A redirection operator, as ``shell_words(…, redirects=True)`` reads it.
+
+    ``glued_to`` is the character written immediately before the operator, or
+    ``""`` when a blank precedes it, so a caller can tell ``a->b`` from
+    ``a - > b``.
+    """
+
+    glued_to: str
+
+    def __new__(cls, op: str, glued_to: str) -> Redirect:
+        self = super().__new__(cls, op)
+        self.glued_to = glued_to
+        return self
+
+
+# A redirection operator inside a word, longest spelling first.
+_WORD_REDIRECT_RE = re.compile(r"&>>|&>|>>|>\||>&|<<<|<<-|<<|<>|<&|>|<")
+
+
 class _WordReader(_Reader):
     """Words of one command, quotes removed as bash removes them.
 
     Only blanks and newlines separate words, as they do for shlex, so a
     redirection written against its target (``>f.py``, ``2>err``) stays one
-    word. Expansions (``$(…)``, ``${…}``, backticks) are kept as written. Text
-    that ends inside a quote keeps the rest of the text as that quote's.
+    word, unless ``redirects`` asks for bash's reading, where each operator is
+    a ``Redirect`` of its own. Expansions (``$(…)``, ``${…}``, backticks) are
+    kept as written. Text that ends inside a quote keeps the rest of the text
+    as that quote's.
     """
+
+    def __init__(self, s: str, *, redirects: bool = False) -> None:
+        super().__init__(s, [])
+        self.redirects = redirects
 
     def words(self) -> list[str]:
         s, n = self.s, self.n
@@ -812,33 +838,62 @@ class _WordReader(_Reader):
                 pos += 2 if s[pos] == "\\" else 1
             if pos >= n:
                 return words
-            word, pos = self._word_value(pos)
-            words.append(word)
+            tokens, pos = self._word_tokens(pos)
+            words += tokens
 
-    def _word_value(self, pos: int) -> tuple[str, int]:
+    def _word_tokens(self, pos: int) -> tuple[list[str], int]:
+        """The word at ``pos``, or with ``redirects`` the words and operators
+        it is made of."""
         s, n = self.s, self.n
+        tokens: list[str] = []
         buf: list[str] = []
+        quoted = False
+        word_start = pos
         while pos < n:
             c = s[pos]
             if c in " \t\n":
                 break
             nxt = s[pos + 1] if pos + 1 < n else ""
-            if c == "\\":
+            m = _WORD_REDIRECT_RE.match(s, pos) if self.redirects and c in "<>&" else None
+            if m and c in "<>" and nxt == "(":
+                end = self._substitution_end(pos + 2)
+                buf.append(s[pos:end])
+                pos = end
+            elif m:
+                op = m.group(0)
+                word = "".join(buf)
+                if word.isdigit() and not quoted:
+                    # ``2>``: a file descriptor written against its operator
+                    # is part of the operator.
+                    before = s[word_start - 1] if word_start > 0 else ""
+                    tokens.append(Redirect(word + op, "" if before in " \t\n" else before))
+                else:
+                    if buf or quoted:
+                        tokens.append(word)
+                    before = s[pos - 1] if pos > 0 else ""
+                    tokens.append(Redirect(op, "" if before in " \t\n" else before))
+                buf, quoted = [], False
+                pos = word_start = m.end()
+            elif c == "\\":
                 if nxt != "\n":
                     buf.append(nxt or "\\")
+                quoted = True
                 pos += 2
             elif c == "'":
                 close = s.find("'", pos + 1)
                 close = n if close < 0 else close
                 buf.append(s[pos + 1:close])
+                quoted = True
                 pos = close + 1
             elif c == '"' or (c == "$" and nxt == '"'):
                 text, pos = self._dquote_value(pos + (2 if c == "$" else 1))
                 buf.append(text)
+                quoted = True
             elif c == "$" and nxt == "'":
                 end = self._expansion_end(pos, in_dquote=False)
                 body = s[pos + 2:end - 1] if s[end - 1] == "'" else s[pos + 2:]
                 buf.append(_ansi_c(body))
+                quoted = True
                 pos = end
             elif c == "`" or (c == "$" and nxt in "({["):
                 end = self._expansion_end(pos, in_dquote=False)
@@ -847,7 +902,17 @@ class _WordReader(_Reader):
             else:
                 buf.append(c)
                 pos += 1
-        return "".join(buf), pos
+        if buf or quoted:
+            tokens.append("".join(buf))
+        return tokens, pos
+
+    def _substitution_end(self, pos: int) -> int:
+        """End of a process substitution whose ``<(`` or ``>(`` ends before
+        ``pos``, or of the text when it does not close."""
+        try:
+            return self.read_list(pos, ")")
+        except _Unfinished:
+            return self.n
 
     def _dquote_value(self, pos: int) -> tuple[str, int]:
         s, n = self.s, self.n
@@ -881,15 +946,20 @@ class _WordReader(_Reader):
             return self.n
 
 
-def shell_words(text: str) -> list[str]:
+def shell_words(text: str, *, redirects: bool = False) -> list[str]:
     """The words of one command, quotes removed as bash removes them.
 
     The quote reader is ``shell_segments``'s, so a segment's words agree with
     its boundaries: ``$'it\\'s'`` is the word ``it's``, which shlex reads as
     an open quote. Only blanks and newlines separate words, so ``>f.py`` and
     ``2>&1`` stay one word each, as shlex leaves them.
+
+    ``redirects=True`` reads redirections as bash does: each operator outside
+    quotes is a ``Redirect`` word of its own, with a file descriptor written
+    against it (``2>``), so ``x>f.py`` is ``x``, ``>``, ``f.py`` and ``"x>f"``
+    is one word.
     """
-    return _WordReader(text, []).words()
+    return _WordReader(text, redirects=redirects).words()
 
 
 def shell_segments(cmd: str, *, resolve: bool = True, heredoc_bodies: bool = True) -> list[str]:

@@ -20,7 +20,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _shell_norm import resolve_indirection, shell_segments, shell_words  # noqa: E402
+from _shell_norm import (  # noqa: E402
+    Redirect,
+    resolve_indirection,
+    shell_segments,
+    shell_words,
+)
 
 PROTECTED = [
     "enforcement/",
@@ -971,15 +976,15 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
 # so inert heredoc/quoted *data* is never misread as a command (the over-block
 # class #71 itself documents).
 
-# Combined redirect form: >file, >>file, >|file, 1>file, 2>>file — a leading
-# fd number (or nothing) then > / >> / >|, but NOT a stream dup (>&, 2>&1).
-# ``word>file`` is deliberately excluded so arrows like ``a->b`` don't read as
-# redirects.
-_REDIRECT_COMBINED_RE = re.compile(r'^(\d*)(>\||>>?(?![&|]))(.+)$')
+# The redirections that write their target to a file: >, >>, >| and the
+# combined-stream &>, &>>, with or without a file descriptor (2>err). A stream
+# dup (>&, 2>&1) writes no file.
+_WRITE_REDIRECT_RE = re.compile(r"\d*(?:>>|>\||>)|&>>?")
 
 
 def _segment_tokens(command: str) -> list[list[str]]:
-    """The words of each command ``shell_segments`` finds, in order.
+    """The words of each command ``shell_segments`` finds, in order, with each
+    redirection operator a word of its own as bash reads it.
 
     Heredoc bodies are left out: the text between an opener and its
     terminator is data to this shell, and reading it for redirect targets is
@@ -989,29 +994,26 @@ def _segment_tokens(command: str) -> list[list[str]]:
     """
     return [
         words for words in (
-            shell_words(seg)
+            shell_words(seg, redirects=True)
             for seg in shell_segments(command, resolve=False, heredoc_bodies=False)
         ) if words
     ]
 
 
 def _redirect_targets(tokens: list[str]) -> list[str]:
-    """Literal stdout-redirect (`>` / `>>` / `>|`) targets in a command's token list."""
+    """Literal targets of the file-writing redirections in a command's tokens.
+
+    ``echo a->b.py`` writes ``b.py`` under bash, and is deliberately not read
+    as a redirection: a ``>`` written against a ``-`` is taken for an arrow.
+    """
     targets: list[str] = []
-    i = 0
-    while i < len(tokens):
-        tok = tokens[i]
-        if tok in (">", ">>", ">|"):
-            if i + 1 < len(tokens):
-                nxt = tokens[i + 1]
-                if nxt not in (">", ">>", "<", "<<") and not nxt.startswith("&"):
-                    targets.append(nxt)
-            i += 2
+    for i, tok in enumerate(tokens):
+        if not (isinstance(tok, Redirect) and _WRITE_REDIRECT_RE.fullmatch(tok)):
             continue
-        m = _REDIRECT_COMBINED_RE.match(tok)
-        if m and "<" not in m.group(3):
-            targets.append(m.group(3))
-        i += 1
+        if tok.glued_to == "-":
+            continue
+        if i + 1 < len(tokens) and not isinstance(tokens[i + 1], Redirect):
+            targets.append(tokens[i + 1])
     return targets
 
 
@@ -1040,12 +1042,15 @@ def _bash_write_targets(command: str) -> list[str]:
     source without the file tools: stdout redirection (``> f``, ``>> f``,
     including heredocs ``cat > f <<EOF``), ``tee``, and in-place ``sed -i``.
     cp/mv are intentionally excluded (rename/backup churn is legitimate; the
-    protected-path guard in _check_bash_write still covers those). Shell-
-    expansion targets ($VAR / $(...) / backticks) are dropped — they aren't
-    literal source paths and would only add false positives.
+    protected-path guard in _check_bash_write still covers those). Same-line
+    variables and ``eval``/``bash -c`` wrappers are resolved first, as
+    _check_bash_write resolves them, so ``F=src/a.py; echo x > $F`` writes
+    ``src/a.py``. Shell-expansion targets left after that ($VAR / $(...) /
+    backticks) are dropped — they aren't literal source paths and would only
+    add false positives.
     """
     targets: list[str] = []
-    for tokens in _segment_tokens(command):
+    for tokens in _segment_tokens(resolve_indirection(command)):
         targets += _redirect_targets(tokens)
         targets += _tee_targets(tokens)
         targets += _sed_inplace_targets(tokens)

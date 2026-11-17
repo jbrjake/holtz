@@ -90,6 +90,19 @@ class TestWriteTargetsDetected:
         assert expected in _bash_write_targets(cmd), \
             f"{cmd!r} should yield write target {expected!r}"
 
+    @pytest.mark.parametrize("cmd", [
+        'bash -c "echo x > src/a.py"',
+        'eval "cat > src/a.py"',
+        "F=src/a.py; echo x > $F",
+        "echo x &>src/a.py",
+        "echo x &>> src/a.py",
+        "echo x>src/a.py",
+        "echo x 2>src/a.py",
+    ], ids=["bash -c", "eval", "same-line variable", "&>", "&>>", "x>src", "2>src"])
+    def test_a_write_bash_runs_however_it_is_spelled(self, cmd):
+        """ho-fbdan5g. Each line writes ``src/a.py`` under bash."""
+        assert _bash_write_targets(cmd) == ["src/a.py"]
+
     def test_heredoc_redirect_target_detected(self):
         cmd = "cat > src/widget.py <<'PY'\nprint('hi')\nPY"
         assert "src/widget.py" in _bash_write_targets(cmd)
