@@ -803,6 +803,9 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
                         start = idx + 1
                         continue
                     after_op = seg[idx + len(op):].strip()
+                    # ``>|`` (noclobber override) writes its target as ``>`` does.
+                    if op == ">" and after_op.startswith("|"):
+                        after_op = after_op[1:].strip()
                     # Take first whitespace-delimited token as the target
                     target = _unquote(after_op.split()[0]) if after_op.split() else ""
                     if target == p or target.startswith(p):

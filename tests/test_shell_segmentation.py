@@ -641,6 +641,28 @@ class TestNestedCommandsReachTheGuards:
 
 
 @pytest.mark.hook_e2e
+class TestTheNoclobberRedirectReachesProtectedPaths:
+    """ho-js2bhr9. ``>|`` writes its target as ``>`` does (ho-e7twdah's ruling)."""
+
+    @pytest.mark.parametrize("command", [
+        "date >| enforcement/x",
+        "date >|enforcement/x",
+        "date 2>| enforcement/x",
+    ])
+    def test_a_noclobber_write_to_a_protected_path_is_denied(self, command):
+        decision, _ = _decision(command)
+        assert decision == "deny", f"A >| write reached a protected path: {command}"
+
+    def test_the_plain_redirect_is_the_baseline(self):
+        decision, _ = _decision("date > enforcement/x")
+        assert decision == "deny"
+
+    def test_a_noclobber_write_elsewhere_is_allowed(self):
+        decision, reason = _decision("date >| /tmp/holtz-noclobber-probe")
+        assert decision == "allow", reason
+
+
+@pytest.mark.hook_e2e
 class TestIndirectionDoesNotReachProtectedPaths:
     """V2. ``_check_bash_write`` parsed the raw string.
 
