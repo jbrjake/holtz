@@ -3,7 +3,7 @@ id: ho-1cgn9je
 title: Stop the script guard reading quoted text as an interpreter invocation
 status: open
 category: fixes
-needs: [ho-hk7fpaw]
+needs: [ho-hk7fpaw, ho-wn1ejgh]
 discovered-from: ho-ra3qe4q
 verify: contains tests/test_sahjhan_integration.py /s\|python probes\/7a\//
 docs:
