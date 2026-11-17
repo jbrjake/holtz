@@ -1,7 +1,7 @@
 ---
 id: ho-fbdan5g
 title: "Close the bash write scan's blind spots: wrappers, same-line variables, &> and a glued >"
-status: open
+status: done
 category: fixes
 discovered-from: ho-z85jdyn
 verify: "all(contains tests/test_bash_source_write_gate.py /bash -c/, contains tests/test_bash_source_write_gate.py /&>src/, contains tests/test_bash_source_write_gate.py /x>src/)"
@@ -48,7 +48,10 @@ throughout.
 
 ## log
 - 2026-10-27T23:18Z created
+- 2026-11-17T22:01Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-17T22:11Z doing→done — verify exit 0 @ b34f6ba+2
 
 ## comments
 - 2026-10-27T23:37Z [claude (5d9e7fa6-7a3e-4163-a747-c8adfa47b414)] One more blind spot, equal before and after ec770be: shlex and bash disagree on $'…' (ANSI-C quoting) and on quotes nested inside $(…). So echo $'a\'b'; sed -i s/a/b/ src/x.py yields []. Any fix that keys on shlex's quote state inherits this.
 - 2026-11-17T21:59Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] From ho-wn1ejgh (a72776f): the write scan's words come from _shell_norm.shell_words now, so the $'…' blind spot in this task's comment is closed (echo $'a\'b'; sed -i … src/x.py yields src/x.py; tested). The three causes in the body are untouched: _bash_write_targets still segments with resolve=False, &> is not read, and x>src/a.py stays one word with the a->b exclusion.
+- 2026-11-17T22:11Z [claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)] Closed by b34f6ba. All six body lines plus &>> are found (TestWriteTargetsDetected.test_a_write_bash_runs_however_it_is_spelled, RED on a72776f); echo a->b.py still names no target. Differential vs a72776f over 3,432 bash-run lines: 780 real writes missed before, 0 after; 0 decoys either side. Filed from it: ho-b93fham (tee/sed -i targets across redirections).
