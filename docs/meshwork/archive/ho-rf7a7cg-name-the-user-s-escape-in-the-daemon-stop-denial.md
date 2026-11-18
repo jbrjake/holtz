@@ -1,7 +1,7 @@
 ---
 id: ho-rf7a7cg
 title: Name the user's escape in the daemon-stop denial the way the Stop hook names it
-status: open
+status: done
 category: fixes
 labels: [owner-call]
 discovered-from: ho-9yqaepa
@@ -26,3 +26,8 @@ keep it. ho-gd2avc6 decided this for the Stop hook's block only.
 
 ## log
 - 2026-11-18T16:32Z created
+- 2026-11-18T17:59Z open→doing — claimed by claude (782879fb-9218-4316-8a1f-8ab93bc429b9)
+- 2026-11-18T18:04Z doing→done — verify exit 0 @ c0d5207+2
+
+## comments
+- 2026-11-18T17:59Z [claude (782879fb-9218-4316-8a1f-8ab93bc429b9)] Owner ruled 2026-11-18 (session 782879fb, AskUserQuestion): "Name holtz-stop" — the daemon-stop denial names holtz-stop the way the Stop hook does.
