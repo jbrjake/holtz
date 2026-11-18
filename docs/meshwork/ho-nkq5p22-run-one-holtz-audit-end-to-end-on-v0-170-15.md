@@ -11,48 +11,54 @@ status: open
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-170-15.md /^- 2026-\d\d-\d\d owner confirmed/
 handoff: |
-  Not started. Run 2 of the tqdm audit is unblocked: its `needs`
-  (ho-f859ass,
-  ho-8d7yrc6) are done and the owner ruled 2026-11-02 that it does not
-  wait on a
-  Linux session. Run it on the release that carries dev's work at or after
-  `7ef0f8f` (0.170.30); nothing after v0.170.16 is pushed or released yet.
+  Not started. Run 2 of the tqdm audit waits only on a release: the owner
+  ruled 2026-11-02 that it does not wait on a Linux session, and on
+  2026-11-18
+  said "not yet" to pushing or releasing. dev is local at 0.170.41, 68
+  commits
+  ahead of origin/dev; nothing after v0.170.16 is pushed. Run on the
+  release
+  that carries dev at or after 2474baf.
   
   Against run 1's postmortem
-  (docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md):
+  (docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md), by commit:
   
-  - F1 — render/seal race: fixed in sahjhan 0.28.3, pinned in d83f94c.
-  The one
-  residual — a hook the harness kills between its ledger append and its
-  manifest save — still records a permanent protocol_violation and ends
-  the
-  run; the owner ruled that stays (ho-v4915gd, 2026-11-17, "Keep it
-  permanent"). How Step 6–8 subagents file findings is unruled
-  (ho-vy66enb).
-  - F2 — quiz answers in bash_command events: fixed (f3564c6). The
-  copies in
-  the generation subagent's transcript are unruled (ho-v3b4rqv).
-  - F3/F4 — guard misreads: the segmenter reads lines as bash does
-  (a72776f);
-  the write scan's blind spots (b34f6ba, 62f2169); ruby/node options
-  (716ab99, 9fbeb24); `>|` (f042e12).
-  - F5 — Justine writes docs/holtz/justine/JUSTINE-SUMMARY.md herself
-  (c833bf1); a subagent Write of that name works on Claude Code 2.1.326.
-  - F6 — $CLAUDE_PLUGIN_ROOT in the agent's shell: fixed (26f09b1).
-  - F7 — Stop-hook busy-wait: unruled (ho-gd2avc6). F8 — double
-  file_read /
-  source_edit records: unruled (ho-985edde). F9 — STATUS `Run: ?`: waits
-  on
-  the sahjhan ask ho-whmfx2g.
+  - F1 render/seal race: sahjhan 0.28.3, pinned in d83f94c. The residual
+  (a
+  hook killed between its ledger append and its manifest save records a
+  permanent protocol_violation and ends the run) stays, as ruled. Step 6-8
+  subagents record their own findings: 3860286.
+  - F2 quiz answers: out of bash_command events, f3564c6. Subagent
+  transcripts
+  read-denied from holtz-start, d7764d2. A subagent's spilled Bash output
+  read-denied when it stops, 2474baf. Still readable: non-Bash spills, a
+  subagent's background-shell output under /private/tmp/claude-<uid>/.../
+  tasks/, and a running background subagent's spills.
+  - F3/F4 guard misreads: a72776f, b34f6ba, 62f2169, 716ab99, 9fbeb24,
+  f042e12.
+  - F5 Justine's summary: c833bf1. F6 $CLAUDE_PLUGIN_ROOT: 26f09b1.
+  - F7 Stop-hook busy-wait: a turn ends while background agents run,
+  2e51163;
+  the Stop block and the daemon-stop denial name holtz-stop, 2e51163 and
+  c0d5207. Background shells still block a turn end.
+  - F8 double records: a667efc.
+  - F9 STATUS `Run: ?`: waits on the sahjhan ask ho-whmfx2g.
   
-  Before the push that carries this: the measurement test
-  TestTheOptionTablesMatchTheInterpreters is expected to fail on CI, which
-  runs
-  ubuntu-latest's ruby and node; its message names each option to measure
-  and
-  add. The full suite last ran at 7fa5292 (3487 passed, 8 skipped,
-  90.78%);
-  c833bf1..7ef0f8f ran only their targeted files.
+  New and observable in run 2: holtz-start's receipt says the subagent
+  transcripts are read-denied; a turn ending while agents run prints
+  "Holtz audit in state '<state>': this turn ends while N background
+  agents
+  run"; settings.local.json gains Read(...) deny rules that holtz-stop
+  removes.
+  Everything about the deny rules was observed on macOS 2.1.327 only.
+  
+  Before the push that carries this:
+  TestTheOptionTablesMatchTheInterpreters
+  is expected to fail on CI, which runs ubuntu-latest's ruby and node; its
+  message names each option to measure and add. The full suite last ran at
+  7fa5292 (3487 passed, 8 skipped, 90.78%); every commit since ran only
+  its
+  targeted files and the fast subset.
   
   Still owed to this run by its own units, unchanged: W11's real
   enforcement_merge, W07's fix_commit escape, and GitHub #73's quiz path.
@@ -91,6 +97,7 @@ Closes on a dated line the owner appends to this file.
 ## log
 - 2026-10-20T19:35Z created
 - 2026-11-17T23:21Z handoff by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-18T18:46Z handoff by claude (782879fb-9218-4316-8a1f-8ab93bc429b9)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.
