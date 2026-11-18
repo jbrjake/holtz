@@ -7,7 +7,7 @@ discovered-from: ho-985edde
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f8-every-read-and-write-is-recorded-twice
 verify: lacks enforcement/hooks.toml /\[hooks\.auto_record\]/
-status: open
+status: done
 created: 2026-11-17T23:28Z
 ---
 From ho-985edde's decision (2026-11-17). `sahjhan hook eval` appends each
@@ -23,3 +23,5 @@ the same commit; the thresholds stay as written.
 
 ## log
 - 2026-11-17T23:28Z created
+- 2026-11-18T00:05Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-18T00:33Z doing→done — verify exit 0 @ a667efc+2
