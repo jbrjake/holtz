@@ -16,7 +16,7 @@
 "hooks/lens_quiz.py" = "sha256:ca2d84e87cb598f3f0880d706b4ad719da71a885bbf565b8011c36eb49b45e89"
 "hooks/stop_hook.py" = "sha256:eb80516517b2756673f523141594c58f1037ef0f86272fc07d763d24785e1340"
 "hooks/primer.py" = "sha256:ad48327a5ea98ad434789ead5cc6844986b9b16d611a38d66f1268d74cc5f893"
-"hooks/sandbox_control.py" = "sha256:8ddae218f47d497e1c763ed00b28ea3f5bc05bd239fb52ca1f41f5db41418262"
+"hooks/sandbox_control.py" = "sha256:dddd986a8656bd59bcf3eea0e1da555249be15e911951ff00414c42d9d6c771e"
 "hooks/session_start.py" = "sha256:9e45141f5e20d5885dd7aed5fe986dee7a3784d71c8c0badbbc8b0071cef6ca9"
 "hooks/pre_tool_hook.py" = "sha256:fbddc738dfd0d0a100ecf30616716843e1ba14634622df623d4d6404ba4d8288"
 "hooks/post_tool_hook.py" = "sha256:8ff60af21a9dfe9fcec19a558b16bba4ac26c134c6b5182343971800cd4f6a49"

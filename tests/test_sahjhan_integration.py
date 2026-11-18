@@ -2365,6 +2365,126 @@ class TestTheStopHookLetsBackgroundAgentsFinish:
         assert "sahjhan daemon stop" not in reason, reason
 
 
+# --- sandbox_control.py (UserPromptSubmit) ---
+
+
+@pytest.mark.slow
+class TestSubagentTranscriptsAreOutOfReach:
+    """holtz-start denies reads of the project's subagent transcripts (F2).
+
+    Claude Code 2.1.327 keeps each subagent's transcript at
+    ``<project dir>/<session>/subagents/agent-<id>.jsonl``, beside the session's
+    own ``<project dir>/<session>.jsonl``, which every hook event names as
+    ``transcript_path``; a completion notice's ``tasks/<id>.output`` is a
+    symlink into that tree. The quiz-generation subagent's transcript holds the
+    bank's answers. One ``Read(...)`` deny rule covers Read, Grep and Glob, and
+    Claude Code merges it into the sandbox's ``denyRead`` for Bash.
+
+    Driven through the hook by its absolute path against a live daemon, as
+    hooks.json runs it: the arm only reports HOLTZ ARMED after the daemon
+    served a privileged read, so these also show the fuse accepts the file.
+    """
+
+    HOOK = os.path.join(ENFORCEMENT_HOOKS_DIR, "sandbox_control.py")
+
+    @pytest.fixture
+    def project(self):
+        sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        from _resolve import ensure_sahjhan
+        if ensure_sahjhan() is None:
+            pytest.skip("sahjhan binary not available")
+        import tempfile
+        # Under /tmp: the socket under HOME must fit macOS's 104-byte AF_UNIX path.
+        env = {
+            "project": tempfile.mkdtemp(prefix="st-p-", dir="/tmp"),
+            "home": tempfile.mkdtemp(prefix="st-h-", dir="/tmp"),
+        }
+        env["project_dir"] = os.path.join(env["home"], ".claude", "projects", "-tmp-st-p")
+        env["transcript"] = os.path.join(env["project_dir"], "7c2064fb.jsonl")
+        try:
+            yield env
+        finally:
+            import contextlib
+            with contextlib.suppress(Exception):
+                self._verb(env, "holtz-stop")
+            shutil.rmtree(env["project"], ignore_errors=True)
+            shutil.rmtree(env["home"], ignore_errors=True)
+
+    def _verb(self, env, prompt, transcript=True):
+        event = {"prompt": prompt, "cwd": env["project"], "hook_event_name": "UserPromptSubmit"}
+        if transcript:
+            event["transcript_path"] = env["transcript"]
+        proc = subprocess.run(
+            [sys.executable, self.HOOK],
+            input=json.dumps(event), capture_output=True, text=True, timeout=120,
+            env={**os.environ, "HOME": env["home"], "CLAUDE_PLUGIN_ROOT": REPO_ROOT},
+        )
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)["reason"]
+
+    @staticmethod
+    def _settings_path(env):
+        return os.path.join(env["project"], ".claude", "settings.local.json")
+
+    def _settings(self, env):
+        with open(self._settings_path(env), encoding="utf-8") as f:
+            return json.load(f)
+
+    def _rule(self, env):
+        return f"Read(/{env['project_dir']}/*/subagents/**)"
+
+    def test_arming_denies_reads_of_every_session_s_subagents(self, project):
+        receipt = self._verb(project, "holtz-start")
+        assert receipt.startswith("HOLTZ ARMED"), receipt
+        assert self._settings(project)["permissions"]["deny"] == [self._rule(project)]
+        assert "subagent transcripts" in receipt, receipt
+
+    def test_the_rule_is_an_absolute_path_rule(self, project):
+        self._verb(project, "holtz-start")
+        (rule,) = self._settings(project)["permissions"]["deny"]
+        assert rule.startswith("Read(//"), rule
+
+    def test_disarming_takes_the_rule_back_out(self, project):
+        self._verb(project, "holtz-start")
+        assert self._verb(project, "holtz-stop").startswith("HOLTZ STOPPED")
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_the_user_s_own_rules_survive_both_directions(self, project):
+        theirs = {"permissions": {"deny": ["Read(./.env)"], "allow": ["Bash(ls:*)"]}}
+        os.makedirs(os.path.dirname(self._settings_path(project)))
+        with open(self._settings_path(project), "w", encoding="utf-8") as f:
+            json.dump(theirs, f)
+        self._verb(project, "holtz-start")
+        armed = self._settings(project)["permissions"]
+        assert armed["deny"] == ["Read(./.env)", self._rule(project)]
+        assert armed["allow"] == ["Bash(ls:*)"]
+        self._verb(project, "holtz-stop")
+        assert self._settings(project) == theirs
+
+    def test_arming_twice_adds_the_rule_once(self, project):
+        self._verb(project, "holtz-start")
+        assert self._verb(project, "holtz-start").startswith("HOLTZ ARMED")
+        assert self._settings(project)["permissions"]["deny"] == [self._rule(project)]
+        self._verb(project, "holtz-stop")
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_a_rule_the_user_already_had_stays_after_disarm(self, project):
+        theirs = {"permissions": {"deny": [self._rule(project)]}}
+        os.makedirs(os.path.dirname(self._settings_path(project)))
+        with open(self._settings_path(project), "w", encoding="utf-8") as f:
+            json.dump(theirs, f)
+        self._verb(project, "holtz-start")
+        assert self._settings(project)["permissions"]["deny"] == [self._rule(project)]
+        self._verb(project, "holtz-stop")
+        assert self._settings(project) == theirs
+
+    def test_an_event_without_a_transcript_path_says_the_transcripts_are_open(self, project):
+        receipt = self._verb(project, "holtz-start", transcript=False)
+        assert receipt.startswith("HOLTZ ARMED"), receipt
+        assert "permissions" not in self._settings(project)
+        assert "subagent transcripts are readable" in receipt, receipt
+
+
 # --- post_tool_hook.py (PostToolUse) ---
 
 

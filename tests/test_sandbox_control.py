@@ -288,7 +288,7 @@ class TestSettingsRoundTrip:
         assert not os.path.exists(backup)
 
     def test_unrelated_settings_survive_both_directions(self, tmp_path, monkeypatch):
-        """We own the `sandbox` key and nothing else in the user's file."""
+        """With no deny rule to add, we own the `sandbox` key and nothing else."""
         monkeypatch.setenv("HOME", str(tmp_path / "home"))
         root = str(tmp_path / "project")
         os.makedirs(os.path.join(root, ".claude"))
