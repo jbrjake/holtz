@@ -98,7 +98,7 @@ ALLOWED_SAHJHAN_SUBCMDS = {
 # bare CLI. Denying the agent's tool-call path here leaves exactly one way to
 # record it — the user typing `! sahjhan ...`, which the harness runs directly
 # rather than as a tool call, so no PreToolUse hook is involved and the agent
-# cannot issue it. Same channel already used for `daemon stop`.
+# cannot issue it.
 BLOCKED_SAHJHAN_SUBSUB: dict[str, set[str]] = {
     "daemon": {"stop"},
     "event": {"quiz_exhausted_resolved"},
@@ -596,7 +596,8 @@ def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
                     "Killing the daemon mid-audit destroys the HMAC session key "
                     "and terminates the run. The agent may run it once the audit "
                     "is idle/finalized/terminated or the daemon is already dead; "
-                    "until then only the user can run it: ! sahjhan daemon stop"
+                    "until then only the user can stop it, by typing holtz-stop, "
+                    "which also ends the audit."
                 )
             if (subcmd, sub_subcmd) == ("event", "quiz_exhausted_resolved"):
                 return (

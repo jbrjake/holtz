@@ -12,7 +12,7 @@
 
 [callers]
 "hooks/_common.py" = "sha256:fb2339111bad697259cca982927ab8ae8a0f7ab16f1bb9e866bfd65700663310"
-"hooks/_sahjhan_bootstrap.py" = "sha256:39cacea8a5c16e836109eef3aca160b4ac188c3c8588b63d9df553a218022ce8"
+"hooks/_sahjhan_bootstrap.py" = "sha256:dd3137528321b6ed77f7e45f1b0d72b48d290dafdb648fb74266b72c27283441"
 "hooks/lens_quiz.py" = "sha256:ca2d84e87cb598f3f0880d706b4ad719da71a885bbf565b8011c36eb49b45e89"
 "hooks/stop_hook.py" = "sha256:eb80516517b2756673f523141594c58f1037ef0f86272fc07d763d24785e1340"
 "hooks/primer.py" = "sha256:ad48327a5ea98ad434789ead5cc6844986b9b16d611a38d66f1268d74cc5f893"
