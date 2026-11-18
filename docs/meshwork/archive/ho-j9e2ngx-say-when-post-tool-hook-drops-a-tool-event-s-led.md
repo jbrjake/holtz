@@ -1,7 +1,7 @@
 ---
 id: ho-j9e2ngx
 title: Say when post_tool_hook drops a tool event's ledger write on a timeout
-status: open
+status: done
 category: fixes
 discovered-from: ho-kzytx3y
 verify: lacks enforcement/hooks/post_tool_hook.py /contextlib\.suppress\(OSError/
@@ -32,3 +32,5 @@ commit.
 
 ## log
 - 2026-11-18T00:29Z created
+- 2026-11-18T00:40Z open→doing — claimed by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
+- 2026-11-18T00:46Z doing→done — verify exit 0 @ 3d1dabe+1
