@@ -67,15 +67,20 @@ class TestTheFourFilesAgree:
         assert len(gates) == 1, f"expected exactly one TDD gate, found {len(gates)}"
         return gates[0]
 
-    def _auto_record_source_edit(self) -> dict:
-        with open(os.path.join(CONFIG_DIR, "hooks.toml"), "rb") as fh:
-            hooks = tomllib.load(fh)["hooks"]
-        rules = [
-            h for h in hooks
-            if h.get("auto_record", {}).get("event_type") == "source_edit"
-        ]
-        assert len(rules) == 1, f"expected one source_edit rule, found {len(rules)}"
-        return rules[0]
+    def _recorded_source_edit_tools(self) -> set[str]:
+        """The tools post_tool_hook.py records as a ``source_edit`` (ho-kzytx3y:
+        it is the one writer; hooks.toml auto-records nothing)."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "_post_tool_hook_tools", os.path.join(CONFIG_DIR, "hooks", "post_tool_hook.py"),
+        )
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tools = {t for t, event in module.TOOL_EVENTS.items() if event == "source_edit"}
+        assert tools, "post_tool_hook.py records no tool as a source_edit"
+        return tools
 
     def _pre_tool_hook_matcher(self) -> str:
         with open(HOOKS_JSON, encoding="utf-8") as fh:
@@ -94,10 +99,10 @@ class TestTheFourFilesAgree:
         """The core of item 40. A tool whose writes accrue toward the stall and
         accumulation gates must be a tool the TDD gate can refuse — otherwise
         it is a way to spend the budget without paying the price."""
-        recorded = set(self._auto_record_source_edit()["tools"])
+        recorded = self._recorded_source_edit_tools()
         gated = set(self._tdd_gate()["tools"])
         assert recorded == gated, (
-            f"auto-record counts {sorted(recorded)} as source edits but the TDD "
+            f"post_tool_hook.py counts {sorted(recorded)} as source edits but the TDD "
             f"gate governs {sorted(gated)} — the difference is a write that "
             "accrues toward a gate it can never be stopped by"
         )

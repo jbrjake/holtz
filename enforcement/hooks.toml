@@ -109,35 +109,9 @@ type = "event_count_since_last_transition"
 threshold = 8
 event_types = ["source_edit"]
 
-# ── Auto-Record: File Reads ──
-
-[[hooks]]
-event = "PostToolUse"
-tools = ["Read"]
-
-[hooks.auto_record]
-event_type = "file_read"
-fields = { file_path = "{tool.file_path}" }
-
-# ── Auto-Record: Source Edits ──
-
-[[hooks]]
-event = "PostToolUse"
-tools = ["Edit", "Write", "NotebookEdit"]
-
-[hooks.auto_record]
-event_type = "source_edit"
-fields = { file_path = "{tool.file_path}" }
-
-# ── Auto-Record: File Searches ──
-
-[[hooks]]
-event = "PostToolUse"
-tools = ["Grep"]
-
-[hooks.auto_record]
-event_type = "file_search"
-fields = { file_path = "{tool.file_path}" }
+# file_read, source_edit and file_search are recorded by post_tool_hook.py,
+# whose rows carry the `tool` field events.toml requires. No auto_record here:
+# the engine appends an auto-record itself, so one would record each twice.
 
 # ── Monitors ──
 

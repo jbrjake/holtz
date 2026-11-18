@@ -2303,7 +2303,7 @@ class TestPostToolHook:
         """post_tool_hook enriches file_read with offset/limit as line span."""
         record = {"event_type": "file_read", "fields": {"file_path": "src/main.py"}}
         tool_input = {"file_path": "src/main.py", "offset": "10", "limit": "50"}
-        result = ptmod._enrich_auto_record(record, "Read", tool_input)
+        result = ptmod._enrich_tool_event(record, "Read", tool_input)
         assert result["fields"]["line_start"] == "10"
         assert result["fields"]["line_end"] == "59"
         assert result["fields"]["tool"] == "Read"
@@ -2316,7 +2316,7 @@ class TestPostToolHook:
             "old_string": "line1\nline2\nline3",
             "new_string": "new1\nnew2",
         }
-        result = ptmod._enrich_auto_record(record, "Edit", tool_input)
+        result = ptmod._enrich_tool_event(record, "Edit", tool_input)
         assert result["fields"]["lines_changed"] == "3"
         assert result["fields"]["edit_type"] == "partial"
         assert result["fields"]["tool"] == "Edit"
@@ -2325,7 +2325,7 @@ class TestPostToolHook:
         """post_tool_hook marks Write as full_file edit."""
         record = {"event_type": "source_edit", "fields": {"file_path": "src/main.py"}}
         tool_input = {"file_path": "src/main.py", "content": "full file content"}
-        result = ptmod._enrich_auto_record(record, "Write", tool_input)
+        result = ptmod._enrich_tool_event(record, "Write", tool_input)
         assert result["fields"]["edit_type"] == "full_file"
         assert result["fields"]["tool"] == "Write"
 
@@ -2333,7 +2333,7 @@ class TestPostToolHook:
         """post_tool_hook enriches file_search with pattern and path."""
         record = {"event_type": "file_search", "fields": {"file_path": ""}}
         tool_input = {"pattern": "TODO", "path": "src/"}
-        result = ptmod._enrich_auto_record(record, "Grep", tool_input)
+        result = ptmod._enrich_tool_event(record, "Grep", tool_input)
         assert result["fields"]["pattern"] == "TODO"
         assert result["fields"]["search_path"] == "src/"
         assert result["fields"]["tool"] == "Grep"

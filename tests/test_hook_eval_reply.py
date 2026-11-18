@@ -402,6 +402,58 @@ class TestThePinnedEngineReportsALoadFailure:
         assert pre.split(DEGRADED, 1)[1] == post.split(DEGRADED, 1)[1]
 
 
+#: What the engine prints once hooks.toml asks it to auto-record nothing.
+NO_AUTO_RECORD_REPLY = (
+    "echo '{\"command\":\"hook_eval\",\"data\":{\"auto_records\":[],"
+    "\"decision\":\"allow\",\"messages\":[],\"monitor_warnings\":[]},"
+    "\"ok\":true,\"schema_version\":1}'\n    exit 0"
+)
+
+
+@pytest.mark.hook_e2e
+class TestEachToolUseIsRecordedOnce:
+    """ho-kzytx3y. ``hook eval`` appended each ``[hooks.auto_record]`` event
+    itself, and this hook recorded the same event again from the reply, so
+    every Read and Write landed twice and the edit-count warnings fired at half
+    their thresholds. The courier is the one writer, and hooks.toml asks the
+    engine to auto-record none of these.
+    """
+
+    @pytest.mark.parametrize("tool,tool_input,event_type,field", [
+        ("Read", {"file_path": "src/app.py", "offset": 3}, "file_read", "line_start=3"),
+        ("Edit", {"file_path": "src/app.py", "old_string": "x", "new_string": "y"},
+         "source_edit", "edit_type=partial"),
+        ("Write", {"file_path": "src/app.py", "content": "y"}, "source_edit", "edit_type=full_file"),
+        ("NotebookEdit", {"notebook_path": "src/nb.ipynb", "new_source": "y"},
+         "source_edit", "file_path=src/nb.ipynb"),
+        ("Grep", {"pattern": "needle", "path": "src"}, "file_search", "pattern=needle"),
+    ])
+    def test_the_courier_records_the_tool_event_itself(
+        self, live_audit, tool, tool_input, event_type, field,
+    ):
+        log = _stand_in(live_audit, NO_AUTO_RECORD_REPLY)
+        _run("post_tool_hook.py", live_audit,
+             {"tool_name": tool, "tool_input": tool_input, "cwd": str(live_audit)})
+        records = [c for c in _calls(log) if c[2:4] == ["event", event_type]]
+        assert len(records) == 1, _calls(log)
+        assert f"tool={tool}" in records[0] and field in records[0], records[0]
+
+    def test_an_engine_auto_record_is_not_recorded_again(self, live_audit):
+        """The engine appends its own auto-records; copying them doubles them."""
+        reply = SUCCESS_REPLY.replace('"event_type":"source_edit"', '"event_type":"file_read"')
+        assert "file_read" in reply
+        log = _stand_in(live_audit, reply)
+        _run("post_tool_hook.py", live_audit, _edit_event(live_audit))
+        assert not [c for c in _calls(log) if c[2:4] == ["event", "file_read"]], _calls(log)
+
+    def test_hooks_toml_asks_the_engine_to_auto_record_nothing(self):
+        import tomllib
+
+        with open(os.path.join(REPO_ROOT, "enforcement", "hooks.toml"), "rb") as fh:
+            hooks = tomllib.load(fh)["hooks"]
+        assert not [h for h in hooks if "auto_record" in h]
+
+
 @pytest.mark.hook_e2e
 class TestAFailedEngineCallSaysWhichFailure:
     """ho-hgdy3td. A timeout says load or a wedged daemon; an OSError says the

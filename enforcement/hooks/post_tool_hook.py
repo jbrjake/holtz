@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Sahjhan post-tool hook — auto-records tool use and evaluates monitors.
+"""Sahjhan post-tool hook — records tool use and evaluates monitors.
 
-PostToolUse hook. Calls `sahjhan hook eval` which:
-- Returns auto_record events to write to the ledger
-- Evaluates edit accumulation warning in fix_loop
-- Evaluates stall monitors
-
-The wrapper enriches auto_record fields with data from tool_input
-(line spans for Read, lines_changed for Edit, etc.) and additionally
-records bash_command events for Bash tools — a lens-quiz staging call's
-without its command line.
+PostToolUse hook. Calls `sahjhan hook eval`, which evaluates the edit
+accumulation warning in fix_loop and the stall monitors, then records the
+tool's own event: ``file_read`` for Read, ``source_edit`` for Edit, Write and
+NotebookEdit, ``file_search`` for Grep, with data from tool_input (line spans
+for Read, lines_changed for Edit, etc.), and ``bash_command`` for Bash — a
+lens-quiz staging call's without its command line. This hook is the one
+writer of those events; hooks.toml asks the engine to auto-record none of
+them.
 
 A missing binary, a failed subprocess or a reply it cannot read is a warning
 during a fresh audit (``exit_enforcement_error``) and an allow outside one —
-never a silent skip, since that stops the auto-records the stall and
+never a silent skip, since that stops the records the stall and
 edit-accumulation predicates count.
 """
 from __future__ import annotations
@@ -43,11 +42,20 @@ from _protocol_cache import (  # noqa: E402
 )
 from _resolve import ensure_sahjhan  # noqa: E402
 
+#: The event each tool's use records.
+TOOL_EVENTS = {
+    "Read": "file_read",
+    "Edit": "source_edit",
+    "Write": "source_edit",
+    "NotebookEdit": "source_edit",
+    "Grep": "file_search",
+}
 
-def _enrich_auto_record(
+
+def _enrich_tool_event(
     record: dict[str, Any], tool_name: str, tool_input: dict[str, Any],
 ) -> dict[str, Any]:
-    """Enrich an auto_record result with data from the tool event.
+    """Enrich a tool event's record with data from the tool event.
 
     Returns a new dict with enriched fields. Does not mutate the input.
     """
@@ -178,15 +186,19 @@ def main() -> None:
     if eval_data is None:
         exit_enforcement_error(cwd, failure, "PostToolUse")
 
-    # Process auto_records
-    for record in eval_data.get("auto_records", []):
-        enriched = _enrich_auto_record(record, tool_name, tool_input)
+    # The tool's own event. An auto-record in the reply is one the engine has
+    # appended already, so it is not recorded again.
+    event_type = TOOL_EVENTS.get(tool_name)
+    if event_type:
+        base = {} if event_type == "file_search" else {"file_path": file_path}
+        enriched = _enrich_tool_event(
+            {"event_type": event_type, "fields": base}, tool_name, tool_input,
+        )
         _record_event(
             binary, config_dir, cwd,
             enriched["event_type"], enriched["fields"],
         )
 
-    # Record bash_command for Bash tools (not in hooks.toml auto_record)
     if tool_name == "Bash":
         bash_event = _build_bash_event(tool_input)
         _record_event(

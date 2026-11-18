@@ -402,9 +402,6 @@ Events the engine records off the agent's tool calls, with no command run and no
 
 | Fires on | Records |
 |---|---|
-| `PostToolUse` (Read) | `file_read` |
-| `PostToolUse` (Edit, Write, NotebookEdit) | `source_edit` |
-| `PostToolUse` (Grep) | `file_search` |
 
 ## Writers
 
