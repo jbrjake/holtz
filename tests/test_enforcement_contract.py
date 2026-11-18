@@ -74,8 +74,19 @@ class TestTheDocumentSaysSomething:
             if "`context_reset`" in line and line.startswith("|")
         )
         assert "`host`" in row
-        assert "`hook:enforcement/hooks/session_start.py`" in row
+        assert "`hook:hooks/session_start.py`" in row
         assert "no — daemon refuses unauthenticated callers" in row
+
+    def test_a_writer_is_named_as_the_engine_stamps_it(self, rendered: str) -> None:
+        """ho-x879ygg. events.toml names a trusted caller by its path in the
+        tree and an emit as ``engine:emits:<t>``; the engine stamps
+        ``recorded_by`` with the caller's manifest key and ``engine:emit:<t>``.
+        The evidence tables name a writer the way a ledger row does."""
+        evidence = rendered.split("| Writer | Registered for |")[0]
+        assert "hook:enforcement/" not in evidence
+        assert "engine:emits:" not in evidence
+        assert "`engine:emit:defer_low`" in evidence
+        assert "`hook:hooks/theoretical_courier.py`" in evidence
 
     def test_the_gated_and_ungated_resume_are_distinguishable(
         self, rendered: str
