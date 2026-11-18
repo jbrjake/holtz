@@ -2268,6 +2268,103 @@ class TestStopHookTerminatedAudit:
         )
 
 
+def _background_task(type_="subagent", status="running", **extra):
+    """One ``background_tasks`` entry, shaped as Claude Code 2.1.327 sends it.
+
+    The binary builds each entry as ``{id, type, status, description}`` plus
+    ``agent_type`` for a subagent and ``command`` for a shell, where ``type``
+    is the friendly label (``local_agent`` → ``subagent``, ``local_bash`` →
+    ``shell``) and only running or pending backgrounded work is listed.
+    """
+    task = {"id": "a1b2c3", "type": type_, "status": status, "description": "Justine"}
+    if type_ == "subagent":
+        task["agent_type"] = "justine"
+    task.update(extra)
+    return task
+
+
+class TestTheStopHookLetsBackgroundAgentsFinish:
+    """A turn may end while the orchestrator's background agents run (F7).
+
+    Each background agent's completion wakes the session with a new turn, and
+    a blocked turn end is what drove tqdm run 1's orchestrator into 31 minutes
+    of ``time.sleep`` loops.
+    """
+
+    @staticmethod
+    def _stop(tmp_path, background_tasks=None):
+        event = {"cwd": str(tmp_path), "hook_event_name": "Stop", "stop_hook_active": False}
+        if background_tasks is not None:
+            event["background_tasks"] = background_tasks
+        code, output, _ = run_enforcement_hook(
+            "stop_hook.py", event, cwd=str(tmp_path), env=_mock_env(tmp_path)
+        )
+        assert code == 0
+        return output
+
+    @pytest.mark.parametrize("status", ["running", "pending"])
+    def test_a_running_agent_lets_the_turn_end(self, tmp_path, mock_daemon, status):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        output = self._stop(tmp_path, [_background_task(status=status)])
+        assert output.get("decision") != "block", output
+        assert "1 background agent" in output.get("systemMessage", ""), output
+
+    def test_the_message_counts_every_running_agent(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "audit")
+        output = self._stop(tmp_path, [
+            _background_task(id="a1"), _background_task(id="a2"), _background_task(id="a3"),
+        ])
+        assert output.get("decision") != "block", output
+        assert "3 background agents" in output.get("systemMessage", ""), output
+
+    def test_an_agent_lets_the_turn_end_on_the_status_cache_fallback(self, tmp_path, mock_daemon):
+        sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
+        (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
+        (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
+        output = self._stop(tmp_path, [_background_task()])
+        assert output.get("decision") != "block", output
+
+    def test_with_no_agents_the_turn_end_is_blocked(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        assert self._stop(tmp_path, []).get("decision") == "block"
+
+    def test_an_event_without_the_field_is_blocked(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        assert self._stop(tmp_path).get("decision") == "block"
+
+    @pytest.mark.parametrize("type_", ["shell", "monitor", "workflow"])
+    def test_other_background_work_does_not_let_the_turn_end(self, tmp_path, mock_daemon, type_):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        output = self._stop(tmp_path, [_background_task(type_=type_, command="pytest")])
+        assert output.get("decision") == "block", output
+
+    @pytest.mark.parametrize("status", ["completed", "failed", "killed"])
+    def test_a_finished_agent_does_not_let_the_turn_end(self, tmp_path, mock_daemon, status):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        output = self._stop(tmp_path, [_background_task(status=status)])
+        assert output.get("decision") == "block", output
+
+    def test_the_status_cache_fallback_blocks_with_no_agents(self, tmp_path, mock_daemon):
+        sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
+        (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
+        (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
+        assert self._stop(tmp_path, []).get("decision") == "block"
+
+    def test_the_block_names_holtz_stop_as_the_escape(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        reason = self._stop(tmp_path, []).get("reason", "")
+        assert "holtz-stop" in reason, reason
+        assert "sahjhan daemon stop" not in reason, reason
+
+    def test_the_fallback_block_names_holtz_stop_as_the_escape(self, tmp_path, mock_daemon):
+        sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
+        (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
+        (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
+        reason = self._stop(tmp_path, []).get("reason", "")
+        assert "holtz-stop" in reason, reason
+        assert "sahjhan daemon stop" not in reason, reason
+
+
 # --- post_tool_hook.py (PostToolUse) ---
 
 
