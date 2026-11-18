@@ -684,6 +684,32 @@ def test_no_file_justine_is_told_to_write_is_one_the_harness_refuses() -> None:
     assert "docs/holtz/justine/JUSTINE-SUMMARY.md" in named
 
 
+def _step(text: str, heading: str) -> str:
+    start = text.index(heading)
+    nxt = text.find("\n### ", start + len(heading))
+    return text[start:] if nxt < 0 else text[start:nxt]
+
+
+@pytest.mark.parametrize("step", ["### Step 7: Test Quality Audit", "### Step 8: Adversarial Code Audit"])
+def test_audit_subagents_record_each_finding_themselves(step: str) -> None:
+    """ho-53afgpb. SKILL.md's first HARD-GATE records each finding as it is
+    found; Step 7 sent subagents to a temp file the orchestrator merged. Each
+    step's brief now has its subagents record with ``event finding``, from an
+    ID block of their own."""
+    section = _step((SKILL_DIR / "references" / "phase-audit.md").read_text(), step)
+    brief = section[section.index("**Subagent brief.**"):section.index("**When reviewing subagent output:**")]
+    assert re.search(r"^\s+5\. Record each finding the moment it is found", brief, re.M), (
+        f"{step}: the subagent brief does not have it record each finding"
+    )
+    assert "its own block of finding IDs" in section
+    assert "temp file" not in section and "Write findings to disk" not in brief
+
+
+def test_the_scan_subagent_summary_matches_the_audit_steps() -> None:
+    text = (SKILL_DIR / "SKILL.md").read_text()
+    assert "A scan subagent records each finding with `sahjhan event finding`" in text
+
+
 def test_justine_is_dispatched_to_write_her_summary() -> None:
     text = (SKILL_DIR / "references" / "phase-audit.md").read_text(encoding="utf-8")
     assert "Report completion by writing docs/holtz/justine/JUSTINE-SUMMARY.md." in text
