@@ -17,7 +17,6 @@ edit-accumulation predicates count.
 """
 from __future__ import annotations
 
-import contextlib
 import os
 import subprocess
 import sys
@@ -125,12 +124,16 @@ def _record_event(
     event_type: str,
     fields: dict[str, str],
 ) -> None:
-    """Record an event via sahjhan CLI. Best-effort, failures are silent."""
+    """Record an event via sahjhan CLI. Best-effort: a write that cannot run
+    or times out is named on stderr, and the hook goes on."""
     cmd = [binary, "--config-dir", config_dir, "event", event_type]
     for k, v in fields.items():
         cmd.extend(["--field", f"{k}={v}"])
-    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+    try:
         subprocess.run(cmd, capture_output=True, text=True, timeout=5, cwd=cwd)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"post_tool_hook: {event_type} not recorded: {type(exc).__name__}",
+              file=sys.stderr)
 
 
 def main() -> None:

@@ -482,6 +482,20 @@ class TestAFailedEngineCallSaysWhichFailure:
         assert rows is None
         assert "FileNotFoundError" in capsys.readouterr().err
 
+    def test_a_tool_event_that_cannot_be_recorded_says_why_on_stderr(self, tmp_path, capsys):
+        """ho-j9e2ngx. post_tool_hook dropped a timed-out write in silence; two
+        loaded runs of test_concurrent_ledger_writers lost a bash_command so."""
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        import post_tool_hook
+
+        post_tool_hook._record_event(
+            str(tmp_path / "no-such-sahjhan"), os.path.join(REPO_ROOT, "enforcement"),
+            str(tmp_path), "bash_command", {"command": "true"},
+        )
+        err = capsys.readouterr().err
+        assert "bash_command" in err and "FileNotFoundError" in err, err
+
     def test_a_violation_lookup_that_cannot_run_says_why_on_stderr(self, tmp_path, capsys):
         if ENFORCEMENT_HOOKS_DIR not in sys.path:
             sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
