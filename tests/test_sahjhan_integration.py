@@ -21,6 +21,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+from git_env import scrubbed_env  # noqa: E402
 from mock_enforcement_daemon import MockEnforcementDaemon  # noqa: E402
 
 
@@ -2368,21 +2369,12 @@ class TestTheStopHookLetsBackgroundAgentsFinish:
 # --- sandbox_control.py (UserPromptSubmit) ---
 
 
-@pytest.mark.slow
-class TestSubagentTranscriptsAreOutOfReach:
-    """holtz-start denies reads of the project's subagent transcripts (F2).
+class _ArmedProject:
+    """A throwaway project and HOME, and holtz-start / holtz-stop run against them.
 
-    Claude Code 2.1.327 keeps each subagent's transcript at
-    ``<project dir>/<session>/subagents/agent-<id>.jsonl``, beside the session's
-    own ``<project dir>/<session>.jsonl``, which every hook event names as
-    ``transcript_path``; a completion notice's ``tasks/<id>.output`` is a
-    symlink into that tree. The quiz-generation subagent's transcript holds the
-    bank's answers. One ``Read(...)`` deny rule covers Read, Grep and Glob, and
-    Claude Code merges it into the sandbox's ``denyRead`` for Bash.
-
-    Driven through the hook by its absolute path against a live daemon, as
-    hooks.json runs it: the arm only reports HOLTZ ARMED after the daemon
-    served a privileged read, so these also show the fuse accepts the file.
+    The hook is driven by its absolute path against a live daemon, as hooks.json
+    runs it: the arm only reports HOLTZ ARMED after the daemon served a
+    privileged read, so a test that arms also shows the fuse accepts the file.
     """
 
     HOOK = os.path.join(ENFORCEMENT_HOOKS_DIR, "sandbox_control.py")
@@ -2417,10 +2409,15 @@ class TestSubagentTranscriptsAreOutOfReach:
         proc = subprocess.run(
             [sys.executable, self.HOOK],
             input=json.dumps(event), capture_output=True, text=True, timeout=120,
-            env={**os.environ, "HOME": env["home"], "CLAUDE_PLUGIN_ROOT": REPO_ROOT},
+            env=self._env(env),
         )
         assert proc.returncode == 0, proc.stderr
         return json.loads(proc.stdout)["reason"]
+
+    @staticmethod
+    def _env(env):
+        """No GIT_* from a running git hook: `sahjhan init` shells out to git."""
+        return scrubbed_env(HOME=env["home"], CLAUDE_PLUGIN_ROOT=REPO_ROOT)
 
     @staticmethod
     def _settings_path(env):
@@ -2432,6 +2429,25 @@ class TestSubagentTranscriptsAreOutOfReach:
 
     def _rule(self, env):
         return f"Read(/{env['project_dir']}/*/subagents/**)"
+
+    def _denied(self, env):
+        if not os.path.exists(self._settings_path(env)):
+            return []
+        return self._settings(env).get("permissions", {}).get("deny", [])
+
+
+@pytest.mark.slow
+class TestSubagentTranscriptsAreOutOfReach(_ArmedProject):
+    """holtz-start denies reads of the project's subagent transcripts (F2).
+
+    Claude Code 2.1.327 keeps each subagent's transcript at
+    ``<project dir>/<session>/subagents/agent-<id>.jsonl``, beside the session's
+    own ``<project dir>/<session>.jsonl``, which every hook event names as
+    ``transcript_path``; a completion notice's ``tasks/<id>.output`` is a
+    symlink into that tree. The quiz-generation subagent's transcript holds the
+    bank's answers. One ``Read(...)`` deny rule covers Read, Grep and Glob, and
+    Claude Code merges it into the sandbox's ``denyRead`` for Bash.
+    """
 
     def test_arming_denies_reads_of_every_session_s_subagents(self, project):
         receipt = self._verb(project, "holtz-start")
@@ -2483,6 +2499,188 @@ class TestSubagentTranscriptsAreOutOfReach:
         assert receipt.startswith("HOLTZ ARMED"), receipt
         assert "permissions" not in self._settings(project)
         assert "subagent transcripts are readable" in receipt, receipt
+
+
+# --- spill_guard.py (PostToolUse, SubagentStop) ---
+
+
+@pytest.mark.slow
+class TestSubagentSpillsAreOutOfReach(_ArmedProject):
+    """A stopped subagent's spilled Bash output is read-denied (F2).
+
+    A Bash result too large to inline lands in the session's ``tool-results/``,
+    which the orchestrator shares, and its PostToolUse ``tool_response`` names
+    the file as ``persistedOutputPath`` (observed on 2.1.327, with ``agent_id``
+    on a subagent's call). Owner, 2026-11-18: deny a subagent's spills when it
+    stops, so it keeps its own while it runs; the orchestrator's stay readable.
+    """
+
+    GUARD = os.path.join(ENFORCEMENT_HOOKS_DIR, "spill_guard.py")
+    AGENT = "ab36dd32232910a59"
+
+    def _guard(self, env, event):
+        proc = subprocess.run(
+            [sys.executable, self.GUARD],
+            input=json.dumps(event), capture_output=True, text=True, timeout=60,
+            env=self._env(env),
+        )
+        assert proc.returncode == 0, proc.stderr
+        output = json.loads(proc.stdout)
+        assert "systemMessage" not in output, output
+        return output
+
+    def _spill_path(self, env, name):
+        return os.path.join(env["project_dir"], "7c2064fb", "tool-results", f"{name}.txt")
+
+    def _bash(self, env, name, agent_id=AGENT, spilled=True):
+        """A Bash PostToolUse event, shaped as 2.1.327 sends a spilled one."""
+        response = {"stdout": "QZ " * 600, "stderr": "", "interrupted": False,
+                    "isImage": False, "noOutputExpected": False}
+        if spilled:
+            response["persistedOutputPath"] = self._spill_path(env, name)
+            response["persistedOutputSize"] = 78001
+        event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": env["project"],
+                 "tool_input": {"command": "python3 big.py"}, "tool_response": response}
+        if agent_id:
+            event["agent_id"] = agent_id
+        self._guard(env, event)
+        return f"Read(/{self._spill_path(env, name)})"
+
+    def _stop(self, env, agent_id=AGENT):
+        self._guard(env, {
+            "hook_event_name": "SubagentStop", "cwd": env["project"], "agent_id": agent_id,
+            "agent_type": "general-purpose", "stop_hook_active": False,
+            "agent_transcript_path": os.path.join(
+                env["project_dir"], "7c2064fb", "subagents", f"agent-{agent_id}.jsonl"),
+            "last_assistant_message": "ok",
+        })
+
+    def test_a_stopped_subagent_s_spill_is_denied(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        self._stop(project)
+        assert rule in self._denied(project)
+
+    def test_the_rule_is_an_absolute_path_rule(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        self._stop(project)
+        assert rule.startswith("Read(//"), rule
+
+    def test_a_running_subagent_keeps_its_own_spills(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        assert rule not in self._denied(project)
+
+    def test_every_spill_of_the_stopping_subagent_is_denied(self, project):
+        self._verb(project, "holtz-start")
+        rules = [self._bash(project, name) for name in ("b1", "b2", "b3")]
+        self._stop(project)
+        assert all(rule in self._denied(project) for rule in rules), self._denied(project)
+
+    def test_the_orchestrator_s_spills_stay_readable(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "borch", agent_id=None)
+        self._stop(project)
+        assert rule not in self._denied(project)
+
+    def test_another_subagent_s_stop_leaves_these_spills_readable(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil", agent_id="a1")
+        self._stop(project, agent_id="a2")
+        assert rule not in self._denied(project)
+        self._stop(project, agent_id="a1")
+        assert rule in self._denied(project)
+
+    def test_a_command_that_did_not_spill_denies_nothing(self, project):
+        self._verb(project, "holtz-start")
+        self._bash(project, "bsmall", spilled=False)
+        self._stop(project)
+        assert self._denied(project) == [self._rule(project)]
+
+    def test_holtz_stop_takes_the_spill_rules_back_out(self, project):
+        self._verb(project, "holtz-start")
+        self._bash(project, "bakvp0bil")
+        self._stop(project)
+        self._verb(project, "holtz-stop")
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_a_spill_pending_at_holtz_stop_is_discarded(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        self._verb(project, "holtz-stop")
+        self._verb(project, "holtz-start")
+        self._stop(project)
+        assert rule not in self._denied(project)
+
+    def test_nothing_is_recorded_before_holtz_start(self, project):
+        rule = self._bash(project, "bakvp0bil")
+        self._stop(project, agent_id="another")
+        assert not os.path.exists(self._settings_path(project))
+        self._verb(project, "holtz-start")
+        self._stop(project)
+        assert rule not in self._denied(project)
+
+    def test_a_stop_after_holtz_stop_writes_nothing(self, project):
+        self._verb(project, "holtz-start")
+        self._bash(project, "bakvp0bil")
+        self._verb(project, "holtz-stop")
+        self._stop(project)
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_a_worktree_subagent_s_spills_land_in_the_armed_settings(self, project):
+        """A fix subagent in a linked worktree reports its own cwd; the rule
+        belongs in the settings holtz-start wrote, which the session reads."""
+        git = ["git", "-C", project["project"]]
+        subprocess.run(["git", "init", "-q", project["project"]], check=True, env=scrubbed_env())
+        subprocess.run([*git, "-c", "user.email=t@t", "-c", "user.name=t",
+                        "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=scrubbed_env())
+        worktree = project["project"] + "-wt"
+        subprocess.run([*git, "worktree", "add", "-q", worktree], check=True, env=scrubbed_env())
+        try:
+            self._verb(project, "holtz-start")
+            rule = self._bash({**project, "project": worktree}, "bwt")
+            self._stop({**project, "project": worktree})
+            assert rule in self._denied(project)
+            assert not os.path.exists(os.path.join(worktree, ".claude", "settings.local.json"))
+        finally:
+            shutil.rmtree(worktree, ignore_errors=True)
+
+    def test_parallel_stops_each_land(self, project):
+        self._verb(project, "holtz-start")
+        agents = [f"agent{i}" for i in range(32)]
+        rules = [self._bash(project, f"b{agent}", agent_id=agent) for agent in agents]
+        procs = [
+            subprocess.Popen(
+                [sys.executable, self.GUARD], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, env=self._env(project),
+            )
+            for _ in agents
+        ]
+        for proc, agent in zip(procs, agents, strict=True):
+            proc.stdin.write(json.dumps({
+                "hook_event_name": "SubagentStop", "cwd": project["project"], "agent_id": agent,
+            }))
+            proc.stdin.close()
+        for proc in procs:
+            assert proc.wait(timeout=60) == 0, proc.stderr.read()
+        denied = self._denied(project)
+        assert [rule for rule in rules if rule not in denied] == []
+
+    def test_the_guard_is_registered_on_both_events(self):
+        with open(os.path.join(REPO_ROOT, "hooks", "hooks.json"), encoding="utf-8") as fh:
+            config = json.load(fh)["hooks"]
+
+        def registered(event, tool):
+            return any(
+                "enforcement/hooks/spill_guard.py" in hook["command"]
+                for group in config.get(event, [])
+                if group["matcher"] == "*" or tool in group["matcher"].split("|")
+                for hook in group["hooks"]
+            )
+
+        assert registered("PostToolUse", "Bash")
+        assert registered("SubagentStop", "*")
 
 
 # --- post_tool_hook.py (PostToolUse) ---
