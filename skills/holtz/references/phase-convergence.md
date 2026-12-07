@@ -13,11 +13,11 @@ All sahjhan commands below must include `--config-dir "$CLAUDE_PLUGIN_ROOT/enfor
 1. From `perspective_clean`: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition all_perspectives` — gate checks all 13 lenses are marked complete. Transitions to `all_perspectives_clean`.
 2. From `all_perspectives_clean`: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition final_sweep_start` — transitions to `final_sweep`.
 3. Harden the fault-injected findings, one commit per module. Run `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/hardening_batch.py --show` to list them, grouped by containing directory. For each module: make the code robust to the injected faults, commit that module's work in **one** commit whose message names every finding id in that module and no id outside it, then run `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/hardening_batch.py --record --module <dir>` as its own Bash call. Repeat until `--show` prints `{}`.
-4. From `final_sweep`: run `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/verify_suite.py --record --scope full` (the `converge` gate reads that green; per-fix `affected` greens do not satisfy it), then `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition converge` — Sahjhan checks all gates: all 13 lenses complete, the recorded full-suite green, the linter, `all_critical_resolved`, `no_open_fault_injected`, `all_user_reachable_high_closed`, `amplification_diverging` false, `quiz_exhaustions_resolved`, `deferral_record_complete`, and no unresolved protocol violations. MEDIUM and LOW findings may still be open.
-5. **`sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition converge` MUST succeed before SUMMARY.md is rendered.** If gates fail, Sahjhan reports which gates are blocking. Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" gate check converge` for details.
-6. If the final sweep found new issues: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition sweep_dirty` to return to `fix_loop`. Fix the issues and repeat the convergence flow.
+4. Run the resweep, [Step 16](#step-16-resweep). If it filed any finding: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition sweep_dirty` to return to `fix_loop`. Fix the findings and repeat the convergence flow.
+5. From `final_sweep`: run `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/verify_suite.py --record --scope full` (the `converge` gate reads that green; per-fix `affected` greens do not satisfy it), then `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition converge` — Sahjhan checks all gates: all 13 lenses complete, the recorded full-suite green, the linter, `all_critical_resolved`, `no_open_fault_injected`, `all_user_reachable_high_closed`, `amplification_diverging` false, `quiz_exhaustions_resolved`, `deferral_record_complete`, and no unresolved protocol violations. MEDIUM and LOW findings may still be open.
+6. **`sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition converge` MUST succeed before SUMMARY.md is rendered.** If gates fail, Sahjhan reports which gates are blocking. Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" gate check converge` for details.
 7. If not converged for other reasons: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" ledger checkpoint --snapshot pre-clear` then `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition iteration_boundary`. Tell the user: *"Not converged. `/clear` then any message to continue."* Stop. The stop gate hook enforces this: blocks premature stops until the protocol reaches a terminal state.
-8. If converged: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition confirm_convergence` — transitions from `final_sweep_clean` to `converged`. Proceed to Step 16.
+8. If converged: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition confirm_convergence` — transitions from `final_sweep_clean` to `converged`. Proceed to Step 17 in [phase-finalize.md](phase-finalize.md).
 
 After `/clear`, Claude Code's `SessionStart` records the `context_reset` event and the primer injects resume context — the user types anything and the model resumes from `sahjhan status`.
 
@@ -48,7 +48,7 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list
 
 ### Step 16: Resweep
 
-Re-run Steps 6-8 over the code this run changed. This is NOT optional — it catches errors introduced by prior fixes — and it must complete before SUMMARY.md is rendered.
+Re-run Steps 6-8 over the code this run changed. This is NOT optional — it catches errors introduced by prior fixes — and Step 15 runs it inside `final_sweep`, before `transition converge`.
 
 1. The files the run changed:
    ```bash

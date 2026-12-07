@@ -98,3 +98,54 @@ class TestTheResweepIsScoped:
             "Step 16 sweeps only the changed files — nothing widens the scope "
             "to what depends on them"
         )
+
+
+@pytest.mark.contract
+class TestTheResweepRunsInsideTheFinalSweep:
+    """`sweep_dirty` (`final_sweep -> fix_loop`) is the only edge that takes a
+    sweep's findings back to the fix loop. `converge` leaves `final_sweep`, and
+    `confirm_convergence` enters `converged`, which renders SUMMARY.md and whose
+    only exit is `finalize`. So Step 15 has to run Step 16 between the
+    hardening batch, whose commits the resweep covers, and `transition
+    converge`."""
+
+    def _step_15(self) -> list[str]:
+        text = (REFERENCES / "phase-convergence.md").read_text(encoding="utf-8")
+        assert "### Step 15" in text and "### Step 16" in text
+        return text.split("### Step 15", 1)[1].split("### Step 16", 1)[0].splitlines()
+
+    @staticmethod
+    def _first(lines: list[str], needle: str) -> int:
+        index = next((i for i, ln in enumerate(lines) if needle in ln), None)
+        assert index is not None, f"Step 15 never mentions {needle!r}"
+        return index
+
+    def test_step_15_runs_the_resweep_between_hardening_and_converge(self):
+        lines = self._step_15()
+        hardening = self._first(lines, "hardening_batch.py")
+        resweep = self._first(lines, "Step 16")
+        converge = self._first(lines, "transition converge")
+        assert hardening < resweep < converge, (
+            f"Step 15 hardens at line {hardening}, runs Step 16 at line "
+            f"{resweep} and attempts converge at line {converge}; the resweep "
+            f"belongs after the hardening batch and before converge"
+        )
+
+    def test_the_resweep_step_sends_its_findings_back_with_sweep_dirty(self):
+        lines = self._step_15()
+        resweep = lines[self._first(lines, "Step 16")]
+        assert "transition sweep_dirty" in resweep, (
+            f"Step 15 runs the resweep without saying what its findings do: "
+            f"{resweep.strip()!r}"
+        )
+
+    def test_convergence_hands_off_to_finalize_not_to_the_resweep(self):
+        lines = self._step_15()
+        confirm = lines[self._first(lines, "transition confirm_convergence")]
+        assert "Step 16" not in confirm, (
+            f"Step 15 sends the run to Step 16 from `converged`, where nothing "
+            f"the resweep finds can go back: {confirm.strip()!r}"
+        )
+        assert "Step 17" in confirm, (
+            f"`confirm_convergence` names no next step: {confirm.strip()!r}"
+        )

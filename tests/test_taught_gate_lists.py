@@ -54,7 +54,7 @@ def test_the_doc_names_every_converge_query() -> None:
         f"phase-convergence.md does not name {missing} — the agent reads this "
         f"file to know what `converge` will check, and a conjunct it cannot "
         f"see is one it cannot work toward. Run `sahjhan gate check converge` "
-        f"and put every named query in step 4."
+        f"and put every named query in step 5."
     )
 
 
