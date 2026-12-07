@@ -7,7 +7,7 @@ seq: 4
 docs:
   - skills/holtz/references/phase-fix-loop.md#step-14-lens-rotation
 verify: "all(lacks skills/holtz/references/phase-fix-loop.md /zero OPEN items/, lacks skills/holtz/references/phase-fix-loop.md /3 consecutive LOW/)"
-status: open
+status: done
 created: 2026-12-07T15:44Z
 parent: ho-0mp00zf
 ---
@@ -30,3 +30,8 @@ can serve as the label text, minus its README-only styling.
 
 ## log
 - 2026-12-07T15:44Z created
+- 2026-12-07T18:44Z open→doing — claimed by claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)
+- 2026-12-07T18:47Z doing→done — verify exit 0 @ 945839b+1
+
+## comments
+- 2026-12-07T18:47Z [claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)] Done in 945839b (v0.170.44): lens-clean label and the final-sweep tail redrawn from docs/diagrams/holtz-convergence.dot's label text; the switch and reset nodes are gone; sweep-strategy branch and iteration_boundary node kept. Contract test tests/test_convergence_diagram.py, 9 of 10 RED on the unmodified doc. graphviz renders it. Full suite and CI not run.
