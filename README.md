@@ -6,7 +6,7 @@
 ![3589 tests](https://img.shields.io/badge/tests-3589_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
-**Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until two consecutive passes find nothing new.
+**Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
 
 ```
 /plugin marketplace add jbrjake/claude-plugin-marketplace
@@ -23,7 +23,7 @@ Or from a local clone: `claude --plugin-dir /path/to/holtz`
 
 ---
 
-A Claude Code plugin that audits your entire codebase, documents every defect in a structured punchlist, fixes them with TDD, and then does it again. And again. Until two consecutive passes find nothing new. You will think your code is clean. Holtz will disagree. He will keep disagreeing until he can't anymore, and then he will stop.
+A Claude Code plugin that audits your entire codebase, documents every defect in a structured punchlist, fixes them with TDD, and then does it again. And again. Until the critical issues are fixed, serious bugs a user can reach are closed, and more problems are being fixed than found. You will think your code is clean. Holtz will disagree. He will keep disagreeing until he can't anymore, and then he will stop.
 
 He will not apologize for any of it.
 
@@ -35,7 +35,7 @@ Code review happens once. The comments get addressed, the reviewer approves, eve
 
 Holtz goes back to check.
 
-He runs a twenty-one step audit and then starts over. Finds what the fixes uncovered. Fixes those too. Runs again. This continues until two consecutive passes produce zero new findings across thirteen analytical lenses. That's convergence. Everything before that is just progress.
+He runs a twenty-one step audit and then starts over. Finds what the fixes uncovered. Fixes those too. Runs again. This continues until a final sweep over everything turned up across all thirteen analytical lenses passes clean. That's convergence. Everything before that is just progress.
 
 The moment you stop looking is the moment something gets through.
 
@@ -135,7 +135,46 @@ PRs with new lenses, patterns, or edge types are welcome. The whole point of the
 
 ## Convergence
 
-When all thirteen lenses have rotated through, a final sweep runs them all simultaneously. If any lens finds something, the loop continues. Circuit breakers prevent runaway: max 15 fix commits enforced by the Sahjhan gate, max 3 attempts per item, stall detection after 20 events without a state transition, edit accumulation warnings after 8 edits without a commit. Without these, Holtz would audit forever. He would not consider this a problem.
+Convergence is how Holtz knows he's done. Ideally it would mean the punchlist is empty, but in practice it means everything on it that matters has been dealt with, and the loop is finishing work faster than it's making more.
+
+Every finding gets a severity and a reachability based on a few factors:
+
+1. Can a user actually trigger it?
+2. Does it only show up when a test injects a fault?
+3. Or has nobody found a path to it at all?
+
+Together those decide what has to happen before the run can end:
+
+| a finding that's… | before the run can end, it has to be… |
+|---|---|
+| critical | fixed |
+| high, and a user can reach it | fixed, or deferred as unreproducible with the attempts written up |
+| only reachable by injecting a fault | hardened (one commit per module), or deferred |
+| theoretical, with no known path | nothing: it defers itself when it's filed, even a critical |
+| medium or low, and a user can reach it | nothing: it can stay open. lows can always be deferred, whereas half of mediums have to be fixed |
+
+Everything deferred goes into `docs/holtz/DEFERRED.md` with its reason, so ending the run doesn't quietly lose anything.
+
+On top of the table, the suite and linter have to pass, and the run can't still be filing new findings faster than it closes them.
+
+The loop works through the analytical lenses one at a time. A lens is clean when its own criticals and reachable highs are done, the suite and linter pass, and the subagent that swept it passes a quiz proving it actually read the code. Once every lens is clean, Holtz does a hardening pass and then runs one last sweep with all the lenses at once, over everything the run changed plus whatever sits two hops away in the impact graph. If that turns anything up, it's back to the fix loop.
+
+This is all validated through `sahjhan transition converge` against the declared protocol, not a judgment the agent makes.
+
+So convergence asks what's worth closing, and then circuit breakers guard against the agent spiralling into a deathloop while it's happening:
+
+| breaker | trips when | what happens |
+|---|---|---|
+| amplification | three pattern rounds in a row end with more findings filed than closed | the next fix waits until every open low is deferred and the medium budget is spent, in one `sahjhan defer batch` |
+| round cap | a pattern round leaves more than three of its new findings open, or opens more than it closes | Holtz fixes them, or merges duplicates into the findings they repeat, before moving on |
+| fix cap | fifteen fixes since the last `/clear` | the iteration ends, you `/clear`, and the run picks back up with fresh context |
+| stall | an agent runs sixteen shell commands without committing or touching the protocol (`sleep` counts double) | its shell is blocked until it does |
+| edit pile-up | eight source edits without a commit | a warning to commit each fix on its own |
+| same item | three failed attempts at one finding | it goes to you |
+
+Pattern analysis also knows when to quit. Two rounds in a row that find no new pattern end the loop, and it tops out at eight consecutive rounds. After that a stale sweep takes its place: one pass over every open finding to retire ones it can't replicate anymore, without writing any code.
+
+Sahjhan and the hooks enforce every row of that table except sending issues to you after failing three times, which is only an instruction in the skill. 
 
 <p align="center"><img src="docs/diagrams/holtz-convergence.svg" alt="Holtz convergence loop"></p>
 

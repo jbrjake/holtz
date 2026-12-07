@@ -26,74 +26,77 @@ digraph {
   ]
 
   recover [
-    label="Read STATUS.md\n+ PUNCHLIST.md\n(recover position + active lens)"
+    label="sahjhan status\n+ findings.py list\n(recover position + active lens)"
     fillcolor="#bee3f8"
     color="#3182ce"
   ]
   fix_loop [
-    label="Step 10 (next batch)\n→ Step 11 (every 3-5)\n→ full suite + linters"
+    label="Step 10 (next fix)\n→ Step 11 (every 3-5)\n→ suite + linters"
   ]
   breaker [
-    label="Circuit breaker\ntriggered?"
+    label="Circuit breaker\ntripped?"
     shape=diamond
     fillcolor="#fefcbf"
     color="#d69e2e"
     fontcolor="#744210"
   ]
-  stop [
-    label="STOP\nReport to user"
+  escape [
+    label="Take the escape it names\n(/clear, defer batch, merge)\nor report to user"
     fillcolor="#fed7d7"
     color="#e53e3e"
     fontcolor="#742a2a"
   ]
   lens_clean [
-    label="Current lens:\nzero OPEN items AND\nno new items (2 iters)\nAND suite stable?"
+    label="Current lens:\nCRITICALs fixed AND\nreachable HIGHs closed AND\nquiz passed + suite green?"
     shape=diamond
     fillcolor="#fefcbf"
     color="#d69e2e"
     fontcolor="#744210"
   ]
   mark [
-    label="Mark current lens\nCOMPLETE in STATUS.md"
+    label="Mark lens complete\n(set complete perspective)"
   ]
-  switch [
-    label="Switch lens?\n(COMPLETE OR\n3 consecutive LOW)"
+  all_done [
+    label="All 13 lenses\ncomplete?"
     shape=diamond
     fillcolor="#fefcbf"
     color="#d69e2e"
     fontcolor="#744210"
   ]
   next_lens [
-    label="Select next lens\n(gap-fill uncovered scopes,\nthen focused sweeps)\nRun Steps 6-8 scoped to lens"
+    label="Rotate to next lens\n(gap-fill, focused,\nor full sweep)"
   ]
-  all_done [
-    label="All lenses\nCOMPLETE?"
-    shape=diamond
-    fillcolor="#fefcbf"
-    color="#d69e2e"
-    fontcolor="#744210"
+  harden [
+    label="Harden fault-injected\nfindings, one commit\nper module"
   ]
   final [
-    label="Final sweep:\nALL lenses simultaneously"
+    label="Final sweep:\nevery lens at once, over\nwhat the run changed (+2 hops)"
     fillcolor="#e9d8fd"
     color="#6b46c1"
     fontcolor="#44337a"
   ]
   clean [
-    label="Clean?"
+    label="New findings?"
+    shape=diamond
+    fillcolor="#fefcbf"
+    color="#d69e2e"
+    fontcolor="#744210"
+  ]
+  gate [
+    label="converge gate:\nCRITICALs fixed, reachable\nHIGHs closed, not diverging?"
     shape=diamond
     fillcolor="#fefcbf"
     color="#d69e2e"
     fontcolor="#744210"
   ]
   converged [
-    label="CONVERGED"
+    label="CONVERGED\n(MEDIUM/LOW may\nstill be open)"
     fillcolor="#c6f6d5"
     color="#38a169"
     fontcolor="#22543d"
   ]
-  reset [
-    label="Add findings to punchlist\nReset affected lenses\nto incomplete"
+  back [
+    label="sweep_dirty:\nback to the fix loop"
     fillcolor="#fed7d7"
     color="#e53e3e"
     fontcolor="#742a2a"
@@ -101,18 +104,20 @@ digraph {
 
   recover -> fix_loop
   fix_loop -> breaker
-  breaker -> stop [label="yes"]
+  breaker -> escape [label="yes"]
   breaker -> lens_clean [label="no"]
+  escape -> recover [style=dashed]
   lens_clean -> mark [label="yes"]
   lens_clean -> recover [label="no\n(continue fixing)" style=dashed]
-  mark -> switch
-  switch -> next_lens [label="yes"]
-  switch -> all_done [label="no"]
+  mark -> all_done
+  all_done -> next_lens [label="no"]
   next_lens -> recover [style=dashed]
-  all_done -> final [label="yes"]
-  all_done -> recover [label="no" style=dashed]
+  all_done -> harden [label="yes"]
+  harden -> final
   final -> clean
-  clean -> converged [label="yes"]
-  clean -> reset [label="no"]
-  reset -> recover [style=dashed]
+  clean -> back [label="yes"]
+  clean -> gate [label="no"]
+  gate -> converged [label="yes"]
+  gate -> back [label="no"]
+  back -> recover [style=dashed]
 }
