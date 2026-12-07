@@ -7,7 +7,7 @@ seq: 8
 docs:
   - skills/holtz/references/phase-fix-loop.md#step-14-lens-rotation
 verify: contains skills/holtz/references/phase-fix-loop.md iteration_complete
-status: open
+status: done
 created: 2026-12-07T15:44Z
 parent: ho-0mp00zf
 ---
@@ -28,3 +28,9 @@ for the intent before teaching it, and put any ambiguity to the owner.
 
 ## log
 - 2026-12-07T15:44Z created
+- 2026-12-07T18:57Z open→doing — claimed by claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)
+- 2026-12-07T19:03Z doing→done — verify exit 0 @ a9c0913+1
+
+## comments
+- 2026-12-07T18:57Z [claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)] Owner, 2026-12-07, in session, chose from three options: "Sweep + its fixes (Recommended)". The option read: one iteration = one sweep of the current lens plus the Step 10 fixes for what it found, ending with the suite green; record iteration_complete then; for the second, sweep the lens again over what the fixes changed; no extra /clear; skill file + order test. Rejected: one /clear window per iteration; dropping the two-iteration and 120 s conjuncts.
+- 2026-12-07T19:03Z [claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)] Done in a9c0913 (v0.170.46): Step 14 records iteration_complete after a lens sweep's findings are fixed and the suite is green, and says set complete perspective needs two, 120 s apart, with a second sweep over what the fixes changed. Contract tests in tests/test_taught_gate_lists.py read the count and spacing from transitions.toml. The taught string was run against sahjhan 0.28.3 on a fresh ledger: recorded, exit 0. Full suite and CI not run.
