@@ -7,7 +7,7 @@ seq: 6
 docs:
   - docs/design/convergence-speed-status.md#tier-0
 verify: "all(lacks enforcement/transitions.toml /the MEDIUM budget must be spent/, lacks enforcement/protocol.toml /The fourth is a .file_exists/)"
-status: open
+status: done
 created: 2026-12-07T15:44Z
 parent: ho-0mp00zf
 ---
@@ -30,3 +30,8 @@ same commit if it does not.
 
 ## log
 - 2026-12-07T15:44Z created
+- 2026-12-07T18:48Z open→doing — claimed by claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)
+- 2026-12-07T18:49Z doing→done — verify exit 0 @ 180b108+1
+
+## comments
+- 2026-12-07T18:49Z [claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)] Done in 180b108 (v0.170.45), comment lines only. Also fixed a third clause in the same protocol.toml block that the filing did not list: 'built as written … under D5's constraint that converging still requires the MEDIUM budget spent'. enforcement_contract --check stayed current; no regeneration. Full suite and CI not run.
