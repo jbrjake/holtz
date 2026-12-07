@@ -8,7 +8,7 @@ docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#tqdm-run-1-on-v017016-postmortem
 status: open
 created: 2026-10-22T18:05Z
-verify: docs/meshwork/meshwork q "SELECT live_children FROM graph WHERE id = 'ho-z4x8jgy'" --json | grep -q '"rows":\[\[0\]\]'
+verify: children done
 ---
 The first audit on v0.170.16 (tqdm @ `35a6ee9`, macOS, 2026-10-20
 22:00–23:13Z) reached Steps 6–8 and can never converge. Its ledger holds 23
