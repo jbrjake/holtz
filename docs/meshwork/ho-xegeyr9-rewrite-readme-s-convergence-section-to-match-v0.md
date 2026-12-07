@@ -9,29 +9,21 @@ docs:
 status: blocked
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-xegeyr9-rewrite-readme-s-convergence-section-to-match-v0.md /^- 2026-\d\d-\d\d owner confirmed/
-claimed-by: claude (70c8df64-fab8-497f-8e96-89ece8a45fba)
 handoff: |
-  Waiting on the owner's review of an uncommitted draft. Do not commit
-  README.md
-  on this task; the owner commits it, revised, and appends the dated
-  "owner confirmed" line that closes it.
+  The README is committed at 049cf0f: the owner's revised text, plus
+  docs/diagrams/holtz-convergence.{dot,svg}. This task closes only on the
+  owner's own dated "owner confirmed" line in this file. Do not write it
+  for
+  the owner.
   
-  In the working tree, uncommitted: README.md (lines 9, 26, 38; the
-  Convergence
-  section) and docs/diagrams/holtz-convergence.{dot,svg}. The comment of
-  2026-12-07 lists every source each claim was checked against.
+  Open in the committed text, flagged to the owner and not changed: the
+  MEDIUM row says "half of mediums have to be fixed". `converge` has no
+  MEDIUM conjunct (dropped in ca29f69); `medium_deferral_budget` only caps
+  deferrals at half.
   
-  If the owner asks for revisions: re-check any changed claim against
-  enforcement/transitions.toml `converge` / `set complete perspective` /
-  `fix_commit`, then run the five README tests in
-  tests/test_integration.py
-  (`-k readme` plus `test_the_refuted_socket_credentials_claim_is_gone`).
-  A count word before "lenses" must stay thirteen, and the README may not
-  state a hook count.
-  
-  ho-341g7s6 decides where the final sweep runs. The draft's "If it finds
-  something, the loop goes back" assumes before `converge`.
-blocked-reason: Waiting on the owner's review of the uncommitted README draft (2026-12-07)
+  The sentence "If that turns anything up, it's back to the fix loop"
+  depends on ho-341g7s6.
+blocked-reason: README committed at 049cf0f; waiting on the owner's dated 'owner confirmed' line
 ---
 README's Convergence section contradicts the release: it says "max 15 fix
 commits enforced by the Sahjhan gate" (`README.md:138`), and the README's
@@ -47,6 +39,9 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-07T15:38Z open→doing — claimed by claude (70c8df64-fab8-497f-8e96-89ece8a45fba)
 - 2026-12-07T15:45Z handoff by claude (70c8df64-fab8-497f-8e96-89ece8a45fba)
 - 2026-12-07T15:45Z doing→blocked — Waiting on the owner's review of the uncommitted README draft (2026-12-07)
+- 2026-12-07T17:22Z handoff by claude (70c8df64-fab8-497f-8e96-89ece8a45fba)
+- 2026-12-07T17:22Z blocked→open
+- 2026-12-07T17:22Z open→blocked — README committed at 049cf0f; waiting on the owner's dated 'owner confirmed' line
 
 ## comments
 - 2026-12-07T15:45Z [claude (70c8df64-fab8-497f-8e96-89ece8a45fba)] Drafted 2026-12-07 and left UNCOMMITTED for the owner, per the owner's instruction this session: "DO NOT COMMIT the changes to the README.md. leave them uncommitted, for me to review and revise."
@@ -66,3 +61,4 @@ Closes on a dated line the owner appends to this file.
   
   Filed from this session: ho-hf99yex (the same stale diagram inside `phase-fix-loop.md`), ho-341g7s6, ho-8ycw2ke (two `converge` comments describe conjuncts that are gone), ho-pzd5q77 (`iteration_complete` is never taught). **ho-341g7s6 affects this draft.** The draft puts the final sweep before `converge`, which is how the state machine is built: `final_sweep` → `sweep_dirty`. `phase-convergence.md` teaches Step 16's resweep after `confirm_convergence`, in `converged`, which has no path back to `fix_loop`. Whichever way ho-341g7s6 goes, the README's "If it finds something, the loop goes back" should match it.
 - 2026-12-07T16:53Z [claude (70c8df64-fab8-497f-8e96-89ece8a45fba)] Second pass, 2026-12-07, still UNCOMMITTED. The owner revised lines 9, 26 and 38 and asked for the Convergence block in the owner's voice, modelled on the sahjhan, meshwork and float-abel READMEs. The block is now: a plain definition, a table of what each kind of finding has to be before the run ends, how the loop gets there, a 'Why not just fix everything?' subsection on tqdm, a circuit-breaker table, and a limits paragraph (the three-attempt rule is only an instruction; severity and reachability are Holtz's call at filing). New tqdm claims come from the post-mortem: §2 (all 20 criticals fixed on day one), §3.1 (46% of findings generated in the fix loop, 133 of them in pattern-analysis windows, 41 of 56 day-7–8 resolutions were the loop's own findings) and §3.4 (133 of 273 batch-deferrable; deferral unblocked; the persona and red flags pushed against it). Not used: the post-mortem's quote of SKILL.md:37 as 'Work every finding.', because the line goes on 'resolving or deferring each per the deferral rules'. The five README tests pass on the draft.
+- 2026-12-07T17:22Z [claude (70c8df64-fab8-497f-8e96-89ece8a45fba)] Committed at 049cf0f, on the owner's instruction this session: "ok i'm good with it after heavy revision. you can commit the readme change". The commit holds the owner's revised README and the redrawn holtz-convergence diagram. Flagged to the owner and left as written: the MEDIUM row's "half of mediums have to be fixed" (no gate requires it). The five README tests pass at 049cf0f.
