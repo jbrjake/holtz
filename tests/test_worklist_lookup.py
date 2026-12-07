@@ -100,6 +100,18 @@ class TestTheResweepIsScoped:
         )
 
 
+def _step_15() -> list[str]:
+    text = (REFERENCES / "phase-convergence.md").read_text(encoding="utf-8")
+    assert "### Step 15" in text and "### Step 16" in text
+    return text.split("### Step 15", 1)[1].split("### Step 16", 1)[0].splitlines()
+
+
+def _first(lines: list[str], needle: str) -> int:
+    index = next((i for i, ln in enumerate(lines) if needle in ln), None)
+    assert index is not None, f"Step 15 never mentions {needle!r}"
+    return index
+
+
 @pytest.mark.contract
 class TestTheResweepRunsInsideTheFinalSweep:
     """`sweep_dirty` (`final_sweep -> fix_loop`) is the only edge that takes a
@@ -109,22 +121,11 @@ class TestTheResweepRunsInsideTheFinalSweep:
     hardening batch, whose commits the resweep covers, and `transition
     converge`."""
 
-    def _step_15(self) -> list[str]:
-        text = (REFERENCES / "phase-convergence.md").read_text(encoding="utf-8")
-        assert "### Step 15" in text and "### Step 16" in text
-        return text.split("### Step 15", 1)[1].split("### Step 16", 1)[0].splitlines()
-
-    @staticmethod
-    def _first(lines: list[str], needle: str) -> int:
-        index = next((i for i, ln in enumerate(lines) if needle in ln), None)
-        assert index is not None, f"Step 15 never mentions {needle!r}"
-        return index
-
     def test_step_15_runs_the_resweep_between_hardening_and_converge(self):
-        lines = self._step_15()
-        hardening = self._first(lines, "hardening_batch.py")
-        resweep = self._first(lines, "Step 16")
-        converge = self._first(lines, "transition converge")
+        lines = _step_15()
+        hardening = _first(lines, "hardening_batch.py")
+        resweep = _first(lines, "Step 16")
+        converge = _first(lines, "transition converge")
         assert hardening < resweep < converge, (
             f"Step 15 hardens at line {hardening}, runs Step 16 at line "
             f"{resweep} and attempts converge at line {converge}; the resweep "
@@ -132,16 +133,16 @@ class TestTheResweepRunsInsideTheFinalSweep:
         )
 
     def test_the_resweep_step_sends_its_findings_back_with_sweep_dirty(self):
-        lines = self._step_15()
-        resweep = lines[self._first(lines, "Step 16")]
+        lines = _step_15()
+        resweep = lines[_first(lines, "Step 16")]
         assert "transition sweep_dirty" in resweep, (
             f"Step 15 runs the resweep without saying what its findings do: "
             f"{resweep.strip()!r}"
         )
 
     def test_convergence_hands_off_to_finalize_not_to_the_resweep(self):
-        lines = self._step_15()
-        confirm = lines[self._first(lines, "transition confirm_convergence")]
+        lines = _step_15()
+        confirm = lines[_first(lines, "transition confirm_convergence")]
         assert "Step 16" not in confirm, (
             f"Step 15 sends the run to Step 16 from `converged`, where nothing "
             f"the resweep finds can go back: {confirm.strip()!r}"
@@ -149,3 +150,25 @@ class TestTheResweepRunsInsideTheFinalSweep:
         assert "Step 17" in confirm, (
             f"`confirm_convergence` names no next step: {confirm.strip()!r}"
         )
+
+
+@pytest.mark.contract
+def test_a_blocked_converge_returns_to_the_fix_loop_before_ending_the_iteration():
+    """A refused `converge` leaves the run in `final_sweep`, whose only edges
+    are `converge` and `sweep_dirty`; `iteration_boundary` leaves `fix_loop`.
+    So the not-converged branch runs `sweep_dirty` before the checkpoint and
+    the boundary."""
+    lines = _step_15()
+    branch = lines[_first(lines, "not converged for other reasons")]
+    steps = ("transition sweep_dirty", "ledger checkpoint", "transition iteration_boundary")
+    missing = [s for s in steps if s not in branch]
+    assert not missing, f"the not-converged branch never runs {missing}: {branch.strip()!r}"
+    dirty, checkpoint, boundary = (branch.index(s) for s in steps)
+    assert dirty < boundary, (
+        "the not-converged branch runs `iteration_boundary` before "
+        "`sweep_dirty`; `iteration_boundary` has no edge out of `final_sweep`"
+    )
+    assert dirty < checkpoint < boundary, (
+        "the pre-clear checkpoint belongs between `sweep_dirty` and "
+        "`iteration_boundary`"
+    )
