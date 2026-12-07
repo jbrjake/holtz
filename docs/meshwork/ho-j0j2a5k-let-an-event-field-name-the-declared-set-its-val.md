@@ -2,7 +2,7 @@
 id: ho-j0j2a5k
 title: Let an event field name the declared set its values come from
 category: asks
-seq: 123
+seq: 0
 to: sahjhan
 discovered-from: ho-95c2s4y
 docs:

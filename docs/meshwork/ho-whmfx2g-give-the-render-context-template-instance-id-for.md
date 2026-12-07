@@ -7,7 +7,7 @@ parent: ho-z4x8jgy
 to: sahjhan
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f9-status-names-the-protocol-as-the-project
-seq: 13
+seq: -10
 created: 2026-10-28T18:11Z
 verify: contains docs/meshwork/ho-whmfx2g-give-the-render-context-template-instance-id-for.md /^- 2026-\d\d-\d\d answered by sahjhan v\d+\.\d+\.\d+/
 ---

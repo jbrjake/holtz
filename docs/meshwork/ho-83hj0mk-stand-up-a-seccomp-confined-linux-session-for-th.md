@@ -6,9 +6,11 @@ labels: [owner-call]
 seq: 20
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w22--item-27-boundary_checkpy-crashes-on-the-one-platform-path-its-docstring-calls-confinement
-status: open
+status: blocked
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-83hj0mk-stand-up-a-seccomp-confined-linux-session-for-th.md /^- 2026-\d\d-\d\d owner confirmed/
+blocked-reason: a question for the director
+director-question: "Keep or drop this task? On 2026-11-02 you said the next audit is not gated on a Linux session. If it stays: how does the seccomp-confined Linux session get stood up, and by whom?"
 handoff: |
   Waiting on Jon: how the seccomp-confined Linux session gets stood up,
   and by
@@ -44,6 +46,8 @@ Closes on a dated line the owner appends to this file.
 ## log
 - 2026-10-20T19:35Z created
 - 2026-10-20T21:59Z handoff by claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)
+- 2026-12-07T23:31Z open→blocked — a question for the director: Keep or drop this task? On 2026-11-02 you said the next audit is not gated on a Linux session. If it stays: how does the seccomp-confined Linux session get stood up, and by whom?
 
 ## comments
 - 2026-11-02T22:49Z [claude (e432dce2-574f-4c18-9029-34bacc380523)] owner, 2026-11-02 status sitting, verbatim: "holtz's next audit IS NOT gated on a linux session I NEVER MADE ANY RULING LIKE THAT!" — this task's premise ("D-h (RULED, Jon, 2026-08-27)" making the session a prerequisite) is the owner's to keep or drop; ho-nkq5p22 no longer needs it.
+- 2026-12-07T23:31Z [claude (8af0e19b-0def-4e9e-825c-bb1af3d03c50)] Owner, 2026-12-07, in session, verbatim: "1 and 2 need to wait" — this task was question 1 or 2 of that sitting (1 = ho-83hj0mk, 2 = ho-nkq5p22). Held with block --director; reopen --answer records the reply.
