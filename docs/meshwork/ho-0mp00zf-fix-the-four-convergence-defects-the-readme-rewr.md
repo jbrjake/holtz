@@ -1,10 +1,10 @@
 ---
 id: ho-0mp00zf
-title: Fix the four convergence defects the README rewrite turned up
+title: Fix the convergence defects the README rewrite turned up
 status: open
 category: fixes
 discovered-from: ho-xegeyr9
-verify: "all(absent docs/meshwork/ho-341g7s6-put-step-16-s-final-sweep-where-its-findings-can.md, absent docs/meshwork/ho-hf99yex-redraw-phase-fix-loop-md-s-convergence-diagram-t.md, absent docs/meshwork/ho-8ycw2ke-make-converge-s-two-config-comments-say-what-its.md, absent docs/meshwork/ho-pzd5q77-teach-when-to-record-iteration-complete-which-ev.md)"
+verify: "all(absent docs/meshwork/ho-341g7s6-put-step-16-s-final-sweep-where-its-findings-can.md, absent docs/meshwork/ho-hf99yex-redraw-phase-fix-loop-md-s-convergence-diagram-t.md, absent docs/meshwork/ho-8ycw2ke-make-converge-s-two-config-comments-say-what-its.md, absent docs/meshwork/ho-pzd5q77-teach-when-to-record-iteration-complete-which-ev.md, absent docs/meshwork/ho-384pnec-return-a-blocked-converge-to-fix-loop-before-ste.md)"
 docs:
   - README.md#convergence
 seq: 1
@@ -30,3 +30,6 @@ THEY ARE IN A TREE AND ARE THE PRIORITY FOR NEXT SESSION."
 
 ## log
 - 2026-12-07T18:17Z created
+
+## comments
+- 2026-12-07T18:38Z [claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)] Fifth child ho-384pnec added on the owner's word, 2026-12-07, in session: "Doc fix now (Recommended)" for Step 15 item 7 (iteration_boundary taught from final_sweep). Verify extended to it; title drops the count.
