@@ -587,10 +587,8 @@ gates = [
     # conjunct has to be here, and why it reads as pointless against the gate
     # it replaces rather than the one it joins.
     #
-    # D5 keeps the 50% cap load-bearing: the MEDIUM budget must be spent, so
-    # the carve-out above cannot become a way of deferring MEDIUMs instead of
-    # fixing half of them. Same query as `pattern_done`'s escape, same
-    # spelling for "spent".
+    # The 50% MEDIUM cap limits deferrals and is enforced by `defer_medium`;
+    # `converge` does not check the budget (D-a).
     #
     # Every one of these is escapable by `sweep_dirty`, the ungated
     # `final_sweep -> fix_loop` edge: a blocked converge goes back and works.
