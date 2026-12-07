@@ -239,7 +239,15 @@ For each lens sweep, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcem
 4. Dispatch a subagent with the focused path list and lens audit priorities
 5. Write findings to `docs/holtz/audit/lens-{name}.md` (append or replace)
 
-After completing a lens sweep (any type), return to Step 10 (fix loop) for any new findings. A lens passes clean when every CRITICAL and every `user_reachable` HIGH **filed under that lens** is resolved or deferred — findings under other lenses do not block it, and neither does a `fault_injected` HIGH under this one. Then run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" set complete perspective <name>`, and `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition lens_rotate` to switch to the next perspective.
+After completing a lens sweep (any type), return to Step 10 (fix loop) for any new findings. Once they are fixed and the full suite is green, record the iteration:
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event iteration_complete --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=14 --field perspective={lens} --field items_resolved={resolved} --field items_remaining={remaining} --field test_count={tests} --field tests_passed=true
+```
+
+`set complete perspective` needs two iterations for the lens, at least 120 s apart: after the first, sweep the lens again over what the fixes changed, fix what it finds, and record the second.
+
+A lens passes clean when every CRITICAL and every `user_reachable` HIGH **filed under that lens** is resolved or deferred — findings under other lenses do not block it, and neither does a `fault_injected` HIGH under this one. Then run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" set complete perspective <name>`, and `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition lens_rotate` to switch to the next perspective.
 
 To see one lens's board: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --lens <name>`.
 
