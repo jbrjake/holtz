@@ -10,7 +10,7 @@ verify: lacks enforcement/templates/status.md.tera /\*\*Project:\*\* \{\{ protoc
 status: blocked
 created: 2026-10-22T18:05Z
 claimed-by: claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)
-needs: [ho-whmfx2g]
+needs: [ho-whmfx2g, ho-k22fh14]
 blocked-reason: "Waits on ask ho-whmfx2g: the Run line's template_instance_id is missing from the render context for a ledger resolved through the active-ledger marker (reproduced on 0.28.3; with --ledger run-1 it renders 1). The Project line (protocol.name, not the audited project) is holtz's template and not yet changed."
 ---
 `enforcement/templates/status.md.tera:4` prints

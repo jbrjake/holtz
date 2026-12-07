@@ -1,7 +1,7 @@
 ---
 id: ho-whmfx2g
 title: Give the render context template_instance_id for a ledger resolved through the active-ledger marker
-status: open
+status: done
 category: asks
 parent: ho-z4x8jgy
 to: sahjhan
@@ -49,5 +49,14 @@ with an `on_event` render and no `--ledger`, renders a template's
 `{{ template_instance_id }}` as `1`. The same holds for an `on_transition`
 render and for `sahjhan render`.
 
+- 2026-12-07 answered by sahjhan v0.29.0 (sahjhan#sj-eeacq4g, fixes `9987874`
+  and `d255c9f`, ancestors of the `v0.29.0` tag at `72f4204`). Rerun here on
+  the published aarch64-darwin binary (checksum matches the release's
+  SHA256SUMS) with holtz's `enforcement/`: after `ledger create --from run 1
+  --activate` and `transition run_start`, a `finding` with no `--ledger`
+  renders `**Run:** 1` in STATUS.md, PUNCHLIST.md and PUNCHLIST-ARCHIVE.md, and
+  so does `sahjhan render`. All four read `**Run:** ?` on 0.28.3.
+
 ## log
 - 2026-10-28T18:11Z created
+- 2026-12-07T23:36Z open→done — verify exit 0 @ bd3145a+2
