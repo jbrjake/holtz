@@ -3,12 +3,13 @@ id: ho-hf99yex
 title: Redraw phase-fix-loop.md's convergence diagram to the lens-clean rule the gates check
 category: fixes
 discovered-from: ho-xegeyr9
-seq: 110
+seq: 4
 docs:
   - skills/holtz/references/phase-fix-loop.md#step-14-lens-rotation
 verify: "all(lacks skills/holtz/references/phase-fix-loop.md /zero OPEN items/, lacks skills/holtz/references/phase-fix-loop.md /3 consecutive LOW/)"
 status: open
 created: 2026-12-07T15:44Z
+parent: ho-0mp00zf
 ---
 The `dot` block in `skills/holtz/references/phase-fix-loop.md` labels lens
 completion "zero OPEN items AND no new items (2 iters) AND suite stable?"

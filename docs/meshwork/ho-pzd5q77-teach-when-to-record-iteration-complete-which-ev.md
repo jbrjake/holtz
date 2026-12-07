@@ -3,12 +3,13 @@ id: ho-pzd5q77
 title: "Teach when to record iteration_complete, which every lens's completion needs twice"
 category: fixes
 discovered-from: ho-xegeyr9
-seq: 140
+seq: 8
 docs:
   - skills/holtz/references/phase-fix-loop.md#step-14-lens-rotation
 verify: contains skills/holtz/references/phase-fix-loop.md iteration_complete
 status: open
 created: 2026-12-07T15:44Z
+parent: ho-0mp00zf
 ---
 `set complete perspective` (`enforcement/transitions.toml:538-539`) requires
 at least two `iteration_complete` events for the lens, and 120 s since the

@@ -3,12 +3,13 @@ id: ho-8ycw2ke
 title: Make converge's two config comments say what its gates check
 category: fixes
 discovered-from: ho-xegeyr9
-seq: 130
+seq: 6
 docs:
   - docs/design/convergence-speed-status.md#tier-0
 verify: "all(lacks enforcement/transitions.toml /the MEDIUM budget must be spent/, lacks enforcement/protocol.toml /The fourth is a .file_exists/)"
 status: open
 created: 2026-12-07T15:44Z
+parent: ho-0mp00zf
 ---
 Two comments describe `converge` conjuncts the gate list does not carry.
 
