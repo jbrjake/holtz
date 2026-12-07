@@ -151,7 +151,7 @@ Together those decide what has to happen before the run can end:
 | high, and a user can reach it | fixed, or deferred as unreproducible with the attempts written up |
 | only reachable by injecting a fault | hardened (one commit per module), or deferred |
 | theoretical, with no known path | nothing: it defers itself when it's filed, even a critical |
-| medium or low, and a user can reach it | nothing: it can stay open. lows can always be deferred, whereas half of mediums have to be fixed |
+| medium or low, and a user can reach it | nothing: it can stay open. lows can always be deferred, but only half of mediums can be written off |
 
 Everything deferred goes into `docs/holtz/DEFERRED.md` with its reason, so ending the run doesn't quietly lose anything.
 
@@ -172,7 +172,7 @@ So convergence asks what's worth closing, and then circuit breakers guard agains
 | edit pile-up | eight source edits without a commit | a warning to commit each fix on its own |
 | same item | three failed attempts at one finding | it goes to you |
 
-Pattern analysis also knows when to quit. Two rounds in a row that find no new pattern end the loop, and it tops out at eight consecutive rounds. After that a stale sweep takes its place: one pass over every open finding to retire ones it can't replicate anymore, without writing any code.
+Pattern analysis also knows when to quit. Two rounds in a row that find no new pattern end the requirement, and after eight rounds a stale sweep can take its place: one pass over every open finding to retire ones it can't replicate anymore, without writing any code.
 
 Sahjhan and the hooks enforce every row of that table except sending issues to you after failing three times, which is only an instruction in the skill. 
 
