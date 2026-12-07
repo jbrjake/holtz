@@ -8,7 +8,7 @@ discovered-from: ho-95c2s4y
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w28--items-12--16-readme-contradiction-then-the-changelog
 verify: contains docs/meshwork/ho-j0j2a5k-let-an-event-field-name-the-declared-set-its-val.md /^- 2026-\d\d-\d\d answered by sahjhan v\d+\.\d+\.\d+/
-status: open
+status: done
 created: 2026-11-17T23:28Z
 ---
 From holtz (sahjhan 0.28.3). holtz's `events.toml` declares
@@ -25,5 +25,16 @@ event whose value is not a member is refused the way a pattern mismatch is.
 The test: with that declaration, `event finding --field perspective=security`
 lands and `--field perspective=not-a-lens` exits non-zero.
 
+- 2026-12-07 answered by sahjhan v0.29.0 (sahjhan#sj-j65t7j9, feature
+  `f099b42`, an ancestor of the `v0.29.0` tag at `72f4204`). Rerun here on the
+  published aarch64-darwin binary (checksum matches the release's SHA256SUMS)
+  with a copy of holtz's `enforcement/` carrying `set = "perspective"` on its
+  eight `perspective` fields: `--field perspective=security` exits 0, and
+  `--field perspective=not-a-lens` exits 4 with `field 'perspective' value
+  'not-a-lens' is not a member of set 'perspective' (component, …,
+  observability)`. On 0.28.3 the same copy records both: it parses `set` and
+  ignores it.
+
 ## log
 - 2026-11-17T23:28Z created
+- 2026-12-07T23:50Z open→done — verify exit 0 @ 709a242+4

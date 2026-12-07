@@ -1,7 +1,7 @@
 ---
 id: ho-k22fh14
 title: "Pin sahjhan v0.29.0, which names the run a marker-resolved render belongs to"
-status: doing
+status: done
 category: fixes
 parent: ho-z4x8jgy
 discovered-from: ho-whmfx2g
@@ -10,7 +10,6 @@ docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#f9-status-names-the-protocol-as-the-project
 seq: 11
 created: 2026-12-07T23:36Z
-claimed-by: claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
 relates: [ho-j0j2a5k]
 ---
 
@@ -45,3 +44,4 @@ it, so it lands only once this pin has.
 ## log
 - 2026-12-07T23:36Z created
 - 2026-12-07T23:36Z open→doing — claimed by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
+- 2026-12-07T23:50Z doing→done — verify exit 0 @ 709a242+1
