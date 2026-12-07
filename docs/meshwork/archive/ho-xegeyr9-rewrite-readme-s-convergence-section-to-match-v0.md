@@ -6,24 +6,10 @@ labels: [owner-call]
 seq: 100
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w28--items-12--16-readme-contradiction-then-the-changelog
-status: blocked
+status: done
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-xegeyr9-rewrite-readme-s-convergence-section-to-match-v0.md /^- 2026-\d\d-\d\d owner confirmed/
-handoff: |
-  The README is committed at 049cf0f: the owner's revised text, plus
-  docs/diagrams/holtz-convergence.{dot,svg}. This task closes only on the
-  owner's own dated "owner confirmed" line in this file. Do not write it
-  for
-  the owner.
-  
-  Open in the committed text, flagged to the owner and not changed: the
-  MEDIUM row says "half of mediums have to be fixed". `converge` has no
-  MEDIUM conjunct (dropped in ca29f69); `medium_deferral_budget` only caps
-  deferrals at half.
-  
-  The sentence "If that turns anything up, it's back to the fix loop"
-  depends on ho-341g7s6.
-blocked-reason: README committed at 049cf0f; waiting on the owner's dated 'owner confirmed' line
+blocked-reason:
 ---
 README's Convergence section contradicts the release: it says "max 15 fix
 commits enforced by the Sahjhan gate" (`README.md:138`), and the README's
@@ -34,6 +20,8 @@ W28 (item 12) removed the README's other contradictions.
 
 Closes on a dated line the owner appends to this file.
 
+- 2026-12-07 owner confirmed, in session: "ok i'm good with it after heavy revision. you can commit the readme change" and "readme edits are good now to commit. you have my approval to close the other task now on my word."
+
 ## log
 - 2026-10-20T19:35Z created
 - 2026-12-07T15:38Z open→doing — claimed by claude (70c8df64-fab8-497f-8e96-89ece8a45fba)
@@ -42,6 +30,8 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-07T17:22Z handoff by claude (70c8df64-fab8-497f-8e96-89ece8a45fba)
 - 2026-12-07T17:22Z blocked→open
 - 2026-12-07T17:22Z open→blocked — README committed at 049cf0f; waiting on the owner's dated 'owner confirmed' line
+- 2026-12-07T18:12Z blocked→open
+- 2026-12-07T18:12Z open→done — verify exit 0 @ c5f8a52+1
 
 ## comments
 - 2026-12-07T15:45Z [claude (70c8df64-fab8-497f-8e96-89ece8a45fba)] Drafted 2026-12-07 and left UNCOMMITTED for the owner, per the owner's instruction this session: "DO NOT COMMIT the changes to the README.md. leave them uncommitted, for me to review and revise."
