@@ -26,7 +26,7 @@ fields = [
     { name = "severity", type = "string", pattern = "^(CRITICAL|HIGH|MEDIUM|LOW)$" },
     { name = "category", type = "string" },
     { name = "location", type = "string" },
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
     { name = "description", type = "string" },
     { name = "predicted_by", type = "string" },
     # Which pattern a sibling was filed under (P0.2's backpressure conjunct).
@@ -133,7 +133,7 @@ fields = [
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
     { name = "phase", type = "string", pattern = "^(recon|audit|merge|fix_loop|convergence|finalize)$" },
     { name = "step", type = "string", pattern = "^\\d+$" },
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
     { name = "items_resolved", type = "string", pattern = "^\\d+$" },
     { name = "items_remaining", type = "string", pattern = "^\\d+$" },
     { name = "test_count", type = "string", pattern = "^\\d+$" },
@@ -504,7 +504,7 @@ fields = [
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
     { name = "questions_hash", type = "string", pattern = "^[0-9a-f]{64}$" },
 ]
 
@@ -520,7 +520,7 @@ fields = [
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
     { name = "score", type = "string", pattern = "^[0-5]/[0-5]$" },
     { name = "pass", type = "string", pattern = "^(true|false)$" },
 ]
@@ -537,7 +537,7 @@ fields = [
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
     { name = "score", type = "string", pattern = "^[0-5]/[0-5]$" },
 ]
 
@@ -553,7 +553,7 @@ fields = [
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
 ]
 
 [[events.quiz_exhausted.producers]]
@@ -589,7 +589,7 @@ fields = [
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
     { name = "resolution", type = "string", pattern = "^human_reviewed$" },
 ]
 
@@ -645,7 +645,7 @@ id = "hook:enforcement/hooks/tdd_courier.py"
 description = "A lens sweep has been initiated for a specific perspective"
 attestation = "agent"
 fields = [
-    { name = "perspective", type = "string" },
+    { name = "perspective", type = "string", set = "perspective" },
     { name = "sweep_type", type = "string", pattern = "^(full|gap-fill|cross-file-focused|initial-audit)$", optional = true },
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },

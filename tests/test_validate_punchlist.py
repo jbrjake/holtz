@@ -2859,11 +2859,11 @@ def test_a_hyphenated_lens_survives_parsing(make_item):
 # --- W09 / item 26: the Reachability is stated, and names an enforced grade ---
 #
 # The same required-field mechanism W06 built, with its values read from a
-# different declaration — and the difference is the point. `perspective` has no
-# `pattern` and the engine accepts any string for it, so `[sets.perspective]`
-# is the only thing refusing a non-member. `reachability` *is* pattern-enforced
-# (measured: exit 4, no row), so the pattern is the fact, and a set declared
-# beside it would be a second spelling nothing binds to the first.
+# different declaration — and the difference is the point. `perspective` names
+# `[sets.perspective]`, and the engine refuses a non-member against it, so the
+# set is the fact. `reachability` is pattern-enforced (measured: exit 4, no
+# row), so the pattern is the fact, and a set declared beside it would be a
+# second spelling nothing binds to the first.
 
 
 def test_cli_exits_nonzero_naming_the_missing_reachability(tmp_path, make_item, capsys):

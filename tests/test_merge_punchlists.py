@@ -515,6 +515,25 @@ pytest
 """
 
 
+def _stated(text: str, old: str, new: str) -> str:
+    assert text.count(old) == 1, old
+    return text.replace(old, new)
+
+
+# `_JUSTINE` as `validate_punchlist` passes it: both items carry a Status, and
+# BJ-002 states a Lens and a Reachability. The end-to-end tests merge this one,
+# because the taught order validates her punchlist before the merge reads it.
+# `theoretical` is the grade the merge gave BJ-002 unstated, so the rows it
+# files are `_JUSTINE`'s with a declared lens on BJ-002.
+_JUSTINE_VALIDATED = _stated(
+    _stated(_JUSTINE, "**Location:** `app/auth.py:47`\n",
+            "**Location:** `app/auth.py:47`\n**Status:** OPEN\n"),
+    "**Severity:** LOW\n**Category:** doc/drift\n**Location:** `README.md:34`\n",
+    "**Severity:** LOW\n**Reachability:** theoretical\n**Category:** doc/drift\n"
+    "**Location:** `README.md:34`\n**Status:** OPEN\n**Lens:** public-contract\n",
+)
+
+
 class TestReadingJustine:
 
     def test_her_items_parse_into_findings(self, tmp_path):
@@ -563,6 +582,10 @@ class TestReadingJustine:
 
         refused = vp.validate(vp.parse_punchlist(_JUSTINE)).errors
         assert "BJ-002: missing Lens" in refused
+
+    def test_the_end_to_end_board_is_one_the_validator_passes(self):
+        """What `TestEndToEnd` merges is what the taught order lets through."""
+        assert vp.validate(vp.parse_punchlist(_JUSTINE_VALIDATED)).errors == []
 
     def test_the_theoretical_default_is_unreachable_through_the_validated_path(
         self, tmp_path,
@@ -701,7 +724,7 @@ class TestEndToEnd:
 
     def test_a_justine_only_finding_lands_on_the_ledger_under_her_id(self, board):
         board.file("BH-001", location="a.py:10")
-        result = board.run_merge(_JUSTINE)
+        result = board.run_merge(_JUSTINE_VALIDATED)
         assert result.returncode == 0, result.stderr
         ids = {f.get("id") or f.get("fields", {}).get("id") for f in board.findings()}
         assert {"BH-001", "BJ-001", "BJ-002"} <= ids
@@ -714,7 +737,7 @@ class TestEndToEnd:
         run-wide, which is item 3, and W07 is the unit that scopes it.
         """
         board.file("BH-001", location="a.py:10")
-        result = board.run_merge(_JUSTINE)
+        result = board.run_merge(_JUSTINE_VALIDATED)
         assert result.returncode == 0, result.stderr
         rows = {
             (f.get("id") or f.get("fields", {}).get("id")):
@@ -723,30 +746,55 @@ class TestEndToEnd:
         }
         assert rows["BJ-001"] == "security"
 
-    def test_the_engine_admits_a_lens_that_is_not_one(self, board):
-        """The half this unit does not close — W06's V8 rider, measured.
+    def test_the_engine_refuses_a_lens_that_is_not_one(self, board):
+        """W06's V8 rider: the engine refuses a lens outside the set.
 
-        `[sets.perspective]` declares thirteen lenses and `events.toml` gives
-        `perspective` no pattern, so the daemon accepts any string on a
-        `finding`. Justine's side is validated markdown and cannot carry a
-        non-member; Holtz's side is read back from this ledger, so it can.
-        Pinned here rather than described, so that closing the gap upstream
-        fails a test instead of passing silently.
+        `perspective` names `[sets.perspective]` (sahjhan 0.29.0,
+        holtz#ho-j0j2a5k), so a non-member is refused at the `event` call and
+        nothing is appended. Justine's side is validated markdown; Holtz's
+        side is read back from this ledger, and now cannot carry a lens no
+        gate asks about either. The member lens through the same command is
+        the control: the refusal is the lens's, not the command's.
         """
-        result = board.sah(
-            "event", "finding", "--field", "id=BH-009",
-            "--field", "severity=LOW", "--field", "category=bug/logic",
-            "--field", "location=z.py:1", "--field", "perspective=not-a-lens",
-            "--field", "predicted_by=none", "--field", "reachability=theoretical",
-            "--field", "description=text", *_COMMON, check=False,
-        )
-        assert result.returncode == 0, "engine now validates the set — update W06's V8"
+        def file(finding_id, lens):
+            return board.sah(
+                "event", "finding", "--field", f"id={finding_id}",
+                "--field", "severity=LOW", "--field", "category=bug/logic",
+                "--field", "location=z.py:1", "--field", f"perspective={lens}",
+                "--field", "predicted_by=none", "--field", "reachability=theoretical",
+                "--field", "description=text", *_COMMON, check=False,
+            )
+
         assert "not-a-lens" not in vp.read_protocol_set("perspective")
+        refused = file("BH-009", "not-a-lens")
+        landed = file("BH-010", "concurrency")
+        assert refused.returncode == 4, refused.stdout + refused.stderr
+        assert "is not a member of set 'perspective'" in refused.stderr
+        assert landed.returncode == 0, landed.stderr
+        ids = {f.get("id") or f.get("fields", {}).get("id") for f in board.findings()}
+        assert "BH-009" not in ids
+        assert "BH-010" in ids
+
+    def test_a_lensless_item_that_skipped_the_validator_is_refused_by_name(self, board):
+        """`DEFAULT_PERSPECTIVE` reached, and what it does once it is.
+
+        `_JUSTINE`'s BJ-002 states no lens, which `validate_punchlist` refuses
+        (V5). Merged without that step, it falls back to `unspecified`, which
+        `[events.finding]`'s `perspective` refuses: the merge exits 1 naming
+        BJ-002, and still files BJ-001.
+        """
+        board.file("BH-001", location="a.py:10")
+        result = board.run_merge(_JUSTINE)
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert "BJ-002: error: field 'perspective' value 'unspecified'" in result.stderr
+        ids = {f.get("id") or f.get("fields", {}).get("id") for f in board.findings()}
+        assert "BJ-001" in ids
+        assert "BJ-002" not in ids
 
     def test_a_matched_justine_finding_is_not_refiled(self, board):
         """Agreement records nothing — `merge-protocol.md:36`."""
         board.file("BH-001", location="app/auth.py:47", category="bug/security")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
         ids = [f.get("id") or f.get("fields", {}).get("id") for f in board.findings()]
         assert "BJ-001" not in ids
         assert "BJ-002" in ids
@@ -765,7 +813,7 @@ class TestEndToEnd:
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="user_reachable",
                    predicted_by="2", pattern_id="PAT-007")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
         filings = [f for f in board.findings()
                    if (f.get("id") or f.get("fields", {}).get("id")) == "BH-001"]
         assert len(filings) == 2, "the higher severity was not re-filed"
@@ -804,7 +852,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="user_reachable")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
 
         after = _flat([f for f in board.findings()
                        if _flat(f).get("id") == "BH-001"][-1])
@@ -823,7 +871,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="user_reachable")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
 
         rows = json.loads(board.sah(
             "query", _named_query("open_theoretical_findings"),
@@ -843,7 +891,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", pattern_id="PAT-007")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
 
         after = _flat([f for f in board.findings()
                        if _flat(f).get("id") == "BH-001"][-1])
@@ -858,7 +906,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", predicted_by="2")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
 
         after = _flat([f for f in board.findings()
                        if _flat(f).get("id") == "BH-001"][-1])
@@ -873,7 +921,7 @@ class TestEndToEnd:
         requires to be present.
         """
         board.file("BH-001", location="a.py:10")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
         filed = _flat(next(f for f in board.findings()
                            if _flat(f).get("id") == "BJ-001"))
         assert filed.get("predicted_by") == "none"
@@ -881,7 +929,7 @@ class TestEndToEnd:
     def test_a_lower_justine_severity_changes_nothing(self, board):
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="CRITICAL")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
         filings = [f for f in board.findings()
                    if (f.get("id") or f.get("fields", {}).get("id")) == "BH-001"]
         assert len(filings) == 1
@@ -889,12 +937,12 @@ class TestEndToEnd:
     def test_dry_run_writes_nothing_to_the_ledger(self, board):
         board.file("BH-001", location="a.py:10")
         before = len(board.findings())
-        assert board.run_merge(_JUSTINE, "--dry-run").returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED, "--dry-run").returncode == 0
         assert len(board.findings()) == before
 
     def test_the_report_it_writes_satisfies_the_gate(self, board):
         board.file("BH-001", location="a.py:10")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
         assert validate_merge_report.validate(
             os.path.join(board.root, "MERGE-REPORT.md")) == []
 
@@ -902,7 +950,7 @@ class TestEndToEnd:
         """A courier takes nothing from the working tree it can read from the
         ledger: `project` and `run` are Holtz's own, not arguments."""
         board.file("BH-001", location="a.py:10")
-        assert board.run_merge(_JUSTINE).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
         filed = next(f for f in board.findings()
                      if (f.get("id") or f.get("fields", {}).get("id")) == "BJ-001")
         assert (filed.get("project") or filed["fields"]["project"]) == "t"
