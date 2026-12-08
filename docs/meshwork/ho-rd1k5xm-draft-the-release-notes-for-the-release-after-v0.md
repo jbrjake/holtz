@@ -11,8 +11,8 @@ created: 2026-12-07T21:20Z
 needs: [ho-whmfx2g, ho-j0j2a5k]
 blocked-reason: a question for the director
 director-question: "Review the two uncommitted drafts: RELEASE-NOTES-v0.170.49.md at the repo root, and the Lenses sentence in README.md's Extending Holtz. Approve them as they stand, or edit them in place and say so."
-handoff: | # 2026-12-08T00:13Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
-  Waiting on the owner's review of two uncommitted drafts in the working
+handoff: | # 2026-12-08T00:24Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
+  Held on the owner's review of two uncommitted drafts in the working
   tree:
   RELEASE-NOTES-v0.170.49.md at the repo root, and a one-sentence
   README.md
@@ -20,12 +20,24 @@ handoff: | # 2026-12-08T00:13Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
   committed,
   pushed or released on this task.
   
+  The owner reviews a draft as a git diff in the editor. The release
+  notes'
+  pre-edit text is staged in the index, not committed, so `git diff` shows
+  the edits against it. While it is staged, a bare `git commit` (or `git
+  add
+  <paths>; git commit`) commits that staged copy too: commit anything else
+  with explicit paths, `git commit -- <paths>`, and check `git status
+  --short`
+  before and after. Any further edit to the drafts goes on the working
+  tree,
+  over the staged copy, so it shows in the same diff.
+  
   The notes are written against v0.170.16 for dev at 0.170.49 (4cec72e).
   Any
-  feat: or fix: commit before the release moves the version: rename the
-  file
-  and change the title, the two table headers, the upgrading line and the
-  Full Changelog link to match.
+  feat: or fix: commit before the release moves the version: change the
+  title, the two table headers, the upgrading line and the Full Changelog
+  link
+  to match, and rename the file with `git mv` so the diff follows it.
   
   Once the owner approves the text, attach it here as release-notes.md
   (the
@@ -62,6 +74,7 @@ inside the unreleased delta is not a user-facing fix.
 - 2026-12-08T00:12Z blocked→open
 - 2026-12-08T00:13Z handoff by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
 - 2026-12-08T00:13Z open→blocked — a question for the director: Review the two uncommitted drafts: RELEASE-NOTES-v0.170.49.md at the repo root, and the Lenses sentence in README.md's Extending Holtz. Approve them as they stand, or edit them in place and say so.
+- 2026-12-08T00:24Z handoff by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
 
 ## comments
 - 2026-12-07T21:25Z [claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)] Draft written, awaiting the owner's review: /private/tmp/claude-501/-Users-jonr-Documents-code-holtz/5fbf7242-c9d0-4166-b748-dfb35dfc9a19/scratchpad/release-notes.md (session scratchpad, not durable). Claims checked against the tree: the Bash-check table was run through v0.170.16's hooks (git archive) and dev's with the same strings; F1-F8 claims read from the fix commits and checked in code (session_start CLAUDE_ENV_FILE, stop_hook background_tasks fall-through to block, sandbox_control deny_rules_added restore, post_tool_hook QUIZ_STAGE_WITHHELD, hooks.toml auto_record removed, phase-audit ID blocks). Left out as development-only: coverage gate precision, coverage badge staleness, test-daemon reaping, the contract doc's writer names.
