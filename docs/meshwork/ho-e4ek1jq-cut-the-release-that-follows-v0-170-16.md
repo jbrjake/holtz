@@ -3,7 +3,7 @@ id: ho-e4ek1jq
 title: Cut the release that follows v0.170.16
 status: doing
 category: release
-needs: [ho-rd1k5xm]
+needs: [ho-rd1k5xm, ho-75nbkaf, ho-1dcgf15]
 verify: contains CHANGELOG.md /## \[0\.(170\.(1[7-9]|[2-9][0-9])|(17[1-9]|1[89][0-9])\.[0-9]+)\] - 20[0-9][0-9]-/
 docs:
   - CLAUDE.md#cutting-a-release
@@ -40,3 +40,6 @@ tqdm audit run 2 (ho-nkq5p22) needs this release.
 ## log
 - 2026-12-08T01:10Z created
 - 2026-12-08T01:14Z open→doing — claimed by claude (7c031498-e8e3-4931-b087-47fedddf2953)
+
+## comments
+- 2026-12-08T01:42Z [claude (7c031498-e8e3-4931-b087-47fedddf2953)] Owner, 2026-12-07, in session. Asked whether to fix CI's two defects (ho-75nbkaf post-commit's sed -i '' under GNU sed; ho-1dcgf15 the ruby 3.x options), moving the version 0.170.49 -> 0.170.51, and carry the release through: "Fix both, then release". Asked whether to change the approved notes' five version references to v0.170.51 in the tracked attachment: "Versions + ruby line" -- the versions, plus `ruby --backtrace-limit 5 x.rb` added to the interpreter-options row of the Bash-checks table; the diff is shown before the merge.
