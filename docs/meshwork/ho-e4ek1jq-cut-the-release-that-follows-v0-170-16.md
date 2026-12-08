@@ -1,7 +1,7 @@
 ---
 id: ho-e4ek1jq
 title: Cut the release that follows v0.170.16
-status: open
+status: doing
 category: release
 needs: [ho-rd1k5xm]
 verify: contains CHANGELOG.md /## \[0\.(170\.(1[7-9]|[2-9][0-9])|(17[1-9]|1[89][0-9])\.[0-9]+)\] - 20[0-9][0-9]-/
@@ -9,6 +9,7 @@ docs:
   - CLAUDE.md#cutting-a-release
 seq: 2
 created: 2026-12-08T01:10Z
+claimed-by: claude (7c031498-e8e3-4931-b087-47fedddf2953)
 ---
 
 Jon, 2026-12-07, in session: "ok i'm good now with the readme and release
@@ -38,3 +39,4 @@ tqdm audit run 2 (ho-nkq5p22) needs this release.
 
 ## log
 - 2026-12-08T01:10Z created
+- 2026-12-08T01:14Z open→doing — claimed by claude (7c031498-e8e3-4931-b087-47fedddf2953)

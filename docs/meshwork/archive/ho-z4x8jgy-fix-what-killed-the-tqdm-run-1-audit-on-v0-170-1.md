@@ -6,7 +6,7 @@ seq: 10
 relates: [ho-nkq5p22]
 docs:
   - docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md#tqdm-run-1-on-v017016-postmortem
-status: open
+status: done
 created: 2026-10-22T18:05Z
 verify: children done
 ---
@@ -34,3 +34,4 @@ Closes when no child is live.
 
 ## log
 - 2026-10-22T18:05Z created
+- 2026-12-08T01:14Z open→done — verify exit 0 @ ed34654+4

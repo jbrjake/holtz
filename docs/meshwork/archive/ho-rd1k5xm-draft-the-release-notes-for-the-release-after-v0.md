@@ -1,7 +1,7 @@
 ---
 id: ho-rd1k5xm
 title: Draft the release notes for the release after v0.170.16
-status: open
+status: done
 category: release
 verify: exists docs/meshwork/attachments/ho-rd1k5xm/release-notes.md
 docs:
@@ -10,26 +10,7 @@ seq: 1
 created: 2026-12-07T21:20Z
 needs: [ho-whmfx2g, ho-j0j2a5k]
 blocked-reason:
-handoff: | # 2026-12-08T01:10Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
-  Approved by the owner in session 2026-12-07 (the answer above), with
-  "leave
-  the release notes as is": RELEASE-NOTES-v0.170.49.md at the repo root,
-  untracked, is the approved text. The owner may have edited it before
-  approving; use the file as it stands and do not rewrite it.
-  
-  First step of the release session (ho-e4ek1jq needs this task): attach
-  the
-  file here as release-notes.md with `attach` (the skill's
-  references/authoring.md), which is the path the verify reads,
-  docs/meshwork/attachments/ho-rd1k5xm/release-notes.md, then close this
-  task.
-  If a feat: or fix: lands before the release, the version moves and the
-  title, both table headers, the upgrading line and the Full Changelog
-  link
-  move with it; ask the owner before changing approved text.
-  
-  Then ho-e4ek1jq cuts the release with these notes as the merge-commit
-  body.
+attachments: [attachments/ho-rd1k5xm/release-notes.md]
 ---
 
 Owner, 2026-12-07, this session. Asked "You were about to ask for release
@@ -62,6 +43,7 @@ inside the unreleased delta is not a user-facing fix.
 - 2026-12-08T01:04Z handoff by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
 - 2026-12-08T01:10Z blocked→open — director answered
 - 2026-12-08T01:10Z handoff by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
+- 2026-12-08T01:14Z open→done — verify exit 0 @ ed34654+3
 
 ## comments
 - 2026-12-07T21:25Z [claude (5fbf7242-c9d0-4166-b748-dfb35dfc9a19)] Draft written, awaiting the owner's review: /private/tmp/claude-501/-Users-jonr-Documents-code-holtz/5fbf7242-c9d0-4166-b748-dfb35dfc9a19/scratchpad/release-notes.md (session scratchpad, not durable). Claims checked against the tree: the Bash-check table was run through v0.170.16's hooks (git archive) and dev's with the same strings; F1-F8 claims read from the fix commits and checked in code (session_start CLAUDE_ENV_FILE, stop_hook background_tasks fall-through to block, sandbox_control deny_rules_added restore, post_tool_hook QUIZ_STAGE_WITHHELD, hooks.toml auto_record removed, phase-audit ID blocks). Left out as development-only: coverage gate precision, coverage badge staleness, test-daemon reaping, the contract doc's writer names.
