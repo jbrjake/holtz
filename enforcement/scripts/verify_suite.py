@@ -212,8 +212,13 @@ class TreeHashError(RuntimeError):
     """
 
 
-def _git_or_raise(args: list[str], cwd: str, env: dict[str, str] | None = None) -> str:
-    """Run a git command, raising ``TreeHashError`` on any failure."""
+def _git_or_raise(
+    args: list[str],
+    cwd: str,
+    env: dict[str, str] | None = None,
+    ok: tuple[int, ...] = (0,),
+) -> str:
+    """Run a git command, raising ``TreeHashError`` on an exit outside ``ok``."""
     try:
         proc = subprocess.run(
             ["git", *args],
@@ -225,16 +230,28 @@ def _git_or_raise(args: list[str], cwd: str, env: dict[str, str] | None = None) 
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise TreeHashError(f"git {' '.join(args)}: {exc}") from exc
-    if proc.returncode != 0:
+    if proc.returncode not in ok:
         raise TreeHashError(
             f"git {' '.join(args)} exited {proc.returncode}: {proc.stderr.strip()}"
         )
     return proc.stdout.strip()
 
 
-def _exclude_pathspecs() -> list[str]:
-    """``:(exclude)`` pathspecs for the directories the hash must not see."""
-    return [f":(exclude){p.rstrip('/')}" for p in EXCLUDED_PREFIXES]
+def _exclude_pathspecs(root: str, env: dict[str, str]) -> list[str]:
+    """``:(exclude)`` pathspecs for the excluded directories git does not ignore.
+
+    An ignored directory needs no exclude: `git add -A` never reads it. And
+    naming one in an exclude fails the add. `exclude_matches_pathspec()` in
+    git's dir.c matches exclude items like positive ones, so
+    `:(exclude)docs/holtz` reports a target's ignored `docs` as a path the
+    command tried to add, and `git add` exits 1. `check-ignore` exits 1 when it
+    ignores none of them, which is not an error.
+    """
+    prefixes = [p.rstrip("/") for p in EXCLUDED_PREFIXES]
+    ignored = set(
+        _git_or_raise(["check-ignore", "--", *prefixes], root, env, ok=(0, 1)).splitlines()
+    )
+    return [f":(exclude){p}" for p in prefixes if p not in ignored]
 
 
 def compute_tree_hash(root: str) -> str:
@@ -301,7 +318,7 @@ def compute_tree_hash(root: str) -> str:
         env["GIT_OBJECT_DIRECTORY"] = scratch_objects
         env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = objects_path
 
-        _git_or_raise(["add", "-A", "--", *_exclude_pathspecs()], root, env)
+        _git_or_raise(["add", "-A", "--", *_exclude_pathspecs(root, env)], root, env)
         # `add` never introduces an excluded path, but one may already be in
         # the copied index from a previous commit — STATUS.md is committed by
         # the fix loop — and a committed change there would move the tree oid.
@@ -873,11 +890,11 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(files))
         return 0
 
-    # Every remaining mode hashes the tree first, and a tree with no single
-    # content has no honest hash. Fail closed here rather than in three places,
-    # and *without* an escape line: `--record` would hit the identical error, so
+    # Every remaining mode hashes the tree first, and a tree git cannot stage
+    # has no honest hash. Fail closed here rather than in three places, and
+    # *without* an escape line: `--record` would hit the identical error, so
     # printing it as the next step would be the #77 shape — a block whose only
-    # stated remedy cannot run. The remedy is to resolve the conflict.
+    # stated remedy cannot run. The remedy is whatever git's message names.
     try:
         if args.print_tree_hash:
             print(compute_tree_hash(root))
@@ -888,8 +905,8 @@ def main(argv: list[str] | None = None) -> int:
     except TreeHashError as exc:
         print(
             f"FAIL: cannot hash the working tree — {exc}\n"
-            "  A tree with unmerged paths has no single content to prove a "
-            "suite against. Resolve the conflict, then run this again.",
+            "  No suite can be proven against a tree git cannot stage. Fix what "
+            "git reports above, then run this again.",
             file=sys.stderr,
         )
         return 1

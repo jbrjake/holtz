@@ -337,6 +337,10 @@ class TestTreeHash:
         assert result.returncode == 1
         assert "cannot hash the working tree" in result.stderr
         assert "Traceback" not in result.stderr
+        # A conflicted tree hashes (`test_a_conflicted_tree_hashes_its_conflict_
+        # markers`), so no hash failure is a conflict, and a hint that says so
+        # sends the operator after one that is not there.
+        assert "conflict" not in result.stderr.lower(), result.stderr
 
     @pytest.mark.parametrize(
         "rel",
@@ -366,6 +370,54 @@ class TestTreeHash:
         before = verify_suite.compute_tree_hash(repo)
         _write(repo, "ignored/build.log", "noise\n")
         assert verify_suite.compute_tree_hash(repo) == before
+
+    @pytest.mark.parametrize(
+        "ignore_lines",
+        [["/docs/"], [".claude/"], ["/docs/", ".claude/"]],
+        ids=["docs", "claude", "both"],
+    )
+    def test_hashes_when_the_target_ignores_docs_or_claude(self, repo, ignore_lines):
+        """tqdm ignores `/docs/`; many projects ignore `.claude/`.
+
+        Git reports an ignored directory that an `:(exclude)` pathspec names
+        as if the command had tried to add it, and `git add` exits 1:
+        `exclude_matches_pathspec()` in git's dir.c matches exclude items like
+        positive ones. In such a target every `--check` and `--record` failed,
+        and with them every gate that reads a `suite_green`.
+        """
+        with open(os.path.join(repo, ".gitignore"), "a", encoding="utf-8") as fh:
+            fh.write("".join(f"{line}\n" for line in ignore_lines))
+        _git(repo, "commit", "-qam", "ignore holtz's directories")
+        _write(repo, "docs/holtz/STATUS.md", "v1\n")
+        _write(repo, "docs/holtz/.sahjhan/ledger.jsonl", "{}\n")
+        _write(repo, ".claude/settings.local.json", "{}\n")
+
+        before = verify_suite.compute_tree_hash(repo)
+        _write(repo, "docs/holtz/STATUS.md", "v2\n")
+        _write(repo, ".claude/settings.local.json", '{"sandbox": {}}\n')
+        assert verify_suite.compute_tree_hash(repo) == before
+
+        _write(repo, "app.py", "def add(a, b):\n    return a - b\n")
+        assert verify_suite.compute_tree_hash(repo) != before
+
+    @pytest.mark.skipif(
+        hasattr(os, "geteuid") and os.geteuid() == 0,
+        reason="root reads a mode-000 file",
+    )
+    def test_never_reads_an_excluded_directory_git_does_not_ignore(self, repo):
+        """The hash must not depend on being able to read holtz's own files.
+
+        Staging everything and removing the excluded directories afterwards
+        reads every file under them, and one unreadable file then fails the
+        whole hash: `fatal: adding files failed`.
+        """
+        _write(repo, ".claude/locked.json", "{}\n")
+        locked = os.path.join(repo, ".claude", "locked.json")
+        os.chmod(locked, 0)
+        try:
+            assert verify_suite._TREE_HASH_RE.match(verify_suite.compute_tree_hash(repo))
+        finally:
+            os.chmod(locked, 0o644)
 
     def test_arming_the_boundary_is_not_a_source_change(self, repo):
         """`holtz-start` writes .claude/settings.local.json into the target.
