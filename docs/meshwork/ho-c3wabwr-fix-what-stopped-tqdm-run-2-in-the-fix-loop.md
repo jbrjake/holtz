@@ -27,3 +27,6 @@ One child per defect.
 
 ## log
 - 2026-12-08T19:18Z created
+
+## comments
+- 2026-12-08T19:26Z [claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)] Owner, 2026-12-08, in session, verbatim: "ok. going with A. gitignore updated, settings added, claude restarted, ran holtz. we shall see. we do need to fix the bugs though..." Both children are to be fixed; run 2 continues on 0.170.51 with the workaround.

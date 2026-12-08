@@ -8,7 +8,7 @@ verify: contains tests/test_verify_suite.py /def test_[a-z0-9_]*target_ignores_d
 docs:
   - docs/ARCHITECTURE.md#suite-evidence
 relates: [ho-nkq5p22]
-status: open
+status: done
 created: 2026-12-08T19:18Z
 ---
 `compute_tree_hash` (`enforcement/scripts/verify_suite.py:304`) runs
@@ -56,3 +56,9 @@ finds it unmoved by a change under either directory.
 
 ## log
 - 2026-12-08T19:18Z created
+- 2026-12-08T19:26Z open→doing — claimed by claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)
+- 2026-12-08T19:40Z doing→done — verify exit 0 @ eaef619+4
+
+## comments
+- 2026-12-08T19:29Z [claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)] Owner, 2026-12-08, in session, asked which shape after a reproduced cost of dropping the excludes (an unreadable file under .claude/ makes plain `git add -A` exit 128, "fatal: adding files failed"): chose "Filter excludes (Recommended)": ask `git check-ignore` once which of docs/holtz and .claude git already ignores, and pass an exclude only for the rest.
+- 2026-12-08T19:40Z [claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)] Fixed in eaef619 (fix(enforcement), v0.170.52 by the post-commit bump): `_exclude_pathspecs` asks `git check-ignore` which of docs/holtz and .claude git ignores and excludes only the rest; the hash-failure hint no longer names a conflict. Tests `test_hashes_when_the_target_ignores_docs_or_claude[docs|claude|both]` were red on the unmodified script (git's 'ignored by one of your .gitignore files') and `test_never_reads_an_excluded_directory_git_does_not_ignore` goes red when the excludes are dropped ('fatal: adding files failed'). Related modules 126 + 350 passed; full suite not run. Unreleased.
