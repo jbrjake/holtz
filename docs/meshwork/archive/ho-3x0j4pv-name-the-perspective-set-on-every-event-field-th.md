@@ -1,7 +1,7 @@
 ---
 id: ho-3x0j4pv
 title: Name the perspective set on every event field that carries a lens
-status: open
+status: done
 category: fixes
 needs: [ho-k22fh14]
 discovered-from: ho-j0j2a5k
@@ -48,3 +48,5 @@ equal to the set. (Its `quiz_posed` write suppresses only `OSError` and
 
 ## log
 - 2026-12-07T23:50Z created
+- 2026-12-07T23:50Z open→doing — claimed by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
+- 2026-12-08T00:04Z doing→done — verify exit 0 @ b188ded+2

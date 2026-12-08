@@ -13,24 +13,25 @@ verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-1
 relates: [ho-83hj0mk, ho-whmfx2g]
 blocked-reason: a question for the director
 director-question: "What does tqdm audit run 2 wait on: the next release (one carrying dev at or after 2474baf), or something else? It closes on a dated line you append to its file."
-handoff: |
+handoff: | # 2026-12-08T00:11Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
   Not started. Run 2 of the tqdm audit waits only on a release: the owner
   ruled 2026-11-02 that it does not wait on a Linux session, and on
   2026-11-18
-  said "not yet" to pushing or releasing. dev is local at 0.170.41, 68
+  said "not yet" to pushing or releasing. dev is local at 0.170.49, 95
   commits
-  ahead of origin/dev; nothing after v0.170.16 is pushed. Run on the
-  release
-  that carries dev at or after 2474baf.
+  ahead of origin/dev as last fetched (253060a); nothing after v0.170.16
+  is
+  pushed. Run on the release that carries dev at or after 4cec72e.
   
   Against run 1's postmortem
   (docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md), by commit:
   
-  - F1 render/seal race: sahjhan 0.28.3, pinned in d83f94c. The residual
-  (a
-  hook killed between its ledger append and its manifest save records a
-  permanent protocol_violation and ends the run) stays, as ruled. Step 6-8
-  subagents record their own findings: 3860286.
+  - F1 render/seal race: sahjhan 0.28.3's lock, pinned in d83f94c; holtz
+  pins
+  sahjhan 0.29.0 (709a242). The residual (a hook killed between its ledger
+  append and its manifest save records a permanent protocol_violation and
+  ends the run) stays, as ruled. Step 6-8 subagents record their own
+  findings: 3860286.
   - F2 quiz answers: out of bash_command events, f3564c6. Subagent
   transcripts
   read-denied from holtz-start, d7764d2. A subagent's spilled Bash output
@@ -45,15 +46,21 @@ handoff: |
   the Stop block and the daemon-stop denial name holtz-stop, 2e51163 and
   c0d5207. Background shells still block a turn end.
   - F8 double records: a667efc.
-  - F9 STATUS `Run: ?`: waits on the sahjhan ask ho-whmfx2g.
+  - F9 STATUS header: the run reached through the active-ledger marker is
+  named in all five run-scoped renders by sahjhan 0.29.0 (709a242);
+  STATUS.md
+  and SUMMARY.md name the audited project, 4cec72e.
   
   New and observable in run 2: holtz-start's receipt says the subagent
   transcripts are read-denied; a turn ending while agents run prints
-  "Holtz audit in state '<state>': this turn ends while N background
-  agents
-  run"; settings.local.json gains Read(...) deny rules that holtz-stop
-  removes.
-  Everything about the deny rules was observed on macOS 2.1.327 only.
+  "Holtz
+  audit in state '<state>': this turn ends while N background agents run";
+  settings.local.json gains Read(...) deny rules that holtz-stop removes;
+  STATUS.md reads `**Project:** tqdm` and `**Run:** 2`; a `perspective`
+  outside
+  the 13 lenses is refused at the event call with exit 4 (b188ded).
+  Everything
+  about the deny rules was observed on macOS 2.1.327 only.
   
   Before the push that carries this:
   TestTheOptionTablesMatchTheInterpreters
@@ -102,6 +109,7 @@ Closes on a dated line the owner appends to this file.
 - 2026-11-17T23:21Z handoff by claude (6c8e018e-40c8-49dd-bb34-6b7fd76d83b9)
 - 2026-11-18T18:46Z handoff by claude (782879fb-9218-4316-8a1f-8ab93bc429b9)
 - 2026-12-07T23:31Z open→blocked — a question for the director: What does tqdm audit run 2 wait on: the next release (one carrying dev at or after 2474baf), or something else? It closes on a dated line you append to its file.
+- 2026-12-08T00:11Z handoff by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.
