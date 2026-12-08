@@ -125,7 +125,7 @@ Sixteen seed patterns ship with the plugin: regex newline leaks, code-fence-unaw
 
 Holtz is built to be added to.
 
-**Lenses.** The thirteen analytical lenses that ship are defaults. Each has a Scope field — per-file or cross-file — that determines when it fires: per-file lenses run during the initial audit, cross-file lenses during convergence. Add any lens to the registry file and it joins the rotation. If you've found a way of looking at code that catches things the existing lenses miss, that's the kind of contribution that makes the registry better for everyone.
+**Lenses.** The thirteen analytical lenses that ship are defaults. Each has a Scope field — per-file or cross-file — that determines when it fires: per-file lenses run during the initial audit, cross-file lenses during convergence. Add a lens to the registry file and to `[sets.perspective]` in `enforcement/protocol.toml`, and it joins the rotation. If you've found a way of looking at code that catches things the existing lenses miss, that's the kind of contribution that makes the registry better for everyone.
 
 **Patterns.** Each seed pattern is a markdown file with a YAML header, a description, an executable detection heuristic, and an example. Write one for a bug class you keep seeing. If the heuristic fires during recon, Holtz starts the audit already knowing what to look for.
 
