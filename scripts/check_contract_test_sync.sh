@@ -32,8 +32,11 @@ GATE_CHANGED=$(echo "$CHANGED_FILES" | grep -c 'contract_gate.py' || true)
 # commits instead. Fetch ONLY the head ref so FETCH_HEAD is unambiguous
 # (fetching multiple refs makes `git log FETCH_HEAD` read just the first).
 SKIP_TAG=0
+# A pattern match, not `echo | grep -q`: under pipefail, grep exiting at its
+# first match makes echo fail with EPIPE on a log larger than the pipe buffer,
+# and the pipeline reports that failure instead of the match.
 _scan_for_skip() {
-    echo "$1" | grep -q '\[skip-contract\]'
+    [[ "$1" == *"[skip-contract]"* ]]
 }
 if [ -n "${GITHUB_HEAD_REF:-}" ]; then
     git fetch --depth=50 origin "$GITHUB_HEAD_REF" >/dev/null 2>&1 || true
