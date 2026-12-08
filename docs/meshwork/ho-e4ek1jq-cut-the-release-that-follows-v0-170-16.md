@@ -3,7 +3,7 @@ id: ho-e4ek1jq
 title: Cut the release that follows v0.170.16
 status: doing
 category: release
-needs: [ho-rd1k5xm, ho-75nbkaf, ho-1dcgf15]
+needs: [ho-rd1k5xm, ho-75nbkaf, ho-1dcgf15, ho-8xy0qsd]
 verify: contains CHANGELOG.md /## \[0\.(170\.(1[7-9]|[2-9][0-9])|(17[1-9]|1[89][0-9])\.[0-9]+)\] - 20[0-9][0-9]-/
 docs:
   - CLAUDE.md#cutting-a-release
