@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.170.49] - 2026-12-07
+## [0.170.51] - 2026-12-07
 
 _Changes since v0.170.16_
 
@@ -26,6 +26,8 @@ when a run starts. Such a run's ledger refuses with `integrity_error` naming
 that file.
 
 ### Fixed
+- **enforcement:** teach the script guard ruby 3.3's options that take an argument
+- **post-commit:** edit the README badges in a way GNU sed accepts
 - **enforcement:** name the audited project in STATUS.md and SUMMARY.md
 - **enforcement:** refuse a lens outside the perspective set at the event call
 - **enforcement:** pin sahjhan 0.29.0, which names the run a marker-resolved render belongs to
@@ -61,6 +63,7 @@ that file.
 - **enforcement:** keep quiz_stage arguments out of the bash_command ledger events
 
 ### Documentation
+- changelog for v0.170.49
 - **readme:** a new lens goes in the registry and in [sets.perspective]
 - **readme:** say the MEDIUM cap limits deferrals and that the stale sweep can stand in after eight rounds
 - **readme:** describe convergence as the converge gate defines it

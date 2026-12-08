@@ -1,4 +1,4 @@
-# holtz v0.170.49
+# holtz v0.170.51
 
 This release fixes what stopped the first real audit on v0.170.16. That run, against tqdm, reached the audit steps (6–8) and could never converge: it recorded 23 permanent protocol violations without writing anything outside sahjhan, and hit eight other failures on the way. This release also brings the convergence steps the skill teaches into line with what the gates check.
 
@@ -23,13 +23,13 @@ On v0.170.16, the lens quiz could be read before it was asked. The hook that rec
 
 Before a Bash command runs, holtz checks it for writes to protected paths, for sahjhan commands only you may run, for source writes the fix loop's TDD gate has to see, and for scripts run from outside the project. On v0.170.16 these checks cut a command line at operators without understanding quoting, nesting or redirections, so they were wrong in both directions. They now share one parser that handles bash's quoting (`$'…'` included), comments, heredocs, `$(…)`, backticks, subshells, groups and compound commands, and they check every command bash would run.
 
-| command | v0.170.16 | v0.170.49 |
+| command | v0.170.16 | v0.170.51 |
 |---|---|---|
 | `sed -n 1,5p a.toml; grep -n -i x src/*.py` | read as a write to `src/*.py`, refused in the fix loop | a read |
 | `bash -c "echo x > src/a.py"`, `echo x>src/a.py`, `echo x &>src/a.py`, `F=src/a.py; echo x > $F`, `echo "$(echo x > src/a.py)"`, `sed -i 's/a/b/' src/a.py 2>/dev/null` | not seen as a write | seen; the TDD gate applies |
 | `echo "$(sahjhan reseal --proof X)"`, `(sahjhan reseal --proof X)` | allowed | denied, like `sahjhan reseal` |
 | `date >\| enforcement/x`, `echo "$(rm -rf enforcement/hooks)"` | allowed | denied |
-| `python -W ignore x.py`, `node -r mod app.js`, `ruby -C ../elsewhere x.rb` | took `ignore`, `mod`, `../elsewhere` for the script: refused as unreadable, or trusted if that word named a readable file while the real script ran unread | checks the script the interpreter runs |
+| `python -W ignore x.py`, `node -r mod app.js`, `ruby -C ../elsewhere x.rb`, `ruby --backtrace-limit 5 x.rb` | took `ignore`, `mod`, `../elsewhere`, `5` for the script: refused as unreadable, or trusted if that word named a readable file while the real script ran unread | checks the script the interpreter runs |
 
 ## smaller fixes
 
@@ -53,7 +53,7 @@ Before a Bash command runs, holtz checks it for writes to protected paths, for s
 
 ## breaking changes
 
-| | v0.170.16 | v0.170.49 |
+| | v0.170.16 | v0.170.51 |
 |---|---|---|
 | sahjhan | 0.28.2 | 0.29.0 |
 | an event whose lens isn't one of the 13 | recorded | refused, exit 4 |
@@ -65,7 +65,7 @@ Before a Bash command runs, holtz checks it for writes to protected paths, for s
 
 ## upgrading
 
-**Finish or abandon any audit in progress before you upgrade.** This release changes `trusted-callers.toml`, one of the files sahjhan seals when a run starts, so a run started on v0.170.16 can't continue on v0.170.49. Its ledger refuses with `integrity_error` naming that file, and the hooks quote the refusal.
+**Finish or abandon any audit in progress before you upgrade.** This release changes `trusted-callers.toml`, one of the files sahjhan seals when a run starts, so a run started on v0.170.16 can't continue on v0.170.51. Its ledger refuses with `integrity_error` naming that file, and the hooks quote the refusal.
 
 ## known gaps
 
@@ -84,4 +84,4 @@ Before a Bash command runs, holtz checks it for writes to protected paths, for s
 
 Already installed: `claude plugin update holtz@jbrjake`, then restart Claude Code. The plugin downloads its pinned sahjhan binary (0.29.0) from sahjhan's GitHub releases on first use.
 
-**Full Changelog**: https://github.com/jbrjake/holtz/compare/v0.170.16...v0.170.49
+**Full Changelog**: https://github.com/jbrjake/holtz/compare/v0.170.16...v0.170.51
