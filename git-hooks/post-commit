@@ -37,9 +37,13 @@ if [[ -f "$README" ]]; then
     if [[ -n "$ACTUAL_TESTS" ]]; then
         BADGE_TESTS=$(sed -n 's/.*tests-\([0-9]*\)_total.*/\1/p' "$README" | head -1)
         if [[ -n "$BADGE_TESTS" ]] && [[ "$BADGE_TESTS" != "$ACTUAL_TESTS" ]]; then
-            sed -i '' "s/${BADGE_TESTS} tests/${ACTUAL_TESTS} tests/;s/tests-${BADGE_TESTS}_total/tests-${ACTUAL_TESTS}_total/" "$README"
-            NEEDS_AMEND=true
-            echo "post-commit: updated test badge ${BADGE_TESTS} → ${ACTUAL_TESTS}" >&2
+            # -i.bak, not -i '': GNU sed reads '' as the script and the
+            # expression as a file name, and leaves the README as it was.
+            if sed -i.bak "s/${BADGE_TESTS} tests/${ACTUAL_TESTS} tests/;s/tests-${BADGE_TESTS}_total/tests-${ACTUAL_TESTS}_total/" "$README"; then
+                NEEDS_AMEND=true
+                echo "post-commit: updated test badge ${BADGE_TESTS} → ${ACTUAL_TESTS}" >&2
+            fi
+            rm -f "$README.bak"
         fi
     fi
 
@@ -72,9 +76,11 @@ for path in tracked.split("\0"):
         if [[ -n "$ACTUAL_COV" ]]; then
             BADGE_COV=$(sed -n 's/.*coverage-\([0-9]*\)%25.*/\1/p' "$README" | head -1)
             if [[ -n "$BADGE_COV" ]] && [[ "$BADGE_COV" != "$ACTUAL_COV" ]]; then
-                sed -i '' "s/${BADGE_COV}% coverage/${ACTUAL_COV}% coverage/;s/coverage-${BADGE_COV}%25/coverage-${ACTUAL_COV}%25/" "$README"
-                NEEDS_AMEND=true
-                echo "post-commit: updated coverage badge ${BADGE_COV}% → ${ACTUAL_COV}%" >&2
+                if sed -i.bak "s/${BADGE_COV}% coverage/${ACTUAL_COV}% coverage/;s/coverage-${BADGE_COV}%25/coverage-${ACTUAL_COV}%25/" "$README"; then
+                    NEEDS_AMEND=true
+                    echo "post-commit: updated coverage badge ${BADGE_COV}% → ${ACTUAL_COV}%" >&2
+                fi
+                rm -f "$README.bak"
             fi
         fi
     fi
