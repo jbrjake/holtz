@@ -20,7 +20,12 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _shell_norm import resolve_indirection, shell_segments  # noqa: E402
+from _shell_norm import (  # noqa: E402
+    Redirect,
+    resolve_indirection,
+    shell_segments,
+    shell_words,
+)
 
 PROTECTED = [
     "enforcement/",
@@ -93,7 +98,7 @@ ALLOWED_SAHJHAN_SUBCMDS = {
 # bare CLI. Denying the agent's tool-call path here leaves exactly one way to
 # record it — the user typing `! sahjhan ...`, which the harness runs directly
 # rather than as a tool call, so no PreToolUse hook is involved and the agent
-# cannot issue it. Same channel already used for `daemon stop`.
+# cannot issue it.
 BLOCKED_SAHJHAN_SUBSUB: dict[str, set[str]] = {
     "daemon": {"stop"},
     "event": {"quiz_exhausted_resolved"},
@@ -128,19 +133,101 @@ _INTERP_INLINE_FLAGS: dict[str, tuple[str, ...]] = {
     "bash ":    (" -c ",),
     "sh ":      (" -c ",),
     "ruby ":    (" -e ",),
-    "node ":    (" -e ", " --eval "),
+    "node ":    (" -e ", " --eval ", " -p ", " --print "),
 }
 
 
 # Interpreters whose command line may carry a script path to execute.
 _SCRIPT_INTERPS = {"python", "python3", "bash", "sh", "ruby", "node"}
 
+# Options that take the next token as their argument, from each interpreter's
+# own ``--help``: (long spellings, short letters, characters a short option
+# starts with). A short letter takes the next token only when it ends its
+# cluster — ``-uW ignore`` — since earlier in one the rest of the cluster is
+# its argument: ``-Wignore``. Read as a lone flag, such an option hands its
+# argument over as the script, and an in-tree argument vouches for a script
+# the guard never reads.
+_PY_OPTION_ARGS = (frozenset({"--check-hash-based-pycs"}), "WX", "-")
+_SH_OPTION_ARGS = (frozenset({"--init-file", "--rcfile"}), "oO", "-+")
+# ruby's and node's are measured, not read from --help: each option was run
+# ahead of two scripts to see which one ran, and
+# test_sahjhan_integration.py::TestTheOptionTablesMatchTheInterpreters runs
+# the same measurement against the installed ruby and node. ruby's --help
+# shows -F with a value it reads only glued, and does not list -X, which
+# takes one.
+_RUBY_OPTION_ARGS = (
+    frozenset({"--backtrace-limit", "--crash-report", "--disable", "--dump", "--enable",
+               "--encoding", "--external-encoding", "--internal-encoding", "--parser"}),
+    "CEIrX", "-",
+)
+_NODE_OPTION_ARGS = (
+    frozenset({
+        "--allow-fs-read", "--allow-fs-write", "--build-snapshot-config", "--conditions",
+        "--cpu-prof-dir", "--cpu-prof-interval", "--cpu-prof-name", "--debug-port",
+        "--diagnostic-dir", "--disable-proto", "--disable-warning", "--dns-result-order",
+        "--env-file", "--env-file-if-exists", "--experimental-loader",
+        "--experimental-package-map", "--experimental-sea-config",
+        "--experimental-test-isolation", "--experimental-test-tag-filter",
+        "--heap-prof-dir", "--heap-prof-interval", "--heap-prof-name",
+        "--heapsnapshot-near-heap-limit", "--heapsnapshot-signal", "--icu-data-dir",
+        "--import", "--input-type", "--inspect-port", "--inspect-publish-uid", "--loader",
+        "--localstorage-file", "--max-http-header-size", "--max-old-space-size-percentage",
+        "--network-family-autoselection-attempt-timeout", "--redirect-warnings",
+        "--report-dir", "--report-directory", "--report-filename", "--report-signal",
+        "--require", "--run", "--secure-heap", "--secure-heap-min", "--snapshot-blob",
+        "--test-concurrency", "--test-coverage-branches", "--test-coverage-exclude",
+        "--test-coverage-functions", "--test-coverage-include", "--test-coverage-lines",
+        "--test-global-setup", "--test-isolation", "--test-name-pattern",
+        "--test-random-seed", "--test-reporter", "--test-reporter-destination",
+        "--test-rerun-failures", "--test-shard", "--test-skip-pattern", "--test-timeout",
+        "--title", "--tls-cipher-list", "--tls-keylog", "--trace-event-categories",
+        "--trace-event-file-pattern", "--trace-require-module", "--unhandled-rejections",
+        "--use-largepages", "--v8-pool-size", "--watch-kill-signal", "--watch-path",
+    }),
+    "Cr", "-",
+)
+_OPTION_ARGS: dict[str, tuple[frozenset[str], str, str]] = {
+    "python": _PY_OPTION_ARGS,
+    "python3": _PY_OPTION_ARGS,
+    "bash": _SH_OPTION_ARGS,
+    "sh": _SH_OPTION_ARGS,
+    "ruby": _RUBY_OPTION_ARGS,
+    "node": _NODE_OPTION_ARGS,
+}
+
+# The options whose argument is the program itself (code or a module), so the
+# command line names no script file. Per interpreter: bash's -m is job control
+# and ruby's -p a loop, and either is followed by a script.
+_INLINE_OPTIONS: dict[str, frozenset[str]] = {
+    "python": frozenset({"-c", "-m"}),
+    "python3": frozenset({"-c", "-m"}),
+    "bash": frozenset({"-c"}),
+    "sh": frozenset({"-c"}),
+    "ruby": frozenset({"-e"}),
+    "node": frozenset({"-e", "--eval", "-p", "--print"}),
+}
+_NO_OPTION_ARGS: tuple[frozenset[str], str, str] = (frozenset(), "", "-")
+
+
+def _takes_next_token(tok: str, option_args: tuple[frozenset[str], str, str]) -> bool:
+    """Whether option ``tok`` consumes the token after it."""
+    longs, letters, starts = option_args
+    if tok in longs:
+        return True
+    if tok.startswith("--") or not tok.startswith(tuple(starts)):
+        return False
+    for i, letter in enumerate(tok[1:], 1):
+        if letter in letters:
+            return i == len(tok) - 1
+    return False
+
 
 def _script_path_from_command(seg_cmd: str) -> str | None:
     """Return the script-path argument from an interpreter invocation, or None.
 
     Recognizes ``python[3] [flags] <script>``, ``bash [flags] <script>``,
-    etc. Returns None when:
+    etc., stepping over each option's argument as ``_OPTION_ARGS`` lists it.
+    Returns None when:
     - first token isn't a known interpreter
     - inline-code flags (-c, -e, --eval) are present (code is on the
       command line, not in a script file — handled by the inline check)
@@ -160,17 +247,32 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
     interp = os.path.basename(tokens[0])
     if interp not in _SCRIPT_INTERPS:
         return None
+    option_args = _OPTION_ARGS.get(interp, _NO_OPTION_ARGS)
+    inline = _INLINE_OPTIONS[interp]
+    # ruby's -C and -X move to a directory before ruby opens the script.
+    chdir = ""
     i = 1
     while i < len(tokens):
         tok = tokens[i]
-        if tok in {"-c", "-e", "--eval", "-m"}:
+        if tok in inline or (tok.startswith("--") and tok.split("=", 1)[0] in inline):
             return None
         if tok == "-":
             return None
-        if tok.startswith("-"):
-            i += 1
+        if tok.startswith(tuple(option_args[2])):
+            takes = _takes_next_token(tok, option_args)
+            if interp == "ruby" and not tok.startswith("--"):
+                # The first letter that takes an argument takes the rest of
+                # the cluster, or the next word: ``-rCfoo`` requires ``Cfoo``.
+                for j, letter in enumerate(tok[1:], 1):
+                    if letter in option_args[1]:
+                        if letter in "CX":
+                            directory = tok[j + 1:] or (
+                                tokens[i + 1] if i + 1 < len(tokens) else "")
+                            chdir = os.path.join(chdir, directory)
+                        break
+            i += 2 if takes else 1
             continue
-        return tok
+        return os.path.join(chdir, tok) if chdir else tok
     return None
 
 
@@ -196,6 +298,37 @@ def _expand_script_path(path: str) -> str:
     return expanded
 
 
+_PATH_VAR_RE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+
+
+def _unreadable_script_reason(written: str, expanded: str) -> str:
+    """The refusal for a script the guard cannot read, with the way through.
+
+    Fail-closed: a script the guard cannot read is refused. The reason names
+    the two ways that happens to a script the shell *can* run — the call
+    writes it before running it, and the guard reads it first; or its path
+    goes through a shell variable, which the guard expands from its own
+    environment rather than the shell's.
+    """
+    reason = f"BLOCKED: Bash command invokes unreadable out-of-tree script '{expanded}'. "
+    names = sorted({a or b for a, b in _PATH_VAR_RE.findall(written)} - {"CLAUDE_PLUGIN_ROOT"})
+    if names:
+        spelled = ", ".join(f"${name}" for name in names)
+        reason += (
+            f"The command names it '{written}', and the guard expands {spelled} "
+            "from its own environment, which can differ from the shell's — the "
+            "sandbox gives the shell its own $TMPDIR. Run the script by its "
+            "literal path. "
+        )
+    return reason + (
+        "During an audit session, a script run through an interpreter must be "
+        "in-tree (committed to the repo, so its own writes are protected) or "
+        "readable before the call runs, so its contents can be checked. If "
+        "this command writes the script, write it in one Bash call and run it "
+        "in the next."
+    )
+
+
 def _out_of_tree_script_block(
     seg_cmd: str, cwd: str | None, protected: list[str],
 ) -> str | None:
@@ -214,10 +347,10 @@ def _out_of_tree_script_block(
     """
     if cwd is None:
         return None
-    script_path = _script_path_from_command(seg_cmd)
-    if not script_path:
+    written = _script_path_from_command(seg_cmd)
+    if not written:
         return None
-    script_path = _expand_script_path(script_path)
+    script_path = _expand_script_path(written)
     # Resolve path relative to cwd if not absolute.
     resolved = script_path if os.path.isabs(script_path) else os.path.join(cwd, script_path)
     try:
@@ -237,16 +370,7 @@ def _out_of_tree_script_block(
         with open(resolved_real, encoding="utf-8", errors="replace") as f:
             contents = f.read()
     except OSError:
-        # Script can't be read — block conservatively. The agent should
-        # either bring the script into the tree or invoke inline code
-        # (where the content is visible on the command line).
-        return (
-            f"BLOCKED: Bash command invokes unreadable out-of-tree script "
-            f"'{script_path}'. During an audit session, scripts executed via "
-            "an interpreter must either be in-tree (committed to the repo, "
-            "so their own writes are protected) or their contents must be "
-            "readable for enforcement verification."
-        )
+        return _unreadable_script_reason(written, script_path)
     for p in protected:
         if p in contents:
             return (
@@ -472,7 +596,8 @@ def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
                     "Killing the daemon mid-audit destroys the HMAC session key "
                     "and terminates the run. The agent may run it once the audit "
                     "is idle/finalized/terminated or the daemon is already dead; "
-                    "until then only the user can run it: ! sahjhan daemon stop"
+                    "until then only the user can stop it, by typing holtz-stop, "
+                    "which also ends the audit."
                 )
             if (subcmd, sub_subcmd) == ("event", "quiz_exhausted_resolved"):
                 return (
@@ -683,10 +808,10 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
     else:
         protected = list(MANAGED_DOCS + MANAGED_DATA)
 
-    # Issue #33: Pre-split interpreter check — python3 -c commands with
-    # semicolons inside the string argument get split by the segment splitter,
-    # causing the interpreter prefix and the path reference to appear in
-    # different segments. Check the full command first.
+    # Issue #33: Pre-split interpreter check. A line the segmenter cannot
+    # finish is split at every operator from where it stopped, quoted or not,
+    # so a python3 -c argument holding a semicolon can put the interpreter and
+    # the path in different segments. Check the full command first.
     # Env var regex handles quoted values: FOO="bar baz", FOO='x y', FOO=simple
     _ENV_RE = r'''(?:(?:export\s+)?\w+=(?:"[^"]*"|'[^']*'|\S*)\s*)+'''
     cmd_stripped = _strip_cmd_escapes(re.sub(r'^' + _ENV_RE, '', command.lstrip()).strip())
@@ -744,6 +869,9 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
                         start = idx + 1
                         continue
                     after_op = seg[idx + len(op):].strip()
+                    # ``>|`` (noclobber override) writes its target as ``>`` does.
+                    if op == ">" and after_op.startswith("|"):
+                        after_op = after_op[1:].strip()
                     # Take first whitespace-delimited token as the target
                     target = _unquote(after_op.split()[0]) if after_op.split() else ""
                     if target == p or target.startswith(p):
@@ -913,101 +1041,69 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
 # primitive: `cat > src/foo.py`, heredocs, `tee`, `sed -i` all write source with
 # no failing test recorded. These functions extract the *literal* write targets
 # of a bash command and route in-repo source targets through the same
-# `sahjhan hook eval` TDD gate. The parsing is quote- and heredoc-aware so inert
-# heredoc/quoted *data* is never misread as a command (the over-block class #71
-# itself documents).
+# `sahjhan hook eval` TDD gate. Quotes and heredocs are read by ``_shell_norm``,
+# so inert heredoc/quoted *data* is never misread as a command (the over-block
+# class #71 itself documents).
 
-# Operator tokens that separate one command from the next.
-_SHELL_OP_TOKENS = frozenset({"|", "||", "&&", ";", ";;", "&", "|&"})
-
-# Combined redirect form: >file, >>file, 1>file, 2>>file — a leading fd number
-# (or nothing) then > / >>, but NOT a stream dup (>&, 2>&1). ``word>file`` is
-# deliberately excluded so arrows like ``a->b`` don't read as redirects.
-_REDIRECT_COMBINED_RE = re.compile(r'^(\d*)(>>?)(?!&)(.+)$')
+# The redirections that write their target to a file: >, >>, >| and the
+# combined-stream &>, &>>, with or without a file descriptor (2>err). A stream
+# dup (>&, 2>&1) writes no file.
+_WRITE_REDIRECT_RE = re.compile(r"\d*(?:>>|>\||>)|&>>?")
 
 
-def _strip_heredoc_bodies(command: str) -> str:
-    """Remove heredoc *bodies* (inert data) from a command, keeping command lines.
+def _segment_tokens(command: str) -> list[list[str]]:
+    """The words of each command ``shell_segments`` finds, in order, with each
+    redirection operator a word of its own as bash reads it.
 
-    ``cat > f.py <<'EOF'\\n...body...\\nEOF`` -> ``cat > f.py <<'EOF'``.
-
-    The text between a heredoc opener and its terminator is data, not shell —
-    scanning it for redirect targets or command tokens is the false-positive
-    class #71 documents (an issue-body heredoc that merely quotes ``x > y`` must
-    not be read as a redirect). We keep opener lines (with their real redirect
-    target) and drop body + terminator lines. Handles multiple heredocs opened
-    on one line, quoted/unquoted delimiters, and the ``<<-`` form.
+    Heredoc bodies are left out: the text between an opener and its
+    terminator is data to this shell, and reading it for redirect targets is
+    the false-positive class #71 documents (an issue-body heredoc that merely
+    quotes ``x > y`` must not be read as a redirect). The opener's own line,
+    with its real redirect target, stays.
     """
-    lines = command.split("\n")
-    out: list[str] = []
-    opener = re.compile(r"""<<-?\s*(['"]?)([A-Za-z_][A-Za-z0-9_-]*)\1""")
-    i = 0
-    n = len(lines)
-    while i < n:
-        line = lines[i]
-        out.append(line)
-        delims = [m.group(2) for m in opener.finditer(line)]
-        i += 1
-        for delim in delims:
-            while i < n and lines[i].strip() != delim:
-                i += 1
-            if i < n:  # drop the terminator line too
-                i += 1
-    return "\n".join(out)
-
-
-def _shell_command_segments(command: str) -> list[list[str]]:
-    """Quote-aware split into per-command token lists.
-
-    Splits on newlines first (shlex treats newline as plain whitespace and would
-    otherwise merge adjacent commands), shlex-tokenizes each line (so ``>`` and
-    ``;`` inside quotes stay inside their token), and splits each token stream on
-    unquoted shell operators. Lines shlex can't parse (unbalanced quotes) are
-    skipped rather than guessed at.
-    """
-    segments: list[list[str]] = []
-    for line in command.split("\n"):
-        if not line.strip():
-            continue
-        try:
-            tokens = shlex.split(line, comments=False, posix=True)
-        except ValueError:
-            continue
-        cur: list[str] = []
-        for tok in tokens:
-            if tok in _SHELL_OP_TOKENS:
-                if cur:
-                    segments.append(cur)
-                    cur = []
-            else:
-                cur.append(tok)
-        if cur:
-            segments.append(cur)
-    return segments
+    return [
+        words for words in (
+            shell_words(seg, redirects=True)
+            for seg in shell_segments(command, resolve=False, heredoc_bodies=False)
+        ) if words
+    ]
 
 
 def _redirect_targets(tokens: list[str]) -> list[str]:
-    """Literal stdout-redirect (`>` / `>>`) targets in a command's token list."""
+    """Literal targets of the file-writing redirections in a command's tokens.
+
+    ``echo a->b.py`` writes ``b.py`` under bash, and is deliberately not read
+    as a redirection: a ``>`` written against a ``-`` is taken for an arrow.
+    """
     targets: list[str] = []
-    i = 0
-    while i < len(tokens):
-        tok = tokens[i]
-        if tok in (">", ">>"):
-            if i + 1 < len(tokens):
-                nxt = tokens[i + 1]
-                if nxt not in (">", ">>", "<", "<<") and not nxt.startswith("&"):
-                    targets.append(nxt)
-            i += 2
+    for i, tok in enumerate(tokens):
+        if not (isinstance(tok, Redirect) and _WRITE_REDIRECT_RE.fullmatch(tok)):
             continue
-        m = _REDIRECT_COMBINED_RE.match(tok)
-        if m and "<" not in m.group(3):
-            targets.append(m.group(3))
-        i += 1
+        if tok.glued_to == "-":
+            continue
+        if i + 1 < len(tokens) and not isinstance(tokens[i + 1], Redirect):
+            targets.append(tokens[i + 1])
     return targets
+
+
+def _arguments(tokens: list[str]) -> list[str]:
+    """A command's words without its redirections, each of which takes the
+    word after it (a file, a descriptor, a heredoc delimiter)."""
+    args: list[str] = []
+    operand = False
+    for tok in tokens:
+        if operand:
+            operand = False
+        elif isinstance(tok, Redirect):
+            operand = True
+        else:
+            args.append(tok)
+    return args
 
 
 def _tee_targets(tokens: list[str]) -> list[str]:
     """File targets of a ``tee`` command (tokens are one command segment)."""
+    tokens = _arguments(tokens)
     if not tokens or tokens[0].rsplit("/", 1)[-1] != "tee":
         return []
     return [t for t in tokens[1:] if not t.startswith("-")]
@@ -1015,6 +1111,7 @@ def _tee_targets(tokens: list[str]) -> list[str]:
 
 def _sed_inplace_targets(tokens: list[str]) -> list[str]:
     """File target of an in-place ``sed -i`` command (last positional arg)."""
+    tokens = _arguments(tokens)
     if not tokens or tokens[0].rsplit("/", 1)[-1] != "sed":
         return []
     if not any(t == "-i" or t.startswith("-i") or t == "--in-place"
@@ -1031,24 +1128,20 @@ def _bash_write_targets(command: str) -> list[str]:
     source without the file tools: stdout redirection (``> f``, ``>> f``,
     including heredocs ``cat > f <<EOF``), ``tee``, and in-place ``sed -i``.
     cp/mv are intentionally excluded (rename/backup churn is legitimate; the
-    protected-path guard in _check_bash_write still covers those). Shell-
-    expansion targets ($VAR / $(...) / backticks) are dropped — they aren't
-    literal source paths and would only add false positives.
+    protected-path guard in _check_bash_write still covers those). Same-line
+    variables and ``eval``/``bash -c`` wrappers are resolved first, as
+    _check_bash_write resolves them, so ``F=src/a.py; echo x > $F`` writes
+    ``src/a.py``. Shell-expansion targets left after that ($VAR / $(...) /
+    backticks) are dropped — they aren't literal source paths and would only
+    add false positives.
     """
     targets: list[str] = []
-    for tokens in _shell_command_segments(_strip_heredoc_bodies(command)):
+    for tokens in _segment_tokens(resolve_indirection(command)):
         targets += _redirect_targets(tokens)
         targets += _tee_targets(tokens)
         targets += _sed_inplace_targets(tokens)
-    # shlex leaves a trailing operator glued to a target when it isn't space-
-    # separated (``> one.py; echo`` -> token ``one.py;``). Strip it, and drop
-    # shell-expansion targets ($VAR / $(...) / backticks) — not literal paths.
-    cleaned: list[str] = []
-    for t in targets:
-        t = t.rstrip(";&|")
-        if t and "$" not in t and "`" not in t:
-            cleaned.append(t)
-    return cleaned
+    # Drop shell-expansion targets ($VAR / $(...) / backticks) — not literal paths.
+    return [t for t in targets if t and "$" not in t and "`" not in t]
 
 
 def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
@@ -1110,10 +1203,10 @@ def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
             result = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=5, cwd=cwd,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
             return (
                 f"BLOCKED: cannot verify the TDD gate for bash write to '{rel}' "
-                "(enforcement eval failed). During an active audit, source changes "
+                f"(enforcement eval failed: {type(exc).__name__}). During an active audit, source changes "
                 "require a recorded failing test. Use Write/Edit, or retry."
             )
         try:

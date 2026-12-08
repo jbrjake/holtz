@@ -27,6 +27,7 @@ from _common import (  # noqa: E402
     read_event,
     read_hook_eval,
     resolve_config_dir,
+    write_target,
 )
 from _protocol_cache import (  # noqa: E402
     event_actor,
@@ -67,23 +68,7 @@ def _tdd_gate_exempt(file_path: str, cwd: str) -> bool:
     return rel.split(os.sep, 1)[0] == "docs"
 
 
-def _write_target(tool_input: dict) -> str:
-    """The path a write tool is about to touch, whatever it calls the key.
-
-    `NotebookEdit` sends `notebook_path`; `Edit` and `Write` send `file_path`.
-    Confirmed against the installed `claude` binary, which destructures
-    `notebook_path` by name — not inferred from the tool's description.
-
-    Reading only `file_path` is not a missing feature, it is a silent exemption:
-    the managed-path guard has nothing to match, and `hook eval` is invoked with
-    no `--file`, which is the argument every path filter in the TDD gate is
-    written against. So the gate's `tests/**` exemption and its `src/**` scope
-    both stop applying, and each does so by *allowing*.
-
-    `file_path` wins when both are present, so no notebook key can shadow the
-    path an Edit actually named.
-    """
-    return str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+_write_target = write_target
 
 
 def main() -> None:
@@ -177,8 +162,8 @@ def main() -> None:
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=5, cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        exit_enforcement_error(cwd, "Hook eval subprocess failed")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        exit_enforcement_error(cwd, f"Hook eval subprocess failed: {type(exc).__name__}")
 
     eval_data, failure = read_hook_eval(result.stdout, result.returncode, result.stderr)
     if eval_data is None:

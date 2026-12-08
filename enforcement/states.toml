@@ -29,7 +29,7 @@ label = "Awaiting Context Reset"
 label = "Awaiting Human (paused)"
 # #69: a lightweight, reversible pause the agent enters (from fix_loop) to
 # yield the turn and answer a user question mid-audit. The Stop hook allows
-# stopping here — but, unlike `! sahjhan daemon stop`, the daemon (and the
+# stopping here — but, unlike `holtz-stop`, the daemon (and the
 # session key) is preserved, so `sahjhan transition resume` continues the run.
 # Not terminal.
 

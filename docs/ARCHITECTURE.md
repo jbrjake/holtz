@@ -168,8 +168,9 @@ Python hooks in two locations:
 | `suite_courier.py` | PostToolUse | Trusted courier: records `suite_green` for a `verify_suite.py --record` the host reports succeeded. The suite runs inside the sandbox and cannot reach the daemon; this hook runs outside it and derives `tree_hash`, `commit_hash` and `scope` itself |
 | `subagent_findings_check.py` | SubagentStop | Validates subagent output files exist |
 | `lens_quiz.py` | SubagentStop | Three-phase lens validation (evidence → quiz → score) |
-| `stop_hook.py` | Stop | Blocks stop in non-terminal states |
-| `sandbox_control.py` | UserPromptSubmit | `holtz-start` / `holtz-stop`: starts the daemon with its socket outside the project tree, then raises or lowers the Claude Code sandbox that is the audit's actual boundary. Exact match on the whole prompt, so only a human can reach it |
+| `spill_guard.py` | PostToolUse, SubagentStop | While `holtz-start`'s boundary is up, records each Bash output a subagent spilled to `tool-results/` (`persistedOutputPath`), and when that subagent stops adds a `Read(...)` deny for each one. The orchestrator's own spills stay readable |
+| `stop_hook.py` | Stop | Blocks stop in non-terminal states, unless background agents are running (`background_tasks`) |
+| `sandbox_control.py` | UserPromptSubmit | `holtz-start` / `holtz-stop`: starts the daemon with its socket outside the project tree, then raises or lowers the Claude Code sandbox that is the audit's actual boundary, with a `Read(...)` deny on the project's subagent transcripts. Exact match on the whole prompt, so only a human can reach it |
 | `primer.py` | UserPromptSubmit | Injects resume context; probes daemon liveness and caller auth |
 | `session_start.py` | SessionStart | Records `context_reset` when `source` is `clear`, `compact`, or `startup` — the only writer of the event that gates `awaiting_clear -> fix_loop` (#79) |
 

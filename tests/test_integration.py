@@ -328,6 +328,25 @@ def test_the_refuted_socket_credentials_claim_is_gone():
     assert "kernel-enforced socket credentials" not in readme
 
 
+def test_the_coverage_gate_trips_where_its_summary_line_says():
+    """ho-t7ez9z9. pytest-cov fails the run with
+    ``should_fail_under(total, 80, precision)``, rounding the total to the
+    configured precision first, while its summary line compares the raw total.
+    At precision 0, 79.6% passes the gate under a summary that says it missed.
+    """
+    from pathlib import Path
+
+    from coverage import Coverage
+    from coverage.results import should_fail_under
+
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    precision = Coverage(config_file=str(pyproject)).config.precision
+    assert should_fail_under(79.6, 80, precision), (
+        f"at precision {precision} a 79.6% total passes the 80% gate"
+    )
+    assert not should_fail_under(80.0, 80, precision)
+
+
 def test_readme_badge_counts_match_actual():
     """BH-012: README badge URLs must match actual metrics.
 

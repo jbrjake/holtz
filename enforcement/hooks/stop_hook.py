@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Sahjhan stop hook — blocks stop in non-terminal audit states.
 
+A turn still ends while the session's background agents run: their
+completions wake the session, and the next turn end is checked again.
+
 Stop hook. Three enforcement layers:
 1. Terminated marker: fast-path allow when daemon death already detected.
 2. Daemon liveness: PID check, writes marker if dead, allows stop.
@@ -55,6 +58,43 @@ def _try_stop_daemon(cwd: str) -> None:
             text=True,
             timeout=5,
             cwd=cwd,
+        )
+
+
+_ESCAPE = (
+    "If this audit cannot be completed, the user can type holtz-stop, which "
+    "stops the daemon and ends the audit; the next stop attempt then goes through."
+)
+
+
+def _running_background_agents(event: dict) -> list[dict]:
+    """The subagents Claude Code reports in flight for this session.
+
+    The Stop event's ``background_tasks`` lists the session's running and
+    pending backgrounded work, each entry labelled by ``type`` (``subagent``
+    for an Agent call). Each agent's completion wakes the session with a new
+    turn, so ending this turn does not abandon the audit. An event without the
+    field reports none.
+    """
+    tasks = event.get("background_tasks")
+    if not isinstance(tasks, list):
+        return []
+    return [
+        task for task in tasks
+        if isinstance(task, dict)
+        and task.get("type") == "subagent"
+        and task.get("status") in ("running", "pending")
+    ]
+
+
+def _allow_while_agents_run(event: dict, state: str) -> None:
+    """Let the turn end, saying why, when background agents are in flight."""
+    count = len(_running_background_agents(event))
+    if count:
+        agents = "1 background agent" if count == 1 else f"{count} background agents"
+        exit_stop_warn(
+            f"Holtz audit in state '{state}': this turn ends while {agents} "
+            "run; the session resumes as each one finishes."
         )
 
 
@@ -122,12 +162,11 @@ def main() -> None:
                     _try_stop_daemon(cwd)
                 exit_stop_allow()
             # Non-terminal state confirmed by file — block with guidance
+            _allow_while_agents_run(event, file_state)
             exit_stop_block(
                 f"Audit is in state '{file_state}' (from status-cache.json fallback). "
                 "You must complete the audit protocol before stopping. "
-                "If this audit cannot be completed, the user can manually run: "
-                "! sahjhan daemon stop\n"
-                "(The next stop attempt will detect the dead daemon and allow exit.)"
+                + _ESCAPE
             )
         # Both caches unavailable — warn instead of block to avoid
         # infinite loop (issue #48 bug 1). The user can decide.
@@ -173,7 +212,7 @@ def main() -> None:
         )
     # #69: offer the reversible pause. From fix_loop the agent can yield the
     # turn to answer a user question without abandoning the run — this
-    # preserves the daemon/session key, unlike `daemon stop`.
+    # preserves the daemon/session key, unlike `holtz-stop`.
     pause_hint = ""
     if current_state == "fix_loop":
         pause_hint = (
@@ -181,12 +220,11 @@ def main() -> None:
             f"sahjhan --config-dir {config_dir} transition pause "
             "(resume later with `sahjhan transition resume`)."
         )
+    _allow_while_agents_run(event, current_state)
     exit_stop_block(
         f"Audit is in state '{current_state}' which is not terminal. "
         "You must complete the audit protocol before stopping. "
-        "If this audit cannot be completed, the user can manually run: "
-        "! sahjhan daemon stop\n"
-        "(The next stop attempt will detect the dead daemon and allow exit.)"
+        + _ESCAPE
         + pause_hint
         + mismatch_note
     )

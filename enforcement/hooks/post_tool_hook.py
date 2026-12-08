@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Sahjhan post-tool hook — auto-records tool use and evaluates monitors.
+"""Sahjhan post-tool hook — records tool use and evaluates monitors.
 
-PostToolUse hook. Calls `sahjhan hook eval` which:
-- Returns auto_record events to write to the ledger
-- Evaluates edit accumulation warning in fix_loop
-- Evaluates stall monitors
-
-The wrapper enriches auto_record fields with data from tool_input
-(line spans for Read, lines_changed for Edit, etc.) and additionally
-records bash_command events for Bash tools.
+PostToolUse hook. Calls `sahjhan hook eval`, which evaluates the edit
+accumulation warning in fix_loop and the stall monitors, then records the
+tool's own event: ``file_read`` for Read, ``source_edit`` for Edit, Write and
+NotebookEdit, ``file_search`` for Grep, with data from tool_input (line spans
+for Read, lines_changed for Edit, etc.), and ``bash_command`` for Bash — a
+lens-quiz staging call's without its command line. This hook is the one
+writer of those events; hooks.toml asks the engine to auto-record none of
+them.
 
 A missing binary, a failed subprocess or a reply it cannot read is a warning
 during a fresh audit (``exit_enforcement_error``) and an allow outside one —
-never a silent skip, since that stops the auto-records the stall and
+never a silent skip, since that stops the records the stall and
 edit-accumulation predicates count.
 """
 from __future__ import annotations
 
-import contextlib
 import os
 import subprocess
 import sys
@@ -33,6 +32,7 @@ from _common import (  # noqa: E402
     read_event,
     read_hook_eval,
     resolve_config_dir,
+    write_target,
 )
 from _protocol_cache import (  # noqa: E402
     event_actor,
@@ -41,11 +41,20 @@ from _protocol_cache import (  # noqa: E402
 )
 from _resolve import ensure_sahjhan  # noqa: E402
 
+#: The event each tool's use records.
+TOOL_EVENTS = {
+    "Read": "file_read",
+    "Edit": "source_edit",
+    "Write": "source_edit",
+    "NotebookEdit": "source_edit",
+    "Grep": "file_search",
+}
 
-def _enrich_auto_record(
+
+def _enrich_tool_event(
     record: dict[str, Any], tool_name: str, tool_input: dict[str, Any],
 ) -> dict[str, Any]:
-    """Enrich an auto_record result with data from the tool event.
+    """Enrich a tool event's record with data from the tool event.
 
     Returns a new dict with enriched fields. Does not mutate the input.
     """
@@ -86,9 +95,25 @@ def _enrich_auto_record(
     return {"event_type": event_type, "fields": fields}
 
 
+#: The script the quiz-generation subagent stages each lens-quiz question with.
+#: Its command line is the question — text, options, answer, anchor, keywords.
+QUIZ_STAGE_SCRIPT = "quiz_stage.py"
+
+#: What a staging call records in place of its command line. The bank lives in
+#: the vault because the ledger can be read with `cat` (#73).
+QUIZ_STAGE_WITHHELD = f"{QUIZ_STAGE_SCRIPT} (arguments withheld; the quiz bank stays in the vault)"
+
+
 def _build_bash_event(tool_input: dict[str, Any]) -> dict[str, Any]:
-    """Build a bash_command event from Bash tool_input."""
+    """Build a bash_command event from Bash tool_input.
+
+    A command that names ``quiz_stage.py`` anywhere is recorded as
+    ``QUIZ_STAGE_WITHHELD`` — the whole line, not the script's own arguments,
+    since a variable set earlier in the line can carry the question too.
+    """
     command = tool_input.get("command", "")
+    if QUIZ_STAGE_SCRIPT in command:
+        command = QUIZ_STAGE_WITHHELD
     return {"event_type": "bash_command", "fields": {"command": command}}
 
 
@@ -99,19 +124,23 @@ def _record_event(
     event_type: str,
     fields: dict[str, str],
 ) -> None:
-    """Record an event via sahjhan CLI. Best-effort, failures are silent."""
+    """Record an event via sahjhan CLI. Best-effort: a write that cannot run
+    or times out is named on stderr, and the hook goes on."""
     cmd = [binary, "--config-dir", config_dir, "event", event_type]
     for k, v in fields.items():
         cmd.extend(["--field", f"{k}={v}"])
-    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+    try:
         subprocess.run(cmd, capture_output=True, text=True, timeout=5, cwd=cwd)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"post_tool_hook: {event_type} not recorded: {type(exc).__name__}",
+              file=sys.stderr)
 
 
 def main() -> None:
     event = read_event()
     tool_name = event.get("tool_name", event.get("tool", ""))
     tool_input = event.get("tool_input", {})
-    file_path = tool_input.get("file_path", "")
+    file_path = write_target(tool_input)
     cwd = event.get("cwd", os.getcwd())
 
     cache, boundary, _version = read_cache_with_boundary(cwd)
@@ -151,22 +180,28 @@ def main() -> None:
         result = subprocess.run(
             cmd, capture_output=True, text=True, timeout=5, cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        exit_enforcement_error(cwd, "Hook eval subprocess failed", "PostToolUse")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        exit_enforcement_error(
+            cwd, f"Hook eval subprocess failed: {type(exc).__name__}", "PostToolUse",
+        )
 
     eval_data, failure = read_hook_eval(result.stdout, result.returncode, result.stderr)
     if eval_data is None:
         exit_enforcement_error(cwd, failure, "PostToolUse")
 
-    # Process auto_records
-    for record in eval_data.get("auto_records", []):
-        enriched = _enrich_auto_record(record, tool_name, tool_input)
+    # The tool's own event. An auto-record in the reply is one the engine has
+    # appended already, so it is not recorded again.
+    event_type = TOOL_EVENTS.get(tool_name)
+    if event_type:
+        base = {} if event_type == "file_search" else {"file_path": file_path}
+        enriched = _enrich_tool_event(
+            {"event_type": event_type, "fields": base}, tool_name, tool_input,
+        )
         _record_event(
             binary, config_dir, cwd,
             enriched["event_type"], enriched["fields"],
         )
 
-    # Record bash_command for Bash tools (not in hooks.toml auto_record)
     if tool_name == "Bash":
         bash_event = _build_bash_event(tool_input)
         _record_event(

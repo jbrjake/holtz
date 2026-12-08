@@ -155,6 +155,26 @@ HOME_MESSAGE = (
 )
 
 
+def write_target(tool_input: dict) -> str:
+    """The path a write tool touches, whatever it calls the key.
+
+    `NotebookEdit` sends `notebook_path`; `Edit` and `Write` send `file_path`.
+    Confirmed against the installed `claude` binary, which destructures
+    `notebook_path` by name — not inferred from the tool's description.
+
+    Reading only `file_path` is not a missing feature, it is a silent exemption:
+    the managed-path guard has nothing to match, and `hook eval` is invoked with
+    no `--file`, which is the argument every path filter in the TDD gate is
+    written against. So the gate's `tests/**` exemption and its `src/**` scope
+    both stop applying, and each does so by *allowing*. PreToolUse and
+    PostToolUse both read the path here.
+
+    `file_path` wins when both are present, so no notebook key can shadow the
+    path an Edit actually named.
+    """
+    return str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+
+
 def exit_boundary_missing(reason: str, hook_type: str = "PreToolUse") -> NoReturn:
     """Refuse the call because the audit boundary is not in place.
 

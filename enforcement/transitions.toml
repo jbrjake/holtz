@@ -587,10 +587,8 @@ gates = [
     # conjunct has to be here, and why it reads as pointless against the gate
     # it replaces rather than the one it joins.
     #
-    # D5 keeps the 50% cap load-bearing: the MEDIUM budget must be spent, so
-    # the carve-out above cannot become a way of deferring MEDIUMs instead of
-    # fixing half of them. Same query as `pattern_done`'s escape, same
-    # spelling for "spent".
+    # The 50% MEDIUM cap limits deferrals and is enforced by `defer_medium`;
+    # `converge` does not check the budget (D-a).
     #
     # Every one of these is escapable by `sweep_dirty`, the ungated
     # `final_sweep -> fix_loop` edge: a blocked converge goes back and works.
@@ -600,8 +598,8 @@ gates = [
     # carries no reachability filter and refuses a deferral — a fault-injected
     # CRITICAL blocks this transition, two doors upstream of `finalize`, so a
     # batch compelled there could never be reached by the run that needed it.
-    # Escape: Step 15's `hardening_batch.py --record --module <dir>`, the line
-    # immediately above `transition converge` in `phase-convergence.md`.
+    # Escape: Step 15's `hardening_batch.py --record --module <dir>`, taught
+    # before the resweep and `transition converge` in `phase-convergence.md`.
     { type = "query", query = "no_open_fault_injected", expect = "true", intent = "every fault_injected finding must be hardened or deferred — run Step 15's `hardening_batch.py --record --module <dir>`, one commit per module" },
     { type = "query", query = "all_user_reachable_high_closed", expect = "true", intent = "every user-reachable HIGH must be resolved or deferred — run `sweep_dirty` and work them" },
     { type = "query", query = "amplification_diverging", expect = "false", intent = "the run is still filing faster than it retires over the last 3 rounds — run `sweep_dirty`, then `sahjhan defer batch --severity low,medium` and work a round, so the next round retires more than it files" },

@@ -1480,7 +1480,7 @@ class TestStopHookDaemonCleanup:
     """Tests for daemon cleanup in stop_hook.py."""
 
     def test_block_message_includes_manual_hint(self, tmp_path, mock_daemon):
-        """Blocked stop message should tell user how to manually kill daemon."""
+        """Blocked stop message names holtz-stop, the user's way to end the audit."""
         from datetime import datetime, timezone
 
         from _protocol_cache import empty_cache, write_cache
@@ -1495,8 +1495,8 @@ class TestStopHookDaemonCleanup:
         event = {"cwd": str(tmp_path)}
         code, output, _ = run_enforcement_hook("stop_hook.py", event)
         reason = output.get("reason", "")
-        assert "! sahjhan daemon stop" in reason, (
-            "Block message should tell user how to manually stop daemon"
+        assert "holtz-stop" in reason, (
+            f"Block message should name holtz-stop, got: {reason}"
         )
 
 

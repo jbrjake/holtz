@@ -292,6 +292,30 @@ class TestTheTwoHooksAgree:
             seen[hook] = argv[argv.index("--agent-id") + 1]
         assert seen == {"pre_tool_hook.py": expected, "post_tool_hook.py": expected}
 
+    def test_both_pass_a_notebook_edit_s_file(self, live_audit):
+        """ho-r1f4swz. ``NotebookEdit`` sends ``notebook_path``, not ``file_path``.
+
+        Each hook passes the path in its own form — PreToolUse relative to the
+        project, PostToolUse as the tool sent it, as for an ``Edit`` — but
+        neither may leave ``--file`` off.
+        """
+        notebook = live_audit / "src" / "nb.ipynb"
+        notebook.parent.mkdir(parents=True, exist_ok=True)
+        notebook.write_text("{}\n")
+        event = {
+            "tool_name": "NotebookEdit",
+            "tool_input": {"notebook_path": str(notebook), "new_source": "x = 1"},
+            "cwd": str(live_audit),
+        }
+        seen = {}
+        for hook in ("pre_tool_hook.py", "post_tool_hook.py"):
+            log = _stand_in(live_audit, SUCCESS_REPLY)
+            log.unlink(missing_ok=True)
+            _run(hook, live_audit, event)
+            argv = _hook_eval_argv(log)
+            seen[hook] = argv[argv.index("--file") + 1] if "--file" in argv else None
+        assert seen == {"pre_tool_hook.py": "src/nb.ipynb", "post_tool_hook.py": str(notebook)}
+
 
 @pytest.mark.hook_e2e
 class TestALoadFailureIsNotAnAllow:
@@ -376,3 +400,110 @@ class TestThePinnedEngineReportsALoadFailure:
         assert DEGRADED in post, f"post_tool_hook said nothing: {post!r}"
         assert code in pre, pre
         assert pre.split(DEGRADED, 1)[1] == post.split(DEGRADED, 1)[1]
+
+
+#: What the engine prints once hooks.toml asks it to auto-record nothing.
+NO_AUTO_RECORD_REPLY = (
+    "echo '{\"command\":\"hook_eval\",\"data\":{\"auto_records\":[],"
+    "\"decision\":\"allow\",\"messages\":[],\"monitor_warnings\":[]},"
+    "\"ok\":true,\"schema_version\":1}'\n    exit 0"
+)
+
+
+@pytest.mark.hook_e2e
+class TestEachToolUseIsRecordedOnce:
+    """ho-kzytx3y. ``hook eval`` appended each ``[hooks.auto_record]`` event
+    itself, and this hook recorded the same event again from the reply, so
+    every Read and Write landed twice and the edit-count warnings fired at half
+    their thresholds. The courier is the one writer, and hooks.toml asks the
+    engine to auto-record none of these.
+    """
+
+    @pytest.mark.parametrize("tool,tool_input,event_type,field", [
+        ("Read", {"file_path": "src/app.py", "offset": 3}, "file_read", "line_start=3"),
+        ("Edit", {"file_path": "src/app.py", "old_string": "x", "new_string": "y"},
+         "source_edit", "edit_type=partial"),
+        ("Write", {"file_path": "src/app.py", "content": "y"}, "source_edit", "edit_type=full_file"),
+        ("NotebookEdit", {"notebook_path": "src/nb.ipynb", "new_source": "y"},
+         "source_edit", "file_path=src/nb.ipynb"),
+        ("Grep", {"pattern": "needle", "path": "src"}, "file_search", "pattern=needle"),
+    ])
+    def test_the_courier_records_the_tool_event_itself(
+        self, live_audit, tool, tool_input, event_type, field,
+    ):
+        log = _stand_in(live_audit, NO_AUTO_RECORD_REPLY)
+        _run("post_tool_hook.py", live_audit,
+             {"tool_name": tool, "tool_input": tool_input, "cwd": str(live_audit)})
+        records = [c for c in _calls(log) if c[2:4] == ["event", event_type]]
+        assert len(records) == 1, _calls(log)
+        assert f"tool={tool}" in records[0] and field in records[0], records[0]
+
+    def test_an_engine_auto_record_is_not_recorded_again(self, live_audit):
+        """The engine appends its own auto-records; copying them doubles them."""
+        reply = SUCCESS_REPLY.replace('"event_type":"source_edit"', '"event_type":"file_read"')
+        assert "file_read" in reply
+        log = _stand_in(live_audit, reply)
+        _run("post_tool_hook.py", live_audit, _edit_event(live_audit))
+        assert not [c for c in _calls(log) if c[2:4] == ["event", "file_read"]], _calls(log)
+
+    def test_hooks_toml_asks_the_engine_to_auto_record_nothing(self):
+        import tomllib
+
+        with open(os.path.join(REPO_ROOT, "enforcement", "hooks.toml"), "rb") as fh:
+            hooks = tomllib.load(fh)["hooks"]
+        assert not [h for h in hooks if "auto_record" in h]
+
+
+@pytest.mark.hook_e2e
+class TestAFailedEngineCallSaysWhichFailure:
+    """ho-hgdy3td. A timeout says load or a wedged daemon; an OSError says the
+    binary or socket is wrong. The hooks caught the two as one and said
+    "subprocess failed", so the load-flaky family could not be told apart from
+    a broken install. Instrumentation only: what each site does is unchanged.
+    """
+
+    @pytest.mark.parametrize("hook", ["pre_tool_hook.py", "post_tool_hook.py"])
+    def test_a_hung_eval_is_named_a_timeout(self, live_audit, hook):
+        _stand_in(live_audit, "sleep 8")
+        output = _run(hook, live_audit, _edit_event(live_audit))
+        said = _pre_denial(output) if hook == "pre_tool_hook.py" else _post_context(output)
+        assert "Hook eval subprocess failed" in said, said
+        assert "TimeoutExpired" in said, f"{hook} did not say the eval timed out: {said!r}"
+
+    def test_a_named_query_that_cannot_run_says_why_on_stderr(self, tmp_path, capsys):
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        import _protocol_cache as pc
+
+        rows = pc.query_named_rows(
+            str(tmp_path / "no-such-sahjhan"), os.path.join(REPO_ROOT, "enforcement"),
+            str(tmp_path), "all_findings_closed",
+        )
+        assert rows is None
+        assert "FileNotFoundError" in capsys.readouterr().err
+
+    def test_a_tool_event_that_cannot_be_recorded_says_why_on_stderr(self, tmp_path, capsys):
+        """ho-j9e2ngx. post_tool_hook dropped a timed-out write in silence; two
+        loaded runs of test_concurrent_ledger_writers lost a bash_command so."""
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        import post_tool_hook
+
+        post_tool_hook._record_event(
+            str(tmp_path / "no-such-sahjhan"), os.path.join(REPO_ROOT, "enforcement"),
+            str(tmp_path), "bash_command", {"command": "true"},
+        )
+        err = capsys.readouterr().err
+        assert "bash_command" in err and "FileNotFoundError" in err, err
+
+    def test_a_violation_lookup_that_cannot_run_says_why_on_stderr(self, tmp_path, capsys):
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        import bash_guard
+
+        found = bash_guard._recorded_violations(
+            str(tmp_path / "no-such-sahjhan"), os.path.join(REPO_ROOT, "enforcement"),
+            str(tmp_path),
+        )
+        assert found == set()
+        assert "FileNotFoundError" in capsys.readouterr().err

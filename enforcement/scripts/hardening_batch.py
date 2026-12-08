@@ -82,8 +82,8 @@ POPULATION_QUERY = "open_fault_injected_findings"
 # either column.
 SPENT_QUERY = "finding_resolutions"
 
-# Where a batch happens: `phase-convergence.md`, Step 15, immediately before
-# `transition converge`. Constants for the same reason `stale_sweep.py` carries
+# Where a batch happens: `phase-convergence.md`, Step 15, before the resweep
+# and `transition converge`. Constants for the same reason `stale_sweep.py` carries
 # SWEEP_PHASE — the courier writes a resolution the agent no longer can, and a
 # writer of someone else's resolution reads nothing out of a tree the agent can
 # edit. Pinned against the document by

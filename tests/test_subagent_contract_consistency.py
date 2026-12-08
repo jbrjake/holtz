@@ -657,3 +657,59 @@ def test_the_taught_per_fix_scope_is_the_one_fix_commit_gates_on() -> None:
         f"does not teach recording at that scope — the gate would find no green "
         f"naming the tree"
     )
+
+
+#: Claude Code's Write tool refuses a subagent's write to a file whose
+#: basename matches this (``Subagents should return findings as text, not
+#: write report files``). Read from 2.1.326's binary and run against it.
+_HARNESS_REPORT_NAME = re.compile(r"^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\.md$", re.IGNORECASE)
+
+_JUSTINE_FILE = re.compile(r"docs/holtz/justine/[\w./{}-]+\.md")
+
+
+def test_no_file_justine_is_told_to_write_is_one_the_harness_refuses() -> None:
+    """ho-w0gs9mn. Justine runs as a subagent and writes her own files.
+
+    tqdm run-1's Justine was refused ``docs/holtz/justine/SUMMARY.md`` and put
+    the summary in her final report instead (postmortem §F5). The owner ruled
+    that she writes it herself under a name the harness allows.
+    """
+    named = {
+        match
+        for path in [*SKILL_DIR.rglob("*.md"), REPO_ROOT / "scripts" / "holtz_split_session.sh"]
+        for match in _JUSTINE_FILE.findall(path.read_text(encoding="utf-8"))
+    }
+    refused = sorted(p for p in named if _HARNESS_REPORT_NAME.match(p.rsplit("/", 1)[-1]))
+    assert not refused, f"the harness refuses a subagent's Write to: {refused}"
+    assert "docs/holtz/justine/JUSTINE-SUMMARY.md" in named
+
+
+def _step(text: str, heading: str) -> str:
+    start = text.index(heading)
+    nxt = text.find("\n### ", start + len(heading))
+    return text[start:] if nxt < 0 else text[start:nxt]
+
+
+@pytest.mark.parametrize("step", ["### Step 7: Test Quality Audit", "### Step 8: Adversarial Code Audit"])
+def test_audit_subagents_record_each_finding_themselves(step: str) -> None:
+    """ho-53afgpb. SKILL.md's first HARD-GATE records each finding as it is
+    found; Step 7 sent subagents to a temp file the orchestrator merged. Each
+    step's brief now has its subagents record with ``event finding``, from an
+    ID block of their own."""
+    section = _step((SKILL_DIR / "references" / "phase-audit.md").read_text(), step)
+    brief = section[section.index("**Subagent brief.**"):section.index("**When reviewing subagent output:**")]
+    assert re.search(r"^\s+5\. Record each finding the moment it is found", brief, re.M), (
+        f"{step}: the subagent brief does not have it record each finding"
+    )
+    assert "its own block of finding IDs" in section
+    assert "temp file" not in section and "Write findings to disk" not in brief
+
+
+def test_the_scan_subagent_summary_matches_the_audit_steps() -> None:
+    text = (SKILL_DIR / "SKILL.md").read_text()
+    assert "A scan subagent records each finding with `sahjhan event finding`" in text
+
+
+def test_justine_is_dispatched_to_write_her_summary() -> None:
+    text = (SKILL_DIR / "references" / "phase-audit.md").read_text(encoding="utf-8")
+    assert "Report completion by writing docs/holtz/justine/JUSTINE-SUMMARY.md." in text

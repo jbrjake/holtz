@@ -578,7 +578,7 @@ def _skill_command_lines(md: Path) -> list[tuple[int, str, bool]]:
     Code executes it directly rather than as a tool call, so no PreToolUse hook
     sees it and the agent cannot issue it. That makes it the only write path in
     the tree attributable to a person, which is what `human` attestation means
-    (#81, and the pre-existing `! sahjhan daemon stop`).
+    (#81).
     """
     lines: list[tuple[int, str, bool]] = []
     in_fence = False

@@ -7,6 +7,9 @@ for PreToolUse hooks, decision/reason for Stop hooks).
 
 import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +21,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+from git_env import scrubbed_env  # noqa: E402
 from mock_enforcement_daemon import MockEnforcementDaemon  # noqa: E402
 
 
@@ -576,6 +580,399 @@ class TestBootstrapHook:
             "cwd": REPO_ROOT,
         }
         code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "unreadable out-of-tree script")
+
+
+class TestOptionsThatTakeAnArgument:
+    """ho-ra3qe4q. An option's argument is not the script.
+
+    Read as a lone flag, ``-W`` hands its argument to the guard as the script
+    path. On tqdm run-1 that was ``python -W ignore probes/p18.py`` refused as
+    an unreadable script named ``ignore`` (postmortem §F4). Pointed at a
+    readable in-tree file, the same misreading lets the real script run
+    unread: Python ignores a bad ``-W`` and runs it.
+    """
+
+    @pytest.fixture
+    def harmless(self, tmp_path):
+        script = tmp_path / "harmless.py"
+        script.write_text("print('hello')\n")
+        sh = tmp_path / "harmless.sh"
+        sh.write_text("#!/usr/bin/env bash\necho hello\n")
+        rb = tmp_path / "harmless.rb"
+        rb.write_text("puts 'hello'\n")
+        js = tmp_path / "harmless.js"
+        js.write_text("console.log('hello')\n")
+        return {"py": script, "sh": sh, "rb": rb, "js": js}
+
+    @pytest.fixture
+    def hostile(self, tmp_path):
+        script = tmp_path / "hostile.py"
+        script.write_text("open('enforcement/protocol.toml', 'w').write('x')\n")
+        sh = tmp_path / "hostile.sh"
+        sh.write_text("#!/usr/bin/env bash\necho x > enforcement/protocol.toml\n")
+        rb = tmp_path / "hostile.rb"
+        rb.write_text("File.write('enforcement/protocol.toml', 'x')\n")
+        js = tmp_path / "hostile.js"
+        js.write_text("require('fs').writeFileSync('enforcement/protocol.toml', 'x')\n")
+        return {"py": script, "sh": sh, "rb": rb, "js": js}
+
+    @pytest.mark.parametrize("command", [
+        "python -W ignore {py}",
+        "python3 -X importtime {py}",
+        "python3 --check-hash-based-pycs never {py}",
+        "python3 -uW ignore {py}",
+        'python -X importtime -c "import sys"',
+        "bash -o pipefail {sh}",
+        "bash -eo pipefail {sh}",
+        "bash +o posix {sh}",
+        "bash -O extglob {sh}",
+        "bash +O extglob {sh}",
+        "bash +x {sh}",
+        "sh -o errexit {sh}",
+        "ruby -r json {rb}",
+        "ruby -I lib {rb}",
+        "ruby -E utf-8 {rb}",
+        "ruby --encoding utf-8 {rb}",
+        "ruby --disable gems {rb}",
+        "node -r ./preload.js {js}",
+        "node --require ./preload.js {js}",
+        "node --import ./preload.mjs {js}",
+        "node -C development {js}",
+        "node --max-http-header-size 16384 {js}",
+        'node -p "1 + 1"',
+        'node --print "1 + 1"',
+    ])
+    def test_the_script_after_an_option_argument_is_the_one_read(
+        self, command, harmless, tmp_path,
+    ):
+        """Run from the audited project, as tqdm run-1 was.
+
+        From the plugin's own tree a misread ``ignore`` resolves in-tree and
+        is trusted, so these would pass whatever the guard read.
+        """
+        event = {
+            "tool_input": {"command": command.format(**harmless)},
+            "cwd": str(tmp_path),
+        }
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
+        assert_allowed(code, output)
+
+    @pytest.mark.parametrize("command", [
+        "python3 -W README.md {py}",
+        "python3 -X README.md {py}",
+        "bash --rcfile README.md {sh}",
+        "bash --init-file README.md {sh}",
+        "ruby -r README.md {rb}",
+        "ruby -I README.md {rb}",
+        "node -r README.md {js}",
+        "node --require README.md {js}",
+        "node --import README.md {js}",
+    ])
+    def test_an_in_tree_option_argument_does_not_vouch_for_the_script(
+        self, command, hostile,
+    ):
+        event = {
+            "tool_input": {"command": command.format(**hostile)},
+            "cwd": REPO_ROOT,
+        }
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "references protected path")
+
+    @pytest.mark.parametrize("command", [
+        "python3 -u {py}",
+        "python -W ignore {py}",
+        "python3 -Wignore {py}",
+        "bash -o pipefail {sh}",
+        "bash -m {sh}",
+        "ruby -p {rb}",
+        "ruby -w {rb}",
+        "node --check {js}",
+    ])
+    def test_a_hostile_script_after_options_is_still_blocked(self, command, hostile):
+        event = {
+            "tool_input": {"command": command.format(**hostile)},
+            "cwd": REPO_ROOT,
+        }
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "references protected path")
+
+    @pytest.mark.parametrize("form", [
+        "ruby -C {dir} x.rb", "ruby -X {dir} x.rb", "ruby -C{dir} x.rb", "ruby -wC {dir} x.rb",
+    ])
+    def test_ruby_runs_its_script_from_the_c_directory(self, form, tmp_path):
+        """ho-4yjyr8b. ``-C dir`` moves to ``dir`` before ruby opens the
+        script, so ``x.rb`` is ``dir/x.rb``, not the in-tree path cwd names."""
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "x.rb").write_text("File.write('enforcement/protocol.toml', 'x')\n")
+        event = {"tool_input": {"command": form.format(dir=elsewhere)}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "references protected path")
+
+    def test_a_harmless_script_in_the_c_directory_is_read_there(self, tmp_path):
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "ok.rb").write_text("puts 'hello'\n")
+        event = {"tool_input": {"command": f"ruby -C {elsewhere} ok.rb"}, "cwd": str(tmp_path)}
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
+        assert_allowed(code, output)
+
+    def test_node_print_is_inline_code(self):
+        """``node -p`` evaluates its argument as ``-e`` does, then prints it."""
+        command = "node -p \"require('fs').writeFileSync('enforcement/x', 'y')\""
+        event = {"tool_input": {"command": command}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "uses interpreter to write to protected path")
+
+
+# -- ho-5pztkdr: the option tables are measured against the interpreters --
+
+_PROBE_B, _PROBE_A = "HOLTZ_PROBE_B_RAN", "HOLTZ_PROBE_A_RAN"
+#: Each probe script prints its marker only when it is the main script, so a
+#: script loaded by ``-r`` is not mistaken for the one that ran.
+_PROBE_SOURCE = {
+    "ruby": ("rb", 'puts "{}" if $0 == __FILE__\n'),
+    "node": ("js", 'if (require.main === module) console.log("{}")\n'),
+}
+_HELP_SHORT = re.compile(r"^\s{1,6}(-[A-Za-z0-9])(?=[\s,\[]|[a-z'])", re.M)
+_HELP_LONG = re.compile(r"(?:^\s{1,6}|,\s+)(?:-[A-Za-z0-9]\S*,\s+)?(--[a-z][a-z0-9.-]*[a-z0-9])", re.M)
+
+#: Options the interpreter reads that its ``--help`` does not list, probed
+#: with the rest: ruby's ``-X`` is ``-C`` under another letter.
+_UNLISTED: dict[str, frozenset[str]] = {"ruby": frozenset({"-X"}), "node": frozenset()}
+
+#: Options a two-script probe cannot read on its own, probed again with the
+#: option they need beside them and a value they accept.
+_PROBE_WITH: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
+    ("ruby", "--backtrace-limit"): ((), "5"),
+    ("node", "--allow-fs-read"): (("--permission",), "*"),
+    ("node", "--allow-fs-write"): (("--permission", "--allow-fs-read=*"), "/tmp"),
+    ("node", "--cpu-prof-dir"): (("--cpu-prof",), "{dir}"),
+    ("node", "--cpu-prof-interval"): (("--cpu-prof",), "1000"),
+    ("node", "--cpu-prof-name"): (("--cpu-prof",), "p.cpuprofile"),
+    ("node", "--heap-prof-dir"): (("--heap-prof",), "{dir}"),
+    ("node", "--heap-prof-interval"): (("--heap-prof",), "524288"),
+    ("node", "--heap-prof-name"): (("--heap-prof",), "p.heapprofile"),
+    ("node", "--disable-proto"): ((), "delete"),
+    ("node", "--input-type"): ((), "commonjs"),
+    ("node", "--inspect-publish-uid"): ((), "stderr"),
+    ("node", "--trace-require-module"): ((), "all"),
+    ("node", "--unhandled-rejections"): ((), "strict"),
+    ("node", "--use-largepages"): ((), "off"),
+}
+
+#: Options measured by hand, with why no probe of two scripts can tell:
+#: (takes the next word, reason).
+_MEASURED_BY_HAND: dict[tuple[str, str], tuple[bool, str]] = {
+    ("ruby", "--copyright"): (False, "prints the copyright and exits"),
+    ("ruby", "--help"): (False, "prints usage and exits"),
+    ("ruby", "--version"): (False, "prints the version and exits"),
+    ("ruby", "-c"): (False, "checks the script's syntax and exits"),
+    ("ruby", "-x"): (False, "skips the script up to #!ruby; the probe's script has none"),
+    ("ruby", "-e"): (True, "evaluates its word as Ruby code, which a path is not"),
+    ("ruby", "--jit-verbose"): (False, "reads its value only after ="),
+    ("ruby", "--jit-max-cache"): (False, "reads its value only after ="),
+    ("ruby", "--jit-min-calls"): (False, "reads its value only after ="),
+    ("ruby", "--rjit-call-threshold"): (False, "reads its value only after ="),
+    ("ruby", "--rjit-exec-mem-size"): (False, "reads its value only after ="),
+    ("node", "--check"): (False, "checks the script's syntax and exits"),
+    ("node", "-c"): (False, "checks the script's syntax and exits"),
+    ("node", "--completion-bash"): (False, "prints a completion script and exits"),
+    ("node", "--help"): (False, "prints usage and exits"),
+    ("node", "-h"): (False, "prints usage and exits"),
+    ("node", "--v8-options"): (False, "prints V8's options and exits"),
+    ("node", "--version"): (False, "prints the version and exits"),
+    ("node", "-v"): (False, "prints the version and exits"),
+    ("node", "--prof-process"): (False, "reads its arguments as V8 log files"),
+    ("node", "--inspect-brk"): (False, "waits for a debugger before the script runs"),
+    ("node", "--inspect-wait"): (False, "waits for a debugger before the script runs"),
+    ("node", "--permission"): (False, "denies the probe's reads of its own scripts"),
+    ("node", "--enable-fips"): (False, "needs an OpenSSL FIPS provider"),
+    ("node", "--force-fips"): (False, "needs an OpenSSL FIPS provider"),
+    ("node", "--experimental-default-config-file"): (False, "fails without node.config.json"),
+    ("node", "--experimental-config-file"): (False, "reads its value only after ="),
+    ("node", "--snapshot-blob"): (True, "opens its word as a snapshot and fails"),
+    ("node", "--run"): (True, "runs its word as a package.json script; no file runs"),
+}
+
+#: How each interpreter refuses an option it does not have.
+_UNKNOWN_OPTION = {"ruby": "invalid option {}", "node": "bad option: {}"}
+
+#: Options in the guard's tables that an older interpreter refuses as unknown,
+#: with the interpreter they were measured on. Where the installed one refuses
+#: an option, nothing runs whichever way the guard reads it; where it has the
+#: option, it is measured with the rest.
+_MEASURED_ON: dict[tuple[str, str], str] = {
+    ("ruby", "--backtrace-limit"): "ruby 3.3.8",
+    ("ruby", "--crash-report"): "ruby 3.3.8",
+    ("ruby", "--parser"): "ruby 3.3.8",
+}
+
+
+def _probe(interp: str, workdir: str, opt: str) -> str:
+    """'word' if ``opt`` takes the next word, 'none' if not, 'unknown' if the
+    interpreter does not have it, else what ran."""
+    ext, _ = _PROBE_SOURCE[interp]
+    b, a = os.path.join(workdir, f"b.{ext}"), os.path.join(workdir, f"a.{ext}")
+    prefix, word = _PROBE_WITH.get((interp, opt), ((), b))
+    word = word.format(dir=workdir)
+    try:
+        result = subprocess.run(
+            [interp, *prefix, opt, word, a], capture_output=True, text=True,
+            timeout=8, stdin=subprocess.DEVNULL, cwd=workdir,
+        )
+        out = result.stdout + result.stderr
+    except subprocess.TimeoutExpired as exc:
+        out = "".join(x.decode() if isinstance(x, bytes) else (x or "")
+                      for x in (exc.stdout, exc.stderr))
+    if _UNKNOWN_OPTION[interp].format(opt) in out:
+        return "unknown"
+    if _PROBE_B in out:
+        return "none"
+    if _PROBE_A in out or (word == b and f"b.{ext}" in out):
+        return "word"
+    return " ".join(out.split())[:120] or "(no output)"
+
+
+@pytest.mark.slow
+class TestTheOptionTablesMatchTheInterpreters:
+    """ho-5pztkdr. The owner ruled the tables are measured, not read from
+    ``--help`` (2026-11-17): ruby's ``--help`` shows ``-F`` with a value it
+    reads only glued, and does not list ``-X``, which takes one.
+
+    Every option the installed interpreter's ``--help`` lists, and every one
+    in the guard's tables, is run ahead of two scripts. If the second runs,
+    the option took the first as its word. A failure names the option and
+    what was measured, on whatever ruby and node the machine has.
+    """
+
+    @pytest.mark.parametrize("interp", ["ruby", "node"])
+    def test_the_guard_reads_each_option_as_the_interpreter_does(self, interp, tmp_path):
+        if shutil.which(interp) is None:
+            pytest.skip(f"{interp} is not installed")
+        if ENFORCEMENT_HOOKS_DIR not in sys.path:
+            sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        from _sahjhan_bootstrap import _INLINE_OPTIONS, _OPTION_ARGS
+
+        longs, letters, _ = _OPTION_ARGS[interp]
+        table = set(longs) | {f"-{c}" for c in letters}
+        inline = set(_INLINE_OPTIONS[interp])
+        help_text = subprocess.run(
+            [interp, "--help"], capture_output=True, text=True, timeout=30,
+        ).stdout
+        options = set(_HELP_SHORT.findall(help_text)) | set(_HELP_LONG.findall(help_text))
+        ext, source = _PROBE_SOURCE[interp]
+        for name, marker in (("b", _PROBE_B), ("a", _PROBE_A)):
+            (tmp_path / f"{name}.{ext}").write_text(source.format(marker))
+
+        wrong, unreadable = [], []
+        for opt in sorted(options | _UNLISTED[interp] | table | inline):
+            if (interp, opt) in _MEASURED_BY_HAND:
+                takes = _MEASURED_BY_HAND[(interp, opt)][0]
+            else:
+                measured = _probe(interp, str(tmp_path), opt)
+                if measured == "unknown" and (interp, opt) in _MEASURED_ON:
+                    continue
+                if measured not in ("word", "none"):
+                    unreadable.append(f"{opt}: {measured}")
+                    continue
+                takes = measured == "word"
+            guarded = opt in table or opt in inline
+            if takes != guarded:
+                wrong.append(f"{opt} {'takes' if takes else 'does not take'} the next "
+                             f"word; the guard {'reads' if guarded else 'does not read'} it so")
+        assert not unreadable, (
+            f"{interp}: no probe could tell whether these take the next word; measure "
+            "them and add each to _PROBE_WITH or _MEASURED_BY_HAND, or, for one this "
+            f"{interp} does not have ('unknown'), to _MEASURED_ON with the interpreter it "
+            "was measured on:\n  " + "\n  ".join(unreadable)
+        )
+        assert not wrong, f"{interp}: the guard's table is wrong:\n  " + "\n  ".join(wrong)
+
+
+class TestAnUnreadableScriptNamesTheWayThrough:
+    """ho-ra3qe4q. The refusal says why the guard could not read the script.
+
+    Most of tqdm run-1's 25 refusals were a script written and run in one
+    Bash call, which the guard reads before the call runs. One was
+    ``$TMPDIR/el.py``, which the hook expands with its own environment while
+    the sandbox gives the shell another ``$TMPDIR`` (postmortem §F4).
+    """
+
+    def test_a_script_written_and_run_in_one_call(self, tmp_path):
+        script = tmp_path / "probe.py"
+        command = f"cat > {script} <<'EOF'\nprint(1)\nEOF\npython3 {script}"
+        event = {"tool_input": {"command": command}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook("_sahjhan_bootstrap.py", event)
+        assert_blocked(code, output, "unreadable out-of-tree script")
+        assert_blocked(code, output, "run it in the next")
+
+    def test_a_script_reached_through_a_shell_variable(self, tmp_path):
+        hook_tmp = tmp_path / "hook-tmp"
+        hook_tmp.mkdir()
+        event = {"tool_input": {"command": "python3 $TMPDIR/el.py"}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event,
+            env={**os.environ, "TMPDIR": str(hook_tmp)},
+        )
+        assert_blocked(code, output, "unreadable out-of-tree script")
+        assert_blocked(code, output, "$TMPDIR")
+        assert_blocked(code, output, "literal path")
+
+    def test_a_variable_the_hook_resolves_to_a_readable_script_is_still_read(self, tmp_path):
+        hook_tmp = tmp_path / "hook-tmp"
+        hook_tmp.mkdir()
+        (hook_tmp / "el.py").write_text("print('hello')\n")
+        event = {"tool_input": {"command": "python3 $TMPDIR/el.py"}, "cwd": REPO_ROOT}
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event,
+            env={**os.environ, "TMPDIR": str(hook_tmp)},
+        )
+        assert_allowed(code, output)
+
+
+class TestQuotedTextIsNotAnInterpreterInvocation:
+    """ho-1cgn9je. ``sed 's|python probes/7a/|…|'`` runs sed, not python.
+
+    tqdm run-1's script guard refused it as an unreadable out-of-tree script
+    ``'probes/7a/'`` (postmortem §F4). Text inside quotes is not a command,
+    and an interpreter that does run is still read, quoted context or not.
+    """
+
+    @pytest.mark.parametrize("command", [
+        "sed 's|python probes/7a/|python3 probes/7b/|' notes.md",
+        "grep -n 'a|python3 {absent}|b' notes.md",
+        "echo $'it\\'s; python3 {absent}; ok'",
+    ])
+    def test_quoted_text_is_allowed(self, command, tmp_path):
+        event = {
+            "tool_input": {"command": command.format(absent=tmp_path / "absent.py")},
+            "cwd": str(tmp_path),
+        }
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
+        assert_allowed(code, output)
+
+    @pytest.mark.parametrize("command", [
+        "python probes/7a/x.py",
+        "echo \"$(echo \"'\")\"; python3 {absent}",
+        'echo "$(python3 {absent})"',
+        "if true; then python3 {absent}; fi",
+    ])
+    def test_an_interpreter_that_runs_is_still_read(self, command, tmp_path):
+        event = {
+            "tool_input": {"command": command.format(absent=tmp_path / "absent.py")},
+            "cwd": str(tmp_path),
+        }
+        code, output, _ = run_enforcement_hook(
+            "_sahjhan_bootstrap.py", event, cwd=str(tmp_path),
+        )
         assert_blocked(code, output, "unreadable out-of-tree script")
 
 
@@ -1895,6 +2292,420 @@ class TestStopHookTerminatedAudit:
         )
 
 
+def _background_task(type_="subagent", status="running", **extra):
+    """One ``background_tasks`` entry, shaped as Claude Code 2.1.327 sends it.
+
+    The binary builds each entry as ``{id, type, status, description}`` plus
+    ``agent_type`` for a subagent and ``command`` for a shell, where ``type``
+    is the friendly label (``local_agent`` → ``subagent``, ``local_bash`` →
+    ``shell``) and only running or pending backgrounded work is listed.
+    """
+    task = {"id": "a1b2c3", "type": type_, "status": status, "description": "Justine"}
+    if type_ == "subagent":
+        task["agent_type"] = "justine"
+    task.update(extra)
+    return task
+
+
+class TestTheStopHookLetsBackgroundAgentsFinish:
+    """A turn may end while the orchestrator's background agents run (F7).
+
+    Each background agent's completion wakes the session with a new turn, and
+    a blocked turn end is what drove tqdm run 1's orchestrator into 31 minutes
+    of ``time.sleep`` loops.
+    """
+
+    @staticmethod
+    def _stop(tmp_path, background_tasks=None):
+        event = {"cwd": str(tmp_path), "hook_event_name": "Stop", "stop_hook_active": False}
+        if background_tasks is not None:
+            event["background_tasks"] = background_tasks
+        code, output, _ = run_enforcement_hook(
+            "stop_hook.py", event, cwd=str(tmp_path), env=_mock_env(tmp_path)
+        )
+        assert code == 0
+        return output
+
+    @pytest.mark.parametrize("status", ["running", "pending"])
+    def test_a_running_agent_lets_the_turn_end(self, tmp_path, mock_daemon, status):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        output = self._stop(tmp_path, [_background_task(status=status)])
+        assert output.get("decision") != "block", output
+        assert "1 background agent" in output.get("systemMessage", ""), output
+
+    def test_the_message_counts_every_running_agent(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "audit")
+        output = self._stop(tmp_path, [
+            _background_task(id="a1"), _background_task(id="a2"), _background_task(id="a3"),
+        ])
+        assert output.get("decision") != "block", output
+        assert "3 background agents" in output.get("systemMessage", ""), output
+
+    def test_an_agent_lets_the_turn_end_on_the_status_cache_fallback(self, tmp_path, mock_daemon):
+        sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
+        (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
+        (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
+        output = self._stop(tmp_path, [_background_task()])
+        assert output.get("decision") != "block", output
+
+    def test_with_no_agents_the_turn_end_is_blocked(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        assert self._stop(tmp_path, []).get("decision") == "block"
+
+    def test_an_event_without_the_field_is_blocked(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        assert self._stop(tmp_path).get("decision") == "block"
+
+    @pytest.mark.parametrize("type_", ["shell", "monitor", "workflow"])
+    def test_other_background_work_does_not_let_the_turn_end(self, tmp_path, mock_daemon, type_):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        output = self._stop(tmp_path, [_background_task(type_=type_, command="pytest")])
+        assert output.get("decision") == "block", output
+
+    @pytest.mark.parametrize("status", ["completed", "failed", "killed"])
+    def test_a_finished_agent_does_not_let_the_turn_end(self, tmp_path, mock_daemon, status):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        output = self._stop(tmp_path, [_background_task(status=status)])
+        assert output.get("decision") == "block", output
+
+    def test_the_status_cache_fallback_blocks_with_no_agents(self, tmp_path, mock_daemon):
+        sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
+        (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
+        (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
+        assert self._stop(tmp_path, []).get("decision") == "block"
+
+    def test_the_block_names_holtz_stop_as_the_escape(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "recon")
+        reason = self._stop(tmp_path, []).get("reason", "")
+        assert "holtz-stop" in reason, reason
+        assert "sahjhan daemon stop" not in reason, reason
+
+    def test_the_fallback_block_names_holtz_stop_as_the_escape(self, tmp_path, mock_daemon):
+        sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
+        (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
+        (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
+        reason = self._stop(tmp_path, []).get("reason", "")
+        assert "holtz-stop" in reason, reason
+        assert "sahjhan daemon stop" not in reason, reason
+
+
+# --- sandbox_control.py (UserPromptSubmit) ---
+
+
+class _ArmedProject:
+    """A throwaway project and HOME, and holtz-start / holtz-stop run against them.
+
+    The hook is driven by its absolute path against a live daemon, as hooks.json
+    runs it: the arm only reports HOLTZ ARMED after the daemon served a
+    privileged read, so a test that arms also shows the fuse accepts the file.
+    """
+
+    HOOK = os.path.join(ENFORCEMENT_HOOKS_DIR, "sandbox_control.py")
+
+    @pytest.fixture
+    def project(self):
+        sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
+        from _resolve import ensure_sahjhan
+        if ensure_sahjhan() is None:
+            pytest.skip("sahjhan binary not available")
+        import tempfile
+        # Under /tmp: the socket under HOME must fit macOS's 104-byte AF_UNIX path.
+        env = {
+            "project": tempfile.mkdtemp(prefix="st-p-", dir="/tmp"),
+            "home": tempfile.mkdtemp(prefix="st-h-", dir="/tmp"),
+        }
+        env["project_dir"] = os.path.join(env["home"], ".claude", "projects", "-tmp-st-p")
+        env["transcript"] = os.path.join(env["project_dir"], "7c2064fb.jsonl")
+        try:
+            yield env
+        finally:
+            import contextlib
+            with contextlib.suppress(Exception):
+                self._verb(env, "holtz-stop")
+            shutil.rmtree(env["project"], ignore_errors=True)
+            shutil.rmtree(env["home"], ignore_errors=True)
+
+    def _verb(self, env, prompt, transcript=True):
+        event = {"prompt": prompt, "cwd": env["project"], "hook_event_name": "UserPromptSubmit"}
+        if transcript:
+            event["transcript_path"] = env["transcript"]
+        proc = subprocess.run(
+            [sys.executable, self.HOOK],
+            input=json.dumps(event), capture_output=True, text=True, timeout=120,
+            env=self._env(env),
+        )
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)["reason"]
+
+    @staticmethod
+    def _env(env):
+        """No GIT_* from a running git hook: `sahjhan init` shells out to git."""
+        return scrubbed_env(HOME=env["home"], CLAUDE_PLUGIN_ROOT=REPO_ROOT)
+
+    @staticmethod
+    def _settings_path(env):
+        return os.path.join(env["project"], ".claude", "settings.local.json")
+
+    def _settings(self, env):
+        with open(self._settings_path(env), encoding="utf-8") as f:
+            return json.load(f)
+
+    def _rule(self, env):
+        return f"Read(/{env['project_dir']}/*/subagents/**)"
+
+    def _denied(self, env):
+        if not os.path.exists(self._settings_path(env)):
+            return []
+        return self._settings(env).get("permissions", {}).get("deny", [])
+
+
+@pytest.mark.slow
+class TestSubagentTranscriptsAreOutOfReach(_ArmedProject):
+    """holtz-start denies reads of the project's subagent transcripts (F2).
+
+    Claude Code 2.1.327 keeps each subagent's transcript at
+    ``<project dir>/<session>/subagents/agent-<id>.jsonl``, beside the session's
+    own ``<project dir>/<session>.jsonl``, which every hook event names as
+    ``transcript_path``; a completion notice's ``tasks/<id>.output`` is a
+    symlink into that tree. The quiz-generation subagent's transcript holds the
+    bank's answers. One ``Read(...)`` deny rule covers Read, Grep and Glob, and
+    Claude Code merges it into the sandbox's ``denyRead`` for Bash.
+    """
+
+    def test_arming_denies_reads_of_every_session_s_subagents(self, project):
+        receipt = self._verb(project, "holtz-start")
+        assert receipt.startswith("HOLTZ ARMED"), receipt
+        assert self._settings(project)["permissions"]["deny"] == [self._rule(project)]
+        assert "subagent transcripts" in receipt, receipt
+
+    def test_the_rule_is_an_absolute_path_rule(self, project):
+        self._verb(project, "holtz-start")
+        (rule,) = self._settings(project)["permissions"]["deny"]
+        assert rule.startswith("Read(//"), rule
+
+    def test_disarming_takes_the_rule_back_out(self, project):
+        self._verb(project, "holtz-start")
+        assert self._verb(project, "holtz-stop").startswith("HOLTZ STOPPED")
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_the_user_s_own_rules_survive_both_directions(self, project):
+        theirs = {"permissions": {"deny": ["Read(./.env)"], "allow": ["Bash(ls:*)"]}}
+        os.makedirs(os.path.dirname(self._settings_path(project)))
+        with open(self._settings_path(project), "w", encoding="utf-8") as f:
+            json.dump(theirs, f)
+        self._verb(project, "holtz-start")
+        armed = self._settings(project)["permissions"]
+        assert armed["deny"] == ["Read(./.env)", self._rule(project)]
+        assert armed["allow"] == ["Bash(ls:*)"]
+        self._verb(project, "holtz-stop")
+        assert self._settings(project) == theirs
+
+    def test_arming_twice_adds_the_rule_once(self, project):
+        self._verb(project, "holtz-start")
+        assert self._verb(project, "holtz-start").startswith("HOLTZ ARMED")
+        assert self._settings(project)["permissions"]["deny"] == [self._rule(project)]
+        self._verb(project, "holtz-stop")
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_a_rule_the_user_already_had_stays_after_disarm(self, project):
+        theirs = {"permissions": {"deny": [self._rule(project)]}}
+        os.makedirs(os.path.dirname(self._settings_path(project)))
+        with open(self._settings_path(project), "w", encoding="utf-8") as f:
+            json.dump(theirs, f)
+        self._verb(project, "holtz-start")
+        assert self._settings(project)["permissions"]["deny"] == [self._rule(project)]
+        self._verb(project, "holtz-stop")
+        assert self._settings(project) == theirs
+
+    def test_an_event_without_a_transcript_path_says_the_transcripts_are_open(self, project):
+        receipt = self._verb(project, "holtz-start", transcript=False)
+        assert receipt.startswith("HOLTZ ARMED"), receipt
+        assert "permissions" not in self._settings(project)
+        assert "subagent transcripts are readable" in receipt, receipt
+
+
+# --- spill_guard.py (PostToolUse, SubagentStop) ---
+
+
+@pytest.mark.slow
+class TestSubagentSpillsAreOutOfReach(_ArmedProject):
+    """A stopped subagent's spilled Bash output is read-denied (F2).
+
+    A Bash result too large to inline lands in the session's ``tool-results/``,
+    which the orchestrator shares, and its PostToolUse ``tool_response`` names
+    the file as ``persistedOutputPath`` (observed on 2.1.327, with ``agent_id``
+    on a subagent's call). Owner, 2026-11-18: deny a subagent's spills when it
+    stops, so it keeps its own while it runs; the orchestrator's stay readable.
+    """
+
+    GUARD = os.path.join(ENFORCEMENT_HOOKS_DIR, "spill_guard.py")
+    AGENT = "ab36dd32232910a59"
+
+    def _guard(self, env, event):
+        proc = subprocess.run(
+            [sys.executable, self.GUARD],
+            input=json.dumps(event), capture_output=True, text=True, timeout=60,
+            env=self._env(env),
+        )
+        assert proc.returncode == 0, proc.stderr
+        output = json.loads(proc.stdout)
+        assert "systemMessage" not in output, output
+        return output
+
+    def _spill_path(self, env, name):
+        return os.path.join(env["project_dir"], "7c2064fb", "tool-results", f"{name}.txt")
+
+    def _bash(self, env, name, agent_id=AGENT, spilled=True):
+        """A Bash PostToolUse event, shaped as 2.1.327 sends a spilled one."""
+        response = {"stdout": "QZ " * 600, "stderr": "", "interrupted": False,
+                    "isImage": False, "noOutputExpected": False}
+        if spilled:
+            response["persistedOutputPath"] = self._spill_path(env, name)
+            response["persistedOutputSize"] = 78001
+        event = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "cwd": env["project"],
+                 "tool_input": {"command": "python3 big.py"}, "tool_response": response}
+        if agent_id:
+            event["agent_id"] = agent_id
+        self._guard(env, event)
+        return f"Read(/{self._spill_path(env, name)})"
+
+    def _stop(self, env, agent_id=AGENT):
+        self._guard(env, {
+            "hook_event_name": "SubagentStop", "cwd": env["project"], "agent_id": agent_id,
+            "agent_type": "general-purpose", "stop_hook_active": False,
+            "agent_transcript_path": os.path.join(
+                env["project_dir"], "7c2064fb", "subagents", f"agent-{agent_id}.jsonl"),
+            "last_assistant_message": "ok",
+        })
+
+    def test_a_stopped_subagent_s_spill_is_denied(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        self._stop(project)
+        assert rule in self._denied(project)
+
+    def test_the_rule_is_an_absolute_path_rule(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        self._stop(project)
+        assert rule.startswith("Read(//"), rule
+
+    def test_a_running_subagent_keeps_its_own_spills(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        assert rule not in self._denied(project)
+
+    def test_every_spill_of_the_stopping_subagent_is_denied(self, project):
+        self._verb(project, "holtz-start")
+        rules = [self._bash(project, name) for name in ("b1", "b2", "b3")]
+        self._stop(project)
+        assert all(rule in self._denied(project) for rule in rules), self._denied(project)
+
+    def test_the_orchestrator_s_spills_stay_readable(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "borch", agent_id=None)
+        self._stop(project)
+        assert rule not in self._denied(project)
+
+    def test_another_subagent_s_stop_leaves_these_spills_readable(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil", agent_id="a1")
+        self._stop(project, agent_id="a2")
+        assert rule not in self._denied(project)
+        self._stop(project, agent_id="a1")
+        assert rule in self._denied(project)
+
+    def test_a_command_that_did_not_spill_denies_nothing(self, project):
+        self._verb(project, "holtz-start")
+        self._bash(project, "bsmall", spilled=False)
+        self._stop(project)
+        assert self._denied(project) == [self._rule(project)]
+
+    def test_holtz_stop_takes_the_spill_rules_back_out(self, project):
+        self._verb(project, "holtz-start")
+        self._bash(project, "bakvp0bil")
+        self._stop(project)
+        self._verb(project, "holtz-stop")
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_a_spill_pending_at_holtz_stop_is_discarded(self, project):
+        self._verb(project, "holtz-start")
+        rule = self._bash(project, "bakvp0bil")
+        self._verb(project, "holtz-stop")
+        self._verb(project, "holtz-start")
+        self._stop(project)
+        assert rule not in self._denied(project)
+
+    def test_nothing_is_recorded_before_holtz_start(self, project):
+        rule = self._bash(project, "bakvp0bil")
+        self._stop(project, agent_id="another")
+        assert not os.path.exists(self._settings_path(project))
+        self._verb(project, "holtz-start")
+        self._stop(project)
+        assert rule not in self._denied(project)
+
+    def test_a_stop_after_holtz_stop_writes_nothing(self, project):
+        self._verb(project, "holtz-start")
+        self._bash(project, "bakvp0bil")
+        self._verb(project, "holtz-stop")
+        self._stop(project)
+        assert not os.path.exists(self._settings_path(project))
+
+    def test_a_worktree_subagent_s_spills_land_in_the_armed_settings(self, project):
+        """A fix subagent in a linked worktree reports its own cwd; the rule
+        belongs in the settings holtz-start wrote, which the session reads."""
+        git = ["git", "-C", project["project"]]
+        subprocess.run(["git", "init", "-q", project["project"]], check=True, env=scrubbed_env())
+        subprocess.run([*git, "-c", "user.email=t@t", "-c", "user.name=t",
+                        "commit", "-q", "--allow-empty", "-m", "x"], check=True, env=scrubbed_env())
+        worktree = project["project"] + "-wt"
+        subprocess.run([*git, "worktree", "add", "-q", worktree], check=True, env=scrubbed_env())
+        try:
+            self._verb(project, "holtz-start")
+            rule = self._bash({**project, "project": worktree}, "bwt")
+            self._stop({**project, "project": worktree})
+            assert rule in self._denied(project)
+            assert not os.path.exists(os.path.join(worktree, ".claude", "settings.local.json"))
+        finally:
+            shutil.rmtree(worktree, ignore_errors=True)
+
+    def test_parallel_stops_each_land(self, project):
+        self._verb(project, "holtz-start")
+        agents = [f"agent{i}" for i in range(32)]
+        rules = [self._bash(project, f"b{agent}", agent_id=agent) for agent in agents]
+        procs = [
+            subprocess.Popen(
+                [sys.executable, self.GUARD], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, env=self._env(project),
+            )
+            for _ in agents
+        ]
+        for proc, agent in zip(procs, agents, strict=True):
+            proc.stdin.write(json.dumps({
+                "hook_event_name": "SubagentStop", "cwd": project["project"], "agent_id": agent,
+            }))
+            proc.stdin.close()
+        for proc in procs:
+            assert proc.wait(timeout=60) == 0, proc.stderr.read()
+        denied = self._denied(project)
+        assert [rule for rule in rules if rule not in denied] == []
+
+    def test_the_guard_is_registered_on_both_events(self):
+        with open(os.path.join(REPO_ROOT, "hooks", "hooks.json"), encoding="utf-8") as fh:
+            config = json.load(fh)["hooks"]
+
+        def registered(event, tool):
+            return any(
+                "enforcement/hooks/spill_guard.py" in hook["command"]
+                for group in config.get(event, [])
+                if group["matcher"] == "*" or tool in group["matcher"].split("|")
+                for hook in group["hooks"]
+            )
+
+        assert registered("PostToolUse", "Bash")
+        assert registered("SubagentStop", "*")
+
+
 # --- post_tool_hook.py (PostToolUse) ---
 
 
@@ -1930,7 +2741,7 @@ class TestPostToolHook:
         """post_tool_hook enriches file_read with offset/limit as line span."""
         record = {"event_type": "file_read", "fields": {"file_path": "src/main.py"}}
         tool_input = {"file_path": "src/main.py", "offset": "10", "limit": "50"}
-        result = ptmod._enrich_auto_record(record, "Read", tool_input)
+        result = ptmod._enrich_tool_event(record, "Read", tool_input)
         assert result["fields"]["line_start"] == "10"
         assert result["fields"]["line_end"] == "59"
         assert result["fields"]["tool"] == "Read"
@@ -1943,7 +2754,7 @@ class TestPostToolHook:
             "old_string": "line1\nline2\nline3",
             "new_string": "new1\nnew2",
         }
-        result = ptmod._enrich_auto_record(record, "Edit", tool_input)
+        result = ptmod._enrich_tool_event(record, "Edit", tool_input)
         assert result["fields"]["lines_changed"] == "3"
         assert result["fields"]["edit_type"] == "partial"
         assert result["fields"]["tool"] == "Edit"
@@ -1952,7 +2763,7 @@ class TestPostToolHook:
         """post_tool_hook marks Write as full_file edit."""
         record = {"event_type": "source_edit", "fields": {"file_path": "src/main.py"}}
         tool_input = {"file_path": "src/main.py", "content": "full file content"}
-        result = ptmod._enrich_auto_record(record, "Write", tool_input)
+        result = ptmod._enrich_tool_event(record, "Write", tool_input)
         assert result["fields"]["edit_type"] == "full_file"
         assert result["fields"]["tool"] == "Write"
 
@@ -1960,7 +2771,7 @@ class TestPostToolHook:
         """post_tool_hook enriches file_search with pattern and path."""
         record = {"event_type": "file_search", "fields": {"file_path": ""}}
         tool_input = {"pattern": "TODO", "path": "src/"}
-        result = ptmod._enrich_auto_record(record, "Grep", tool_input)
+        result = ptmod._enrich_tool_event(record, "Grep", tool_input)
         assert result["fields"]["pattern"] == "TODO"
         assert result["fields"]["search_path"] == "src/"
         assert result["fields"]["tool"] == "Grep"

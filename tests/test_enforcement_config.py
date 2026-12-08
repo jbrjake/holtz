@@ -101,6 +101,24 @@ def test_field_patterns_are_valid_regexes():
                     ) from exc
 
 
+def test_every_lens_field_names_the_perspective_set():
+    """Every `perspective` field takes its values from `[sets.perspective]`.
+
+    A field that names a set refuses a value outside it (sahjhan 0.29.0). One
+    that does not accepts any string, and a row carrying a misspelled lens
+    matches no lens gate's `perspective='{{current_perspective}}'`.
+    """
+    events = tomllib.loads(EVENTS_TOML.read_text())["events"]
+    lens_fields = {
+        name: field for name, defn in events.items()
+        for field in defn["fields"] if field["name"] == "perspective"
+    }
+    assert "finding" in lens_fields
+    assert "perspective" in tomllib.loads(PROTOCOL_TOML.read_text())["sets"]
+    unbound = sorted(name for name, field in lens_fields.items() if field.get("set") != "perspective")
+    assert unbound == []
+
+
 # ── Task 1.2: transitions.toml ──
 
 

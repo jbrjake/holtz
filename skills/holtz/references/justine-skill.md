@@ -51,7 +51,7 @@ All Justine runtime data goes in `docs/holtz/justine/` in the target project. Cr
 - `docs/holtz/justine/STATUS.md`
 - `docs/holtz/justine/PUNCHLIST.md`
 - `docs/holtz/justine/recon/` (step3-recon-summary.md, step4-predictions.md)
-- `docs/holtz/justine/SUMMARY.md`
+- `docs/holtz/justine/JUSTINE-SUMMARY.md`
 - `docs/holtz/justine/investigations/` (if needed)
 
 **Justine shares with Holtz (read/write the same files):**
@@ -148,7 +148,7 @@ Before starting ANY work, check for existing output files in `docs/holtz/justine
 2. **If `docs/holtz/justine/recon/` dir exists but no STATUS file:** A prior run crashed in J0. Check which `docs/holtz/justine/recon/step*.md` files exist. Resume from the first missing step.
 3. **If `docs/holtz/justine/PUNCHLIST.md` exists:** A prior run got past recon. Read it + STATUS to determine if you're in audit (J1-J2) or fix loop (J3-J5). Resume accordingly.
 4. **If the user says "start fresh" or "re-audit":** Archive the run: move `docs/holtz/justine/` to `docs/holtz/archive/justine-{date}/` as a backup, then create a fresh `docs/holtz/justine/`. **Exception:** The shared `docs/holtz/patterns-brief.md`, `docs/holtz/patterns-brief-archive.md`, and `docs/holtz/impact-graph.json` persist across runs and are never discarded (they live outside `docs/holtz/justine/`).
-5. **If `docs/holtz/justine/SUMMARY.md` exists:** A prior run completed. Ask the user if they want a fresh audit or to review/extend the prior findings.
+5. **If `docs/holtz/justine/JUSTINE-SUMMARY.md` exists:** A prior run completed. Ask the user if they want a fresh audit or to review/extend the prior findings.
 
 **Default behavior is RESUME, not restart.** Preserve all prior work unless the user explicitly says otherwise.
 
@@ -171,7 +171,7 @@ When dispatched by Holtz after his recon (Steps 0-4) completes, his raw recon da
 7. **Initialize impact graph:** Create `docs/holtz/justine/impact-graph.json` — reconcile against project structure per [impact-graph-operations.md](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/impact-graph-operations.md) (Justine's Graph section).
 8. **Write your own recon summary:** Write `docs/holtz/justine/recon/step3-recon-summary.md` with YOUR synthesis — emphasize integration boundaries, cross-module contracts, and data-flow paths (your lens ordering). This may differ significantly from Holtz's summary.
 9. **Write your own predictions:** Write `docs/holtz/justine/recon/step4-predictions.md` using YOUR confidence calibration (aggressive: HIGH = one strong signal) and YOUR lens ordering (integration-first). These predictions will differ from Holtz's — that is the point.
-10. **Recommendation escalation:** Scan `docs/holtz/archive/justine-*/SUMMARY.md` for recurring recommendations per [recommendation-escalation.md](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/recommendation-escalation.md).
+10. **Recommendation escalation:** Scan `docs/holtz/archive/justine-*/*SUMMARY.md` for recurring recommendations per [recommendation-escalation.md](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/recommendation-escalation.md).
 11. **Update STATUS.md** after each completed step.
 
 **What is inherited:** Raw data collection (step0-step2) — project structure, toolchain results, code signals. This data is objective and does not benefit from a second independent collection.
@@ -190,7 +190,7 @@ Follow the same recon procedure as Holtz — see [`${CLAUDE_PLUGIN_ROOT}/skills/
 - **Mutation data override:** Rubber Stamp (#11) and Permissive Validator (#12) are checked FIRST and at ONE SEVERITY LEVEL HIGHER per Justine's override.
 - **Temporal awareness (read-only):** Read `docs/holtz/architecture-baseline.md` and `docs/holtz/LIVING-PUNCHLIST.md` if they exist. Do NOT update them — Holtz owns these documents.
 - **Lens order:** integration → security → data-flow → error-propagation → contract → component.
-- **Recommendation escalation:** Scan `docs/holtz/archive/justine-*/SUMMARY.md` for recurring recommendations.
+- **Recommendation escalation:** Scan `docs/holtz/archive/justine-*/*SUMMARY.md` for recurring recommendations.
 
 **After each step:** update `docs/holtz/justine/STATUS.md`.
 
@@ -356,7 +356,7 @@ This keeps recently-resolved items visible for pattern recognition while filteri
 
 After convergence, read [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md) and follow the protocol: discover new patterns from `docs/holtz/patterns-brief.md`, generalize, PII-scrub, ask user permission, then submit via `gh` CLI / MCP / manual staging. Use `docs/holtz/justine/pattern-submissions/` for Tier 3 staging.
 
-**Final:** Updated punchlist + `docs/holtz/justine/SUMMARY.md` (totals, patterns, recommendations, before/after metrics). SUMMARY.md must include a Prediction Accuracy table:
+**Final:** Updated punchlist + `docs/holtz/justine/JUSTINE-SUMMARY.md` (totals, patterns, recommendations, before/after metrics). JUSTINE-SUMMARY.md must include a Prediction Accuracy table:
 
 ```markdown
 ## Prediction Accuracy

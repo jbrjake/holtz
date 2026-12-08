@@ -34,13 +34,14 @@ the receipt goes to the human and no turn is spent on it.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -67,6 +68,8 @@ DISARM_WORD = "holtz-stop"
 _DAEMON_LOG = "/tmp/sahjhan-daemon.log"
 _SETTINGS_REL = os.path.join(".claude", "settings.local.json")
 _BACKUP_NAME = "sandbox-settings-backup.json"
+_LOCK_NAME = "settings.lock"
+SPILLS_DIR = "spills"
 
 # How long to wait for the daemon to bind its socket and write its PID file.
 # Generous: on a cold start the ~100MB binary may still be paging in.
@@ -110,6 +113,101 @@ def sandbox_settings(cwd: str) -> dict:
     }
 
 
+def transcript_read_deny(transcript_path: str | None) -> str | None:
+    """The `Read(...)` deny rule that keeps subagent transcripts out of reach.
+
+    Claude Code keeps a session's transcript at `<project dir>/<session>.jsonl`
+    — the `transcript_path` every hook event carries — and each subagent's at
+    `<project dir>/<session>/subagents/agent-<id>.jsonl`; the
+    `tasks/<id>.output` a completion notice names is a symlink into that tree.
+    The quiz-generation subagent's transcript holds the bank's answers. The
+    rule spans every session of the project, so a `/clear` does not escape it.
+    Claude Code applies it to Read, Grep and Glob, and merges it into the
+    sandbox's `denyRead`, which confines Bash. `//` marks an absolute path.
+    """
+    if not transcript_path:
+        return None
+    project_dir = os.path.dirname(os.path.abspath(transcript_path))
+    return f"Read(/{project_dir}/*/subagents/**)"
+
+
+def _deny_list(doc: dict) -> list | None:
+    """The settings' `permissions.deny` list, or None when it has another shape."""
+    permissions = doc.get("permissions", {})
+    if not isinstance(permissions, dict):
+        return None
+    deny = permissions.get("deny", [])
+    return deny if isinstance(deny, list) else None
+
+
+def _append_deny_rules(doc: dict, backup: dict, rules: list[str]) -> list[str] | None:
+    """Append each rule `doc` does not already deny, and note it in `backup`.
+
+    The backup's `deny_rules_added` is what `holtz-stop` removes, so a rule the
+    user already had is left out of it and survives the disarm. Returns the
+    rules added, or None when `permissions.deny` has a shape this cannot extend.
+    """
+    deny = _deny_list(doc)
+    if deny is None:
+        return None
+    added = [rule for rule in dict.fromkeys(rules) if rule not in deny]
+    if added:
+        doc.setdefault("permissions", {})["deny"] = [*deny, *added]
+        backup["deny_rules_added"] = [*backup.get("deny_rules_added", []), *added]
+    return added
+
+
+@contextlib.contextmanager
+def _settings_lock(cwd: str) -> Iterator[None]:
+    """Serialize every read-modify-write of the settings file and its backup.
+
+    `holtz-start`, `holtz-stop` and each stopping subagent's `spill_guard` all
+    rewrite both files, and parallel subagents stop at the same moment.
+    """
+    bdir = boundary_dir(cwd)
+    os.makedirs(bdir, mode=0o700, exist_ok=True)
+    with open(os.path.join(bdir, _LOCK_NAME), "a", encoding="utf-8") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def is_armed(cwd: str) -> bool:
+    """Whether `holtz-start`'s boundary is up: its backup exists until `holtz-stop`."""
+    return os.path.isfile(os.path.join(boundary_dir(cwd), _BACKUP_NAME))
+
+
+def deny_reads(cwd: str, paths: list[str]) -> list[str]:
+    """Deny the agent's reads of each absolute path in `paths` until `holtz-stop`.
+
+    Only while `holtz-start`'s boundary is up, which its backup marks. The rules
+    go into the settings file `holtz-start` wrote, which the backup names: a
+    subagent in a linked worktree resolves this project's `boundary_dir` from a
+    different cwd. Returns the rules added.
+    """
+    rules = [f"Read(/{path})" for path in paths if os.path.isabs(path)]
+    with _settings_lock(cwd):
+        backup_path = os.path.join(boundary_dir(cwd), _BACKUP_NAME)
+        backup = _read_json(backup_path)
+        if backup is None or not rules:
+            return []
+        settings_path = backup.get("settings_path")
+        if not isinstance(settings_path, str):
+            return []
+        doc = _read_json(settings_path)
+        if doc is None:
+            return []
+        added = _append_deny_rules(doc, backup, rules) or []
+        if added:
+            # Backup first: a crash between the writes leaves a recorded rule
+            # that is not in the settings, never a rule holtz-stop cannot see.
+            _write_json(backup_path, backup)
+            _write_json(settings_path, doc)
+        return added
+
+
 def _read_json(path: str) -> dict | None:
     """Return a parsed JSON object, or None when absent//unusable."""
     try:
@@ -127,47 +225,83 @@ def _write_json(path: str, doc: dict) -> None:
         f.write("\n")
 
 
-def _apply_settings(cwd: str) -> None:
+def _apply_settings(cwd: str, deny_rule: str | None = None) -> bool:
     """Install the boundary into the project's settings, backing up what was there.
 
     The whole prior `sandbox` block is saved and replaced rather than merged
     key-by-key: a leftover `excludedCommands` or `allowUnixSockets` from the
     user's own experimenting would trip the fuse, and silently inheriting one
     is how an armed session ends up refusing to serve for reasons nobody can
-    see. Everything *outside* `sandbox` is left untouched.
+    see. Outside `sandbox`, the one change is `deny_rule` appended to
+    `permissions.deny`; the user's own rules stay as they are.
 
     An existing backup is never overwritten. Typing `holtz-start` twice is an
     ordinary thing to do, and re-backing-up would capture the block we wrote
     ourselves — after which `holtz-stop` would faithfully "restore" the
-    sandbox instead of removing it.
+    sandbox instead of removing it. Its later writes only add to
+    `deny_rules_added`, the rules `holtz-stop` removes.
+
+    Returns whether `deny_rule` is in the settings.
     """
-    settings_path = os.path.join(cwd, _SETTINGS_REL)
-    doc = _read_json(settings_path) or {}
-    bdir = boundary_dir(cwd)
-    os.makedirs(bdir, mode=0o700, exist_ok=True)
-    backup_path = os.path.join(bdir, _BACKUP_NAME)
-    if not os.path.exists(backup_path):
-        _write_json(backup_path, {
-            "had_file": os.path.isfile(settings_path),
-            "had_sandbox": "sandbox" in doc,
-            "sandbox": doc.get("sandbox"),
-        })
-    doc["sandbox"] = sandbox_settings(cwd)
-    _write_json(settings_path, doc)
+    settings_path = os.path.abspath(os.path.join(cwd, _SETTINGS_REL))
+    with _settings_lock(cwd):
+        doc = _read_json(settings_path) or {}
+        backup_path = os.path.join(boundary_dir(cwd), _BACKUP_NAME)
+        if os.path.exists(backup_path):
+            backup = _read_json(backup_path) or {}
+        else:
+            permissions = doc.get("permissions")
+            backup = {
+                "settings_path": settings_path,
+                "had_file": os.path.isfile(settings_path),
+                "had_sandbox": "sandbox" in doc,
+                "sandbox": doc.get("sandbox"),
+                "had_permissions": "permissions" in doc,
+                "had_deny": isinstance(permissions, dict) and "deny" in permissions,
+                "deny_rules_added": [],
+            }
+            _write_json(backup_path, backup)
+        doc["sandbox"] = sandbox_settings(cwd)
+
+        added = _append_deny_rules(doc, backup, [deny_rule] if deny_rule else [])
+        if added:
+            _write_json(backup_path, backup)
+        _write_json(settings_path, doc)
+    return bool(deny_rule) and added is not None
 
 
 def _restore_settings(cwd: str) -> None:
-    """Put the project's `sandbox` settings back the way `holtz-start` found them."""
+    """Put the project's settings back the way `holtz-start` found them."""
+    with _settings_lock(cwd):
+        _restore_settings_locked(cwd)
+
+
+def _restore_settings_locked(cwd: str) -> None:
+    bdir = boundary_dir(cwd)
+    # Pending spills of subagents still running die with the boundary.
+    shutil.rmtree(os.path.join(bdir, SPILLS_DIR), ignore_errors=True)
     settings_path = os.path.join(cwd, _SETTINGS_REL)
     doc = _read_json(settings_path)
     if doc is None:
         return
-    backup_path = os.path.join(boundary_dir(cwd), _BACKUP_NAME)
+    backup_path = os.path.join(bdir, _BACKUP_NAME)
     backup = _read_json(backup_path) or {}
     if backup.get("had_sandbox"):
         doc["sandbox"] = backup.get("sandbox")
     else:
         doc.pop("sandbox", None)
+
+    added = set(backup.get("deny_rules_added") or [])
+    deny = _deny_list(doc)
+    if added and deny is not None and added & set(deny):
+        permissions = doc["permissions"]
+        kept = [rule for rule in deny if rule not in added]
+        if kept or backup.get("had_deny", True):
+            permissions["deny"] = kept
+        else:
+            permissions.pop("deny", None)
+        if not permissions and not backup.get("had_permissions", True):
+            doc.pop("permissions", None)
 
     if not doc and not backup.get("had_file", True):
         # The file exists only because we made it, and it is now empty.
@@ -342,7 +476,7 @@ def _check_boundary(sock_path: str) -> str | None:
     return None
 
 
-def arm(cwd: str) -> str:
+def arm(cwd: str, transcript_path: str | None = None) -> str:
     """Start the daemon, then raise the boundary. Returns the receipt."""
     # Before anything that would bind a socket or write a backup: both go
     # under `boundary_dir`, which has no absolute home to hang off here.
@@ -381,17 +515,33 @@ def arm(cwd: str) -> str:
     # nothing to compare against, and re-typing the word would not repair it.
     _record_init_pid(cwd)
 
-    _apply_settings(cwd)
+    deny_rule = transcript_read_deny(transcript_path)
+    denied = _apply_settings(cwd, deny_rule)
 
     refusal = _check_boundary(sock_path)
     if refusal:
         return refusal
 
+    if denied:
+        transcripts = (
+            "  • The agent's tools and shell cannot read this project's "
+            "subagent transcripts until holtz-stop.\n"
+        )
+    else:
+        why = (
+            "the prompt event named no transcript_path" if deny_rule is None
+            else f"{_SETTINGS_REL}'s `permissions` is not an object with a `deny` list"
+        )
+        transcripts = (
+            f"  • WARNING: the subagent transcripts are readable by the agent — {why}.\n"
+        )
+
     return (
         "HOLTZ ARMED. The agent's shell is sandboxed and cannot reach the "
         f"daemon socket ({sock_path}); hooks, which run outside the sandbox, "
         "still can.\n"
-        "  • Start the audit with /holtz.\n"
+        + transcripts
+        + "  • Start the audit with /holtz.\n"
         "  • Every session in this project stays sandboxed until you type "
         "holtz-stop, which also ends the audit.\n"
         "  • On Linux the socket block additionally needs the optional "
@@ -419,7 +569,8 @@ def disarm(cwd: str) -> str:
                 capture_output=True, text=True, timeout=15,
             )
             stopped = result.returncode == 0
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"sandbox_control: daemon stop failed: {type(exc).__name__}", file=sys.stderr)
             stopped = False
 
     if not stopped:
@@ -451,7 +602,9 @@ def main() -> None:
         exit_ok()
 
     cwd = event.get("cwd", os.getcwd())
-    exit_prompt_block(arm(cwd) if prompt == ARM_WORD else disarm(cwd))
+    exit_prompt_block(
+        arm(cwd, event.get("transcript_path")) if prompt == ARM_WORD else disarm(cwd)
+    )
 
 
 if __name__ == "__main__":

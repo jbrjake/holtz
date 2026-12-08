@@ -96,6 +96,21 @@ class TestSahjhanAllowlist:
             "block message should explain WHY daemon stop is dangerous mid-audit"
         )
 
+    def test_the_mid_audit_denial_names_holtz_stop_as_the_user_s_escape(
+        self, tmp_path, mock_daemon,
+    ):
+        """ho-rf7a7cg: the user's way to end the audit is holtz-stop, as the
+        Stop hook's block says — a `!` line runs inside the sandbox."""
+        mock_daemon.state = {"active": True, "state": "fix_loop"}
+        event = {
+            "tool_name": "Bash",
+            "tool_input": {"command": "sahjhan daemon stop"},
+            "cwd": str(tmp_path),
+        }
+        reason = _run_hook(event)["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "holtz-stop" in reason, reason
+        assert "! sahjhan daemon stop" not in reason, reason
+
     def test_sahjhan_daemon_stop_blocked_when_state_unknown(self, tmp_path, mock_daemon):
         """Live daemon but unreadable state — fail closed."""
         mock_daemon.state = None
@@ -108,10 +123,7 @@ class TestSahjhanAllowlist:
         assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
 
     def test_sahjhan_daemon_stop_allowed_when_daemon_dead(self, tmp_path):
-        """Dead daemon: stop only cleans stale pid/socket files — allowed (#57).
-
-        This is the recovery path the stop hook's escape hatch needs.
-        """
+        """Dead daemon: stop only cleans stale pid/socket files — allowed (#57)."""
         (tmp_path / "docs" / "holtz" / ".sahjhan").mkdir(parents=True)
         event = {
             "tool_name": "Bash",

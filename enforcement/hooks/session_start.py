@@ -34,7 +34,9 @@ Spec: https://code.claude.com/docs/en/hooks (verified 2026-07-25)
 """
 from __future__ import annotations
 
+import contextlib
 import os
+import shlex
 import subprocess
 import sys
 
@@ -96,9 +98,31 @@ def _run_number(status: dict, data_dir: str) -> str:
         return "0"
 
 
+def _export_plugin_root() -> None:
+    """Put this plugin's root in the agent's shell, subagents included.
+
+    Claude Code sets `CLAUDE_PLUGIN_ROOT` for this hook and leaves it empty in
+    the agent's Bash, where every skill command and several gate commands
+    expand it. It sources the export lines a SessionStart hook writes to
+    `$CLAUDE_ENV_FILE` before each Bash command, the main agent's and every
+    subagent's. A failed write leaves the shell as it was, and the context
+    reset below still records.
+    """
+    env_file = os.environ.get("CLAUDE_ENV_FILE", "")
+    root = os.environ.get("CLAUDE_PLUGIN_ROOT", "")
+    if not env_file or not root:
+        return
+    with contextlib.suppress(OSError), open(env_file, "a", encoding="utf-8") as fh:
+        fh.write(f"export CLAUDE_PLUGIN_ROOT={shlex.quote(root)}\n")
+
+
 def main() -> None:
     event = read_event()
     cwd = event.get("cwd", os.getcwd())
+
+    # Every session start, before any check below can exit: a resumed or forked
+    # session needs the root in its shell as much as a fresh one does.
+    _export_plugin_root()
 
     # Not a context reset — a restored or forked session keeps its transcript.
     # Checked before anything else so `resume`/`fork` cost nothing.
@@ -131,7 +155,8 @@ def main() -> None:
             timeout=5,
             cwd=cwd,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f"session_start: sahjhan status failed: {type(exc).__name__}", file=sys.stderr)
         exit_ok()
 
     if result.returncode != 0:

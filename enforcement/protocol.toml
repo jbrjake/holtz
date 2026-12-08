@@ -487,10 +487,9 @@ intent = "a pattern round may leave at most 3 of the findings it opened still op
 sql = "SELECT (SELECT count(DISTINCT f.id) FROM events f JOIN events p ON p.type='pattern_analysis_complete' AND strpos(','||p.pattern_ids||',', ','||f.pattern_id||',') > 0 WHERE f.type='finding' AND f.seq > COALESCE((SELECT MAX(a.seq) FROM events a WHERE a.type='pattern_analysis_complete' AND a.seq < (SELECT MAX(b.seq) FROM events b WHERE b.type='pattern_analysis_complete')), 0)) > (SELECT count(DISTINCT r.id) FROM events r WHERE r.type='finding_resolved' AND r.seq > COALESCE((SELECT MAX(a.seq) FROM events a WHERE a.type='pattern_analysis_complete' AND a.seq < (SELECT MAX(b.seq) FROM events b WHERE b.type='pattern_analysis_complete')), 0))"
 intent = "a pattern round must close or merge at least as many findings as it opens"
 
-# P0.1's convergence redefinition (D4), pre-committed and built as written:
-# `all CRITICAL resolved AND all user_reachable HIGH resolved-or-deferred AND
-# A < 1.0 over last 3 rounds AND DEFERRED.md written`, under D5's constraint
-# that converging still requires the MEDIUM budget spent.
+# P0.1's convergence redefinition (D4): `all CRITICAL resolved AND all
+# user_reachable HIGH resolved-or-deferred AND A < 1.0 over last 3 rounds AND
+# DEFERRED.md written`.
 #
 # It replaces `all_findings_closed == 0`, which is why the 08-21 session's
 # objection to the `A < 1.0` conjunct was invalid: under the *old* gate nothing
@@ -500,10 +499,9 @@ intent = "a pattern round must close or merge at least as many findings as it op
 # is still generating faster than it retires.
 #
 # The third conjunct is `amplification_diverging` read with the opposite
-# expectation, not a second expression of it. The fourth is a `file_exists`
-# gate on the transition, and the MEDIUM budget is `medium_deferral_budget`
-# with `expect = "false"` — the established spelling for "spent", shared with
-# `pattern_done`'s escape.
+# expectation, not a second expression of it. The fourth is
+# `deferral_record_complete` (D-b). `converge` does not check the MEDIUM
+# budget: `defer_medium` enforces the 50% cap where a MEDIUM is deferred (D-a).
 #
 # Both predicates below grade a finding by its *latest* filing (D25): a
 # CRITICAL downgraded to LOW is not a CRITICAL, and a finding re-filed as

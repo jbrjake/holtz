@@ -66,12 +66,13 @@ LINE_PROXIMITY = 5
 DEFAULT_REACHABILITY = "theoretical"
 
 # A fail-safe, not a value the board should carry: it is not a member of
-# `[sets.perspective]`, so a finding wearing it belongs to no lens and no lens
-# gate will ask about it. `validate_punchlist.py` rejects a punchlist item that
-# does not state a declared `**Lens:**`, so nothing reaching the merge from
-# Justine's side can be defaulted here. Kept rather than deleted: the Holtz
-# side is read from the ledger, and a row that somehow lacks the field should
-# produce an obviously-wrong perspective rather than a KeyError mid-merge.
+# `[sets.perspective]`, and `[events.finding]`'s `perspective` names that set,
+# so the engine refuses a filing that carries it and the merge exits 1 naming
+# the finding. `validate_punchlist.py` rejects a punchlist item that does not
+# state a declared `**Lens:**`, so nothing reaching the merge from Justine's
+# side can be defaulted here. Kept rather than deleted: the Holtz side is read
+# from the ledger, and a row that somehow lacks the field should fail its
+# re-file by name rather than raise a KeyError mid-merge.
 DEFAULT_PERSPECTIVE = "unspecified"
 
 # `merge-protocol.md:81`: an explicit statement that the other auditor's

@@ -12,7 +12,7 @@ Agent(subagent_type="justine", run_in_background=true, prompt="Run a full audit 
 
 INHERITED RECON: Holtz's recon data is at docs/holtz/recon/ (step0-project-overview.md, step1-toolchain.md, step2-code-signals.md). Read these for context but write your own recon summary and predictions to docs/holtz/justine/recon/ with your own lens ordering and confidence calibration.
 
-Write all output to docs/holtz/justine/ and use docs/holtz/justine/impact-graph.json for your impact graph. Leave docs/holtz/architecture-baseline.md and docs/holtz/LIVING-PUNCHLIST.md untouched. Run through convergence, then stop. Report completion by writing docs/holtz/justine/SUMMARY.md. Holtz handles the merge and fix loop. This is an autonomous execution context — choose the most conservative default for ambiguities and proceed. Report NEEDS_CONTEXT only if the task is genuinely impossible without human input.")
+Write all output to docs/holtz/justine/ and use docs/holtz/justine/impact-graph.json for your impact graph. Leave docs/holtz/architecture-baseline.md and docs/holtz/LIVING-PUNCHLIST.md untouched. Run through convergence, then stop. Report completion by writing docs/holtz/justine/JUSTINE-SUMMARY.md. Holtz handles the merge and fix loop. This is an autonomous execution context — choose the most conservative default for ambiguities and proceed. Report NEEDS_CONTEXT only if the task is genuinely impossible without human input.")
 ```
 
 After dispatching, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event justine_dispatched --field project=holtz --field run=N --field auditor=holtz --field phase=recon --field mode=full` (or `--field mode=skipped` for targeted audits).
@@ -50,7 +50,7 @@ Before dispatching Step 7-8 subagents, determine which lenses each subagent shou
 
 ### Step 7: Test Quality Audit
 
-Use **Agent subagents** for this step when possible — each subagent audits a batch of test files and writes findings directly to a temp file. You merge them into the punchlist.
+Use **Agent subagents** for this step when possible — each subagent audits a batch of test files and records each finding itself with `sahjhan event finding` as it finds it. Give each one `$CLAUDE_PLUGIN_ROOT`, the run's `project` and `run` values, and its own block of finding IDs (`BH-031`–`BH-045`) that no other subagent is given.
 
 **Model routing:** Dispatch test audit subagents with `model: "sonnet"`. Test quality auditing against a rubric is mechanical pattern-matching work that Sonnet handles well at 5x lower cost. Reserve Opus for the main session where architectural reasoning and cross-referencing happen.
 
@@ -65,11 +65,11 @@ Use **Agent subagents** for this step when possible — each subagent audits a b
    2. Check known patterns against the code being reviewed.
    3. **Apply the per-file lens checklist** — for each test file, also check concerns from all `per-file` scoped lenses (run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/parse_lens_registry.py --scope per-file` for the checklist; focus on each lens's audit priorities as they apply to the file).
    4. Tag all findings with a `**Lens:**` field identifying which lens discovered them.
-   5. Write findings to disk before returning.
+   5. Record each finding the moment it is found, one per Bash call, with an ID from its block: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` with the fields in [punchlist-format.md](punchlist-format.md). Before recording one, list what is already recorded (`python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --all`); if another subagent recorded the same defect, report it as a corroboration instead.
    6. Report exactly one status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
    7. Choose the most conservative default for ambiguities — report NEEDS_CONTEXT only if genuinely impossible without human input.
 
-   **When reviewing subagent output:** verify findings by reading actual code. Subagents may have missed context or misidentified patterns. Confirm each finding before it enters the punchlist.
+   **When reviewing subagent output:** verify each recorded finding by reading actual code. Subagents may have missed context or misidentified patterns. One that does not hold is deferred as not reproducible in the stale sweep (Step 11b).
 4. For each batch: audit per [references/anti-patterns.md](references/anti-patterns.md), record findings via `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` IMMEDIATELY after each batch. Tag findings matching predictions with `predicted_by` field and mark CONFIRMED in `step4-predictions.md`. When mutation data is available from Step 2 (mutation scan), use it as concrete evidence when scoring Rubber Stamp (#11) and Permissive Validator (#12) — a test that passes but doesn't kill mutations for the function it covers is a prime candidate for these anti-patterns.
 5. **Add semantic edges** (`tests`, `assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). Run `stats` after the step to verify edges were added.
 6. Mark unconfirmed predictions for this step as UNCONFIRMED.
@@ -78,7 +78,7 @@ If not using subagents: audit one file at a time, write findings before opening 
 
 ### Step 8: Adversarial Code Audit
 
-Same subagent strategy. Partition source modules into batches.
+Same subagent strategy, each subagent with its own block of finding IDs. Partition source modules into batches.
 
 **Model routing:** Dispatch source module audit subagents with `model: "sonnet"`. File-level code review against known patterns is a Sonnet-grade task. The main session's adversarial reasoning (testing predictions, confirming bugs) stays on Opus.
 
@@ -92,11 +92,11 @@ Same subagent strategy. Partition source modules into batches.
    2. Check known patterns against the code being reviewed.
    3. **Apply the per-file lens checklist** — for each source module, also check concerns from all `per-file` scoped lenses (run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/parse_lens_registry.py --scope per-file` for the checklist; focus on each lens's audit priorities as they apply to the file).
    4. Tag all findings with a `**Lens:**` field identifying which lens discovered them.
-   5. Write findings to disk before returning.
+   5. Record each finding the moment it is found, one per Bash call, with an ID from its block, as in Step 7.
    6. Report exactly one status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
    7. Choose the most conservative default for ambiguities.
 
-   **When reviewing subagent output:** verify findings by reading actual code. Confirm each finding before it enters the punchlist.
+   **When reviewing subagent output:** verify each recorded finding by reading actual code. One that does not hold is deferred as not reproducible in the stale sweep (Step 11b).
 3. For each module batch: review for bugs, write punchlist items IMMEDIATELY. Tag findings matching predictions with `**Predicted:**` field and mark CONFIRMED in `step4-predictions.md`. Tag findings with `**Lens:**` field identifying which analytical lens discovered them.
 4. **For `bug/*` items:** assess determinism and record in the punchlist item's `**Determinism:**` field. Is this bug deterministic (specific trigger), intermittent (timing/load/ordering dependent), or theoretical (identified from code analysis, not yet observed)? This determines the reproduction strategy in Step 10.
 5. **Add semantic edges** (`calls`, `assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). Run `stats` after the step to verify edges were added.
@@ -104,7 +104,7 @@ Same subagent strategy. Partition source modules into batches.
    - Its assigned lenses with their entry points from the registry
    - The impact graph (`docs/holtz/impact-graph.json`) for edge queries
    - The recon summary for project context
-   - Instructions to write findings to `docs/holtz/audit/lens-{name}.md` for each lens covered
+   - Its own block of finding IDs, and instructions to record each finding as Step 7's subagents do and to write the findings for each lens covered to `docs/holtz/audit/lens-{name}.md`
    - The same pattern brief and finding format as other subagents
 
    **Model routing:** Use `model: "sonnet"` for cross-file lens subagents. Path tracing against entry points is structured work.

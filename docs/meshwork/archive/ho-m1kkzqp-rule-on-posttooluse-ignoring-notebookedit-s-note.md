@@ -6,7 +6,7 @@ labels: [owner-call]
 seq: 140
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w19--items-40--47-notebookedit-registration-and-the-missing-manifest-entry
-status: open
+status: done
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-m1kkzqp-rule-on-posttooluse-ignoring-notebookedit-s-note.md /^- 2026-\d\d-\d\d owner ruled/
 ---
@@ -20,5 +20,8 @@ binary.
 Closes on a dated line the owner appends to this file; a "fix it" ruling
 becomes its own task.
 
+- 2026-11-17 owner ruled: delegated, "they seem like decisions you can make, some of them?" (session `6c8e018e`). Decided by the session: fix it; built as ho-r1f4swz.
+
 ## log
 - 2026-10-20T19:35Z created
+- 2026-11-17T23:28Z open→done — verify exit 0 @ 9ba246d+25

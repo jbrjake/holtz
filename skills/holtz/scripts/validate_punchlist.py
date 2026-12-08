@@ -119,13 +119,12 @@ def read_event_field_pattern(
     """The alternatives in `[events.<event>]`'s `<field_name>` `pattern`.
 
     The second kind of source `set_valued_fields` reads from, and it exists
-    because the two fields are enforced in different places — measured against
-    the pinned engine, not assumed:
+    because the two fields declare their values in different places — measured
+    against the pinned engine, not assumed:
 
-    * `perspective` carries **no** `pattern`, and no field can reference a
-      declared `[sets.*]`, so `sahjhan event finding --field
-      perspective=not-a-lens` exits 0 and the row lands. The validator is the
-      only thing refusing it, so `[sets.perspective]` is the right source.
+    * `perspective` names `[sets.perspective]` (`set = "perspective"`), and the
+      engine refuses a non-member against that set (exit 4, no row). The set
+      is the fact both enforce, so it is the validator's source.
     * `reachability` carries `^(user_reachable|fault_injected|theoretical)$`
       and the engine **does** refuse a non-member (exit 4, no row). So the
       pattern is the fact, and a `[sets.reachability]` declared beside it

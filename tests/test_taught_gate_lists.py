@@ -54,7 +54,7 @@ def test_the_doc_names_every_converge_query() -> None:
         f"phase-convergence.md does not name {missing} — the agent reads this "
         f"file to know what `converge` will check, and a conjunct it cannot "
         f"see is one it cannot work toward. Run `sahjhan gate check converge` "
-        f"and put every named query in step 4."
+        f"and put every named query in step 5."
     )
 
 
@@ -130,3 +130,66 @@ def test_skill_md_routes_exactly_the_grades_the_engine_accepts() -> None:
     strands the agent, and a grade the doc invents is a command that fails.
     """
     assert _skill_reachability_grades() == _engine_reachability_grades()
+
+
+FIX_LOOP_DOC = REPO_ROOT / "skills" / "holtz" / "references" / "phase-fix-loop.md"
+
+_NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four"}
+
+
+def _lens_iteration_conjuncts() -> tuple[int, int]:
+    """The `iteration_complete` count and spacing `set complete perspective` requires."""
+    with open(TRANSITIONS, "rb") as fh:
+        transitions = tomllib.load(fh)["transitions"]
+    complete = [t for t in transitions if t.get("command") == "set complete perspective"]
+    assert len(complete) == 1, f"expected one set complete perspective, found {len(complete)}"
+    gates = complete[0]["gates"]
+    counts = [
+        int(m.group(1))
+        for g in gates
+        if "type='iteration_complete'" in g.get("sql", "")
+        and (m := re.search(r"count\(\*\) >= (\d+)", g["sql"]))
+    ]
+    seconds = [
+        g["seconds"] for g in gates
+        if g.get("type") == "min_elapsed" and g.get("event") == "iteration_complete"
+    ]
+    assert len(counts) == 1 and len(seconds) == 1, (
+        "set complete perspective no longer carries one iteration_complete count "
+        "and one spacing conjunct — has the gate moved?"
+    )
+    return counts[0], seconds[0]
+
+
+def _step_14() -> str:
+    text = FIX_LOOP_DOC.read_text(encoding="utf-8")
+    assert "### Step 14" in text, "phase-fix-loop.md has no Step 14"
+    return text.split("### Step 14", 1)[1]
+
+
+def test_step_14_records_the_iteration_between_the_sweep_and_lens_completion() -> None:
+    step = _step_14()
+    assert "event iteration_complete" in step, (
+        "Step 14 never records iteration_complete, which set complete perspective counts"
+    )
+    sweep = step.index("event lens_sweep_started")
+    iteration = step.index("event iteration_complete")
+    complete = step.index("set complete perspective")
+    assert sweep < iteration < complete, (
+        f"Step 14 starts the sweep at {sweep}, records the iteration at {iteration} "
+        f"and completes the lens at {complete}"
+    )
+
+
+def test_step_14_states_the_iteration_count_and_spacing_the_gate_checks() -> None:
+    count, seconds = _lens_iteration_conjuncts()
+    step = _step_14()
+    phrase = f"{_NUMBER_WORDS[count]} iterations"
+    assert phrase in step, (
+        f"set complete perspective needs {count} iteration_complete events for the "
+        f"lens; Step 14 does not say {phrase!r}"
+    )
+    assert f"{seconds} s" in step, (
+        f"set complete perspective needs {seconds} s between iteration_complete "
+        f"events; Step 14 does not say '{seconds} s'"
+    )

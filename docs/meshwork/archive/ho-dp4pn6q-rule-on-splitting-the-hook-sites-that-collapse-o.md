@@ -6,7 +6,7 @@ labels: [owner-call]
 seq: 180
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#w13--items-37--17-the-primers-silent-degrade-and-the-ordering-that-hides-daemon-death
-status: open
+status: done
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-dp4pn6q-rule-on-splitting-the-hook-sites-that-collapse-o.md /^- 2026-\d\d-\d\d owner ruled/
 ---
@@ -35,5 +35,11 @@ are daemon-calling hooks, so `scripts/hash-trusted-callers.sh` must rerun.
 
 Closes on a dated line the owner appends to this file.
 
+- 2026-11-17 owner ruled: delegated, "they seem like decisions you can make, some of them?" (session `6c8e018e`). Decided by the session: split the five sites, instrumentation only, no timeout change; built as ho-hgdy3td.
+
 ## log
 - 2026-10-20T19:35Z created
+- 2026-11-17T23:28Z open→done — verify exit 0 @ 9ba246d+26
+
+## comments
+- 2026-10-28T18:25Z [claude (cd1d3326-43d1-4d8b-a276-33c92bd6d6ba)] Two more occurrences, in the full suite run on 2026-10-28 (3333 passed, 7 failed; 5 were a test-env leak fixed separately). Both are /bin/sh stand-ins at sites this task names. test_enforcement_predicates.py::TestQueryNamedPredicate::test_the_first_value_decides[[{"v": "TRUE"}]-True] got None, through _protocol_cache.py:597's collapsed except. test_lower_tail.py::TestRowGTheViolationRecord::test_a_recorded_write_is got 'ENFORCEMENT DEGRADED: Manifest verify failed', through bash_guard.py:84. Both classes passed 5 of 5 alone right after (17 tests each run). No other pytest was running when checked after the run; whether one ran during it is unknown. About 30 minutes earlier the session had vendored ~500 MB of sahjhan 0.28.3 binaries, the syspolicyd first-exec stall the dont-bisect memory describes. Not established which. Production code unchanged, per this ruling.

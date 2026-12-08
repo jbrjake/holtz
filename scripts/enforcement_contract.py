@@ -141,8 +141,25 @@ def _forgeable(model: Model, event: str) -> str:
     return "**yes** — `sahjhan event`"
 
 
+def _stamp(model: Model, producer: str) -> str:
+    """A declared producer as the engine stamps a ledger row's ``recorded_by``.
+
+    events.toml names a trusted caller by its path in the tree, which H2
+    checks exists, and an emit as ``engine:emits:<t>``. The engine stamps the
+    caller's manifest key — the path with the config directory stripped — and
+    ``engine:emit:<t>``, and a ``recorded_by`` filter compares against that.
+    """
+    caller = f"hook:{model.tree.rel(model.tree.config_dir)}/"
+    if producer.startswith(caller):
+        return "hook:" + producer[len(caller):]
+    if producer.startswith("engine:emits:"):
+        return "engine:emit:" + producer[len("engine:emits:"):]
+    return producer
+
+
 def _writers_of(model: Model, event: str) -> str:
-    """The declared producers. H2/H3 are what make this the real answer."""
+    """The declared producers, as the engine stamps them. H2/H3 are what make
+    this the real answer."""
     if event in ENGINE_BUILTIN_EVENTS:
         return "`engine:sahjhan`"
     declared = [
@@ -150,8 +167,8 @@ def _writers_of(model: Model, event: str) -> str:
         for p in model.events.get(event, {}).get("producers", []) or []
     ]
     if declared:
-        return ", ".join(f"`{producer}`" for producer in declared)
-    discovered = sorted({w.producer_id for w in model.writers.get(event, [])})
+        return ", ".join(f"`{_stamp(model, producer)}`" for producer in declared)
+    discovered = sorted({_stamp(model, w.producer_id) for w in model.writers.get(event, [])})
     if discovered:
         return ", ".join(f"`{producer}`" for producer in discovered) + " *(undeclared)*"
     return "**nothing**"
@@ -246,7 +263,9 @@ def _render_gates(model: Model, rows: list[GateRow]) -> list[str]:
         "Every transition in the protocol, in the order `transitions.toml` "
         "declares them. **Forgeable** answers the only question that matters "
         "for a gate meant to constrain the agent: could the agent have "
-        "produced this evidence without doing the work?"
+        "produced this evidence without doing the work? **Writer** names each "
+        "producer as the engine stamps a ledger row's `recorded_by`, which is "
+        "what a gate filtering on the writer compares."
     )
     out.append("")
     for row in rows:

@@ -300,12 +300,23 @@ def real_daemon(monkeypatch):
         "proc": daemon_proc,
     }
 
-    # Cleanup: stop daemon, remove temp dirs
-    with contextlib.suppress(subprocess.TimeoutExpired, OSError):
-        subprocess.run(
+    # Cleanup: stop daemon, remove temp dirs. The daemon is this process's
+    # child, so once it exits it stays a zombie until reaped, and `daemon stop`
+    # polls `kill(pid, 0)`, which a zombie answers, for its full 5 s. Reap it
+    # while stop waits.
+    with contextlib.suppress(OSError):
+        stopper = subprocess.Popen(
             [binary, "--config-dir", config_dir, "daemon", "stop"],
-            cwd=project_root, timeout=5, capture_output=True, env=daemon_env,
+            cwd=project_root, env=daemon_env,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            daemon_proc.wait(timeout=5)
+        try:
+            stopper.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            stopper.kill()
+            stopper.wait()
     # Ensure process is dead
     if daemon_proc.poll() is None:
         daemon_proc.send_signal(signal.SIGTERM)
