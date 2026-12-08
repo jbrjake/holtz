@@ -4,7 +4,8 @@
    to guard field access on events that lack the field (e.g., genesis). #}
 # Holtz Convergence Summary
 
-**Project:** {{ protocol.name }} v{{ protocol.version }}
+{# The audited project: the latest event carrying a project and a run, merge_punchlists._CONTEXT_SQL's rule. #}{% set projects = events | filter(attribute="fields.project") | filter(attribute="fields.run") | map(attribute="fields.project") -%}
+**Project:** {% if projects | length > 0 %}{{ projects | last }}{% else %}?{% endif %}
 **Run:** {{ template_instance_id | default(value="?") }}
 **State:** {{ state.label }}
 **Ledger:** {{ ledger_len }} events

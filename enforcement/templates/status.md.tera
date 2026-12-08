@@ -1,7 +1,8 @@
 {# enforcement/templates/status.md.tera — uses sahjhan v0.6.1 render context #}
 # Holtz Status
 
-**Project:** {{ protocol.name }} v{{ protocol.version }}
+{# The audited project: the latest event carrying a project and a run, merge_punchlists._CONTEXT_SQL's rule. #}{% set projects = events | filter(attribute="fields.project") | filter(attribute="fields.run") | map(attribute="fields.project") -%}
+**Project:** {% if projects | length > 0 %}{{ projects | last }}{% else %}?{% endif %}
 **State:** {{ state.label }}
 **Ledger:** {{ ledger_len }} events
 **Violations:** {{ violations }}
