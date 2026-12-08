@@ -2,14 +2,13 @@
 id: ho-1dcgf15
 title: Measure CI's ruby options and teach the script guard the ones that take an argument
 category: fixes
-seq: 4
-relates: [ho-e4ek1jq]
+seq: 1
+relates: [ho-e4ek1jq, ho-nkq5p22]
 verify: "all(contains tests/test_sahjhan_integration.py /\"--backtrace-limit\"/, contains tests/test_sahjhan_integration.py /\"--rjit-call-threshold\"/, contains tests/test_sahjhan_integration.py /\"--rjit-exec-mem-size\"/)"
 docs:
   - CLAUDE.md#running-tests
-status: doing
+status: done
 created: 2026-12-08T01:37Z
-claimed-by: claude (7c031498-e8e3-4931-b087-47fedddf2953)
 ---
 CI run 47961392229 (dev at 68afbbe, ubuntu-26.04) failed
 tests/test_sahjhan_integration.py::TestTheOptionTablesMatchTheInterpreters::test_the_guard_reads_each_option_as_the_interpreter_does[ruby].
@@ -39,3 +38,7 @@ Done when the test passes against that ruby locally and on CI.
 ## log
 - 2026-12-08T01:37Z created
 - 2026-12-08T01:46Z open→doing — claimed by claude (7c031498-e8e3-4931-b087-47fedddf2953)
+- 2026-12-08T02:12Z doing→done — verify exit 0 @ e060ca7+4
+
+## comments
+- 2026-12-08T02:12Z [claude (7c031498-e8e3-4931-b087-47fedddf2953)] CI run 47966943196 on dev at e060ca7 (carries 2238e13): conclusion success; TestTheOptionTablesMatchTheInterpreters passed on ubuntu-26.04's ruby 3.3.8 and node.

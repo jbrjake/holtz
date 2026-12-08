@@ -2,14 +2,13 @@
 id: ho-75nbkaf
 title: Make post-commit's badge edits work under GNU sed
 category: fixes
-seq: 3
+seq: 0
 relates: [ho-e4ek1jq]
 verify: lacks git-hooks/post-commit /sed -i ''/
 docs:
   - CLAUDE.md#running-tests
-status: doing
+status: done
 created: 2026-12-08T01:37Z
-claimed-by: claude (7c031498-e8e3-4931-b087-47fedddf2953)
 ---
 CI run 47961392229 (dev at 68afbbe, ubuntu-26.04) failed three tests in
 tests/test_commit_msg_hook.py::TestCoverageBadge:
@@ -36,3 +35,7 @@ on CI.
 ## log
 - 2026-12-08T01:37Z created
 - 2026-12-08T01:42Z open→doing — claimed by claude (7c031498-e8e3-4931-b087-47fedddf2953)
+- 2026-12-08T02:12Z doing→done — verify exit 0 @ e060ca7+3
+
+## comments
+- 2026-12-08T02:12Z [claude (7c031498-e8e3-4931-b087-47fedddf2953)] CI run 47966943196 on dev at e060ca7 (carries 1162c79): conclusion success; TestCoverageBadge passed on ubuntu-26.04.
