@@ -1,7 +1,7 @@
 ---
 id: ho-8xy0qsd
 title: Make check_contract_test_sync.sh find [skip-contract] in a log larger than the pipe buffer
-status: doing
+status: done
 category: fixes
 relates: [ho-e4ek1jq]
 verify: "all(lacks scripts/check_contract_test_sync.sh /echo \"\\$1\" \\| grep/, exists tests/test_check_contract_test_sync.py)"
@@ -9,7 +9,6 @@ docs:
   - CLAUDE.md#running-tests
 seq: 1
 created: 2026-12-08T02:52Z
-claimed-by: claude (7c031498-e8e3-4931-b087-47fedddf2953)
 ---
 
 Release PR #89's CI (run 47971990284, dev at ab9b3d4) failed 'Contract test
@@ -35,3 +34,7 @@ script with a log over 64 KB, and PR #89's sync check passes.
 ## log
 - 2026-12-08T02:52Z created
 - 2026-12-08T02:52Z open→doing — claimed by claude (7c031498-e8e3-4931-b087-47fedddf2953)
+- 2026-12-08T03:25Z doing→done — verify exit 0 @ 1afe90c+2
+
+## comments
+- 2026-12-08T03:25Z [claude (7c031498-e8e3-4931-b087-47fedddf2953)] PR #89's run 47976486985 on 1afe90c (carries 0d3f6ab): conclusion success; its log reads 'OK: Contract test sync check passed.'

@@ -12,24 +12,25 @@ created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-170-15.md /^- 2026-\d\d-\d\d owner confirmed/
 relates: [ho-83hj0mk, ho-whmfx2g]
 blocked-reason:
-handoff: | # 2026-12-08T00:11Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
-  Not started. Run 2 of the tqdm audit waits only on a release: the owner
-  ruled 2026-11-02 that it does not wait on a Linux session, and on
-  2026-11-18
-  said "not yet" to pushing or releasing. dev is local at 0.170.49, 95
-  commits
-  ahead of origin/dev as last fetched (253060a); nothing after v0.170.16
-  is
-  pushed. Run on the release that carries dev at or after 4cec72e.
+handoff: | # 2026-12-08T03:26Z claude (7c031498-e8e3-4931-b087-47fedddf2953)
+  Not started. Run 2 of the tqdm audit runs on v0.170.51, released
+  2026-12-08 (tag at merge d0d3319, Latest; the notes are the GitHub
+  release's body). The owner ruled
+  2026-11-02 that it does not wait on a Linux session, and said 2026-12-07
+  "next session we'll cut a release so we can get this tested in tqdm".
+  Install or update the plugin to v0.170.51 and restart Claude Code before
+  starting; a run started on v0.170.16 cannot continue on it (sealed
+  trusted-callers.toml).
   
   Against run 1's postmortem
   (docs/superpowers/plans/2026-10-22-tqdm-run-1-postmortem.md), by commit:
   
-  - F1 render/seal race: sahjhan 0.28.3's lock, pinned in d83f94c; holtz
-  pins
-  sahjhan 0.29.0 (709a242). The residual (a hook killed between its ledger
-  append and its manifest save records a permanent protocol_violation and
-  ends the run) stays, as ruled. Step 6-8 subagents record their own
+  - F1 render/seal race: sahjhan 0.28.3's lock, pinned in d83f94c;
+  v0.170.51
+  pins sahjhan 0.29.0 (709a242). The residual (a hook killed between its
+  ledger append and its manifest save records a permanent
+  protocol_violation
+  and ends the run) stays, as ruled. Step 6-8 subagents record their own
   findings: 3860286.
   - F2 quiz answers: out of bash_command events, f3564c6. Subagent
   transcripts
@@ -38,7 +39,8 @@ handoff: | # 2026-12-08T00:11Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
   subagent's background-shell output under /private/tmp/claude-<uid>/.../
   tasks/, and a running background subagent's spills.
   - F3/F4 guard misreads: a72776f, b34f6ba, 62f2169, 716ab99, 9fbeb24,
-  f042e12.
+  f042e12; ruby 3.3's --backtrace-limit, --crash-report and --parser,
+  2238e13.
   - F5 Justine's summary: c833bf1. F6 $CLAUDE_PLUGIN_ROOT: 26f09b1.
   - F7 Stop-hook busy-wait: a turn ends while background agents run,
   2e51163;
@@ -47,8 +49,7 @@ handoff: | # 2026-12-08T00:11Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
   - F8 double records: a667efc.
   - F9 STATUS header: the run reached through the active-ledger marker is
   named in all five run-scoped renders by sahjhan 0.29.0 (709a242);
-  STATUS.md
-  and SUMMARY.md name the audited project, 4cec72e.
+  STATUS.md and SUMMARY.md name the audited project, 4cec72e.
   
   New and observable in run 2: holtz-start's receipt says the subagent
   transcripts are read-denied; a turn ending while agents run prints
@@ -56,18 +57,14 @@ handoff: | # 2026-12-08T00:11Z claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
   audit in state '<state>': this turn ends while N background agents run";
   settings.local.json gains Read(...) deny rules that holtz-stop removes;
   STATUS.md reads `**Project:** tqdm` and `**Run:** 2`; a `perspective`
-  outside
-  the 13 lenses is refused at the event call with exit 4 (b188ded).
-  Everything
-  about the deny rules was observed on macOS 2.1.327 only.
+  outside the 13 lenses is refused at the event call with exit 4
+  (b188ded).
+  Everything about the deny rules was observed on macOS 2.1.327 only.
   
-  Before the push that carries this:
-  TestTheOptionTablesMatchTheInterpreters
-  is expected to fail on CI, which runs ubuntu-latest's ruby and node; its
-  message names each option to measure and add. The full suite last ran at
-  7fa5292 (3487 passed, 8 skipped, 90.78%); every commit since ran only
-  its
-  targeted files and the fast subset.
+  Suite evidence for v0.170.51: pre-release check ALL PASSED at 68afbbe
+  (3609 passed, 8 skipped, 91.04%); CI green on ubuntu-26.04 at 1afe90c,
+  push
+  and PR.
   
   Still owed to this run by its own units, unchanged: W11's real
   enforcement_merge, W07's fix_commit escape, and GitHub #73's quiz path.
@@ -110,6 +107,8 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-07T23:31Z open→blocked — a question for the director: What does tqdm audit run 2 wait on: the next release (one carrying dev at or after 2474baf), or something else? It closes on a dated line you append to its file.
 - 2026-12-08T00:11Z handoff by claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)
 - 2026-12-08T01:10Z blocked→open — director answered
+- 2026-12-08T03:25Z handoff by claude (7c031498-e8e3-4931-b087-47fedddf2953)
+- 2026-12-08T03:26Z handoff by claude (7c031498-e8e3-4931-b087-47fedddf2953)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.
