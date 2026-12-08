@@ -8,6 +8,7 @@ verify: contains tests/test_stop_hook.py /def test_[a-z0-9_]*between_holtz_start
 docs: [skills/holtz/references/phase-recon.md#run-initialization, docs/ARCHITECTURE.md#enforcement-hooks]
 status: open
 created: 2026-12-08T04:19Z
+relates: [ho-0188cpz]
 ---
 
 `stop_hook.py` runs `sahjhan daemon stop` (`_try_stop_daemon`) on every turn
@@ -15,27 +16,23 @@ end whose state is in `DAEMON_CLEANUP_STATES = {"idle", "finalized", ""}`
 (`enforcement/hooks/_common.py:61`), in the enforcement-cache branch and the
 `status-cache.json` fallback. From `holtz-start` until `run_start` the audit is
 `idle`, so any turn ending in that window kills the daemon `holtz-start` just
-started: the stop `phase-recon.md` orders when the boundary check is not
-`confined`, a question to the user, an interrupted turn. The next prompt or
-tool call finds `daemon-init-pid` dead and writes `terminated`, which refuses
-every tool call with "session key lost" though no run exists.
+started, whatever the boundary check said: the stop `phase-recon.md` orders
+when it is not `confined`, a question to the user, an interrupted turn. The
+next prompt or tool call finds `daemon-init-pid` dead and writes `terminated`,
+which refuses every tool call with "session key lost" though no run exists.
 
-Evidence, session ed6e1399:
-- 03:39:15 `holtz-start` started daemon 46626; `status-cache.json` says
-  `current_state: idle`, `last_updated` 03:39:15.
-- 03:39:33 `boundary_check.py` printed `exposed`; the agent stopped as told.
-- 03:39:48 the turn ended; Stop hook 203 ms (62 ms at the 03:37:05 turn end,
-  before any daemon existed).
-- 03:40:08 `primer.py` wrote `terminated`: `reason: daemon_pid_dead`,
-  `init_pid: 46626`, `detected_by: primer`. The daemon log has no idle-timeout
-  line.
+Reproduced, headless `claude -p` 2.1.339, the installed 0.170.51 loaded with
+`--plugin-dir`, a scratch git repo: `holtz-start`, then a turn running
+`boundary_check.py` printed `BOUNDARY: confined`; the turn ended; the next
+turn's first Bash call got `PreToolUse:Bash hook error: AUDIT TERMINATED:
+daemon died — session key lost`. Driver attached to ho-0188cpz.
 
-Observed directly in session e7cd15c1: daemon 47480 alive, turn end at
-04:14:06 (Stop hook 183 ms, through the `terminated` fast path, which also
-calls `_try_stop_daemon`), then no daemon process.
-
-Not verified: that the 03:39:48 stop came from `_try_stop_daemon`; read from
-the code path and timing, as the Stop hook logs nothing.
+tqdm, session ed6e1399: `holtz-start` 03:39:15 started daemon 46626
+(`status-cache.json`: `idle`); 03:39:33 `exposed`, the agent stopped as told;
+03:39:48 turn end, Stop hook 203 ms; 03:40:08 `primer.py` wrote `terminated`
+(`init_pid: 46626`). Session e7cd15c1: daemon 47480 alive, turn end 04:14:06
+through the `terminated` fast path (also `_try_stop_daemon`), then no daemon.
+Run 2 went ahead because `run_start` came in the same turn as the check.
 
 Open: which `idle` turn ends should still clean up. Ask before choosing if
 the transitions do not settle it.
