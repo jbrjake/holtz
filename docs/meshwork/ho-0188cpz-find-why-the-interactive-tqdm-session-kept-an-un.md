@@ -93,3 +93,17 @@ Closes on a dated line the owner appends to this file.
   - Loaded with `--plugin-dir` on the same directory, the real `holtz-start` armed mid-session and the next turn's `boundary_check.py` printed `BOUNDARY: confined`, in two separate runs. `holtz-stop` stopped each replica's daemon and restored its settings.
   
   So the plugin does not reproduce it headless. Left: the interactive TUI, and `/remote-control`, active in ed6e1399 from 03:37:00. Driver attached as `drive_plugin.py`.
+- 2026-12-08T16:56Z [claude (8dd7f6ff-fa2d-4374-9997-54ade57ba3bc)] The owner ran the interactive TUI cases, 2026-12-08: Claude Code 2.1.339, holtz 0.170.51 installed, a scratch git repo whose `.claude/settings.local.json` held only `enabledPlugins`, `--permission-mode auto`. Each case armed mid-session, carried a `sandbox_instructions` attachment on the first prompt after `holtz-start`, and printed `BOUNDARY: confined`:
+  
+  - 9d26a082: no remote control, no turn before arming. Armed 16:23:14Z, plain-prompt probe 16:31:25Z.
+  - df6c627b: `/remote-control` active 16:32:13Z, before any turn. Armed 16:32:17Z, plain-prompt probe 16:32:22Z.
+  - ec28a692: a Bash turn before arming (the probe, `no-daemon` at 16:39:46Z). Armed 16:39:54Z, plain-prompt probe 16:40:01Z.
+  - 6c5b9992, in ed6e1399's order: `/holtz:holtz` turn first (16:52:46Z), remote control active mid-turn (16:52:52Z), armed 16:53:31Z, `/holtz:holtz` at 16:53:59Z ran the boundary check.
+  
+  The TUI, remote control (before any turn or mid-turn), a Bash turn before arming, and `/holtz:holtz` as the probe each confine. Not reproduced.
+  
+  Correction to the 04:25Z comment: a plugin enabled only through a project's `settings.local.json` loads from the second start in that path. The first start records the local-scope install in `~/.claude/plugins/installed_plugins.json` and loads nothing. Headless, in a fresh repo: start 1's init lists no holtz; start 2's lists holtz and runs its SessionStart hook. The first TUI start in the scratch repo (4d14a02a) did the same, and `holtz-start` reached the model as a prompt. `-p` is not why holtz's hooks were missing.
+  
+  Also checked: be6e916d, where `/plugin` installed holtz 0.170.51 at 03:36:07Z, is its own process; ed6e1399's SessionStart is `startup` at 03:36:11Z, not `clear`. `.claude/.cc-writes` is Claude Code's (the string is in the 2.1.339 binary), and the scratch repo has one too.
+  
+  Untested: tqdm's own folder, and that one process. ed6e1399 is the only observation of the failure; nothing probed the boundary after its second `holtz-start` at 03:40:08Z.
