@@ -7,6 +7,132 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.170.49] - 2026-12-07
+
+_Changes since v0.170.16_
+
+### Notes
+
+**sahjhan is pinned at 0.29.0** (was 0.28.2). From 0.28.3, one lock covers
+a writer's first read of the seal through its last save, renders included,
+and the integrity check waits for it, so parallel audit subagents can file
+findings. From 0.29.0, an event field can name the declared set its values
+come from (holtz uses it to refuse a lens outside `[sets.perspective]`), and
+a render reached through the active-ledger marker names its run.
+
+**A run started on v0.170.16 cannot continue on this release.** This release
+changes `enforcement/trusted-callers.toml`, one of the files sahjhan seals
+when a run starts. Such a run's ledger refuses with `integrity_error` naming
+that file.
+
+### Fixed
+- **enforcement:** name the audited project in STATUS.md and SUMMARY.md
+- **enforcement:** refuse a lens outside the perspective set at the event call
+- **enforcement:** pin sahjhan 0.29.0, which names the run a marker-resolved render belongs to
+- **fix-loop:** teach when to record iteration_complete, which lens completion needs twice
+- **enforcement:** make converge's comments say what its gate list checks
+- **fix-loop:** redraw the convergence diagram to the lens and converge gates
+- **convergence:** leave final_sweep with sweep_dirty before a not-converged iteration boundary
+- **convergence:** run Step 16's resweep inside final_sweep, before converge
+- **enforcement:** deny reads of a subagent's spilled Bash output once it stops
+- **enforcement:** name holtz-stop in the mid-audit daemon-stop denial
+- **enforcement:** holtz-start denies reads of the project's subagent transcripts
+- **enforcement:** let a turn end while the orchestrator's background agents run
+- **enforcement:** say when post_tool_hook drops a tool event's ledger write
+- **contract:** name each writer in ENFORCEMENT-CONTRACT.md as the engine stamps it
+- **enforcement:** record each Read, Write and search once, from post_tool_hook
+- **audit:** Step 6-8 subagents record each finding themselves, from their own ID block
+- **enforcement:** say whether a failed engine call timed out or could not start
+- **coverage:** fail the 80% gate where its summary line says it failed
+- **enforcement:** pass a NotebookEdit's path to PostToolUse hook eval
+- **enforcement:** resolve a ruby script against its -C or -X directory in the script guard
+- **enforcement:** teach the script guard ruby's and node's options that take an argument, measured against each interpreter
+- **enforcement:** read a >| target in the protected-path redirect check
+- **justine:** write her summary as JUSTINE-SUMMARY.md, a name the harness lets a subagent write
+- **enforcement:** step the write scan's tee and sed -i targets over redirections
+- **enforcement:** close the bash write scan's blind spots for wrappers, same-line variables, &> and a glued >
+- **enforcement:** read a Bash line as bash does in _shell_norm, and retire the TDD scan's quote carry
+- **enforcement:** export CLAUDE_PLUGIN_ROOT into the agent's shell from SessionStart
+- **enforcement:** pin sahjhan 0.28.3, which serializes render, seal and verify
+- **post-commit:** leave the coverage badge alone when .coverage predates the source
+- **enforcement:** teach the script guard the python and bash options that take an argument
+- **enforcement:** stop the write scan's quote carry crossing a line or an escaped operator
+- **enforcement:** route the bootstrap's write-target scan through shell_segments
+- **enforcement:** keep quiz_stage arguments out of the bash_command ledger events
+
+### Documentation
+- **readme:** a new lens goes in the registry and in [sets.perspective]
+- **readme:** say the MEDIUM cap limits deferrals and that the stale sweep can stand in after eight rounds
+- **readme:** describe convergence as the converge gate defines it
+- postmortem of the tqdm run-1 audit on v0.170.16
+
+### Infrastructure
+- **store:** attach the approved v0.170.49 release notes; close ho-rd1k5xm and ho-z4x8jgy; start the release
+- **store:** file ho-e4ek1jq, the release; record the owner's approval of the notes and answer on tqdm run 2
+- **store:** ho-rd1k5xm's release-notes draft is untracked again, on the owner's choice
+- **store:** ho-rd1k5xm's handoff: the release-notes draft is reviewed as a git diff
+- **store:** hold ho-rd1k5xm on the owner's review of the redrafted release notes
+- **store:** close ho-3x0j4pv on b188ded and ho-183m4q8 on 4cec72e; refresh ho-nkq5p22's handoff
+- **store:** close ho-k22fh14 on 709a242; close ask ho-j0j2a5k, answered by sahjhan v0.29.0; file ho-3x0j4pv
+- **store:** close ask ho-whmfx2g, answered by sahjhan v0.29.0; file ho-k22fh14, the pin
+- **store:** hold ho-83hj0mk and ho-nkq5p22 on owner questions; rank the sahjhan asks first
+- **store:** close ho-vdpxp8r, the move to meshwork v0.6.0
+- move the meshwork pin to v0.6.0
+- **store:** file ho-rd1k5xm, the release-notes draft, held on asks ho-whmfx2g and ho-j0j2a5k
+- **store:** close ho-pzd5q77 on a9c0913 and the ho-0mp00zf tree
+- **store:** close ho-8ycw2ke on 180b108
+- **store:** close ho-hf99yex on 945839b
+- **store:** close ho-384pnec on 432e689; make it ho-0mp00zf's fifth child on the owner's word
+- **store:** close ho-341g7s6 on 8e845fb; file ho-384pnec (Step 15 item 7 runs iteration_boundary from final_sweep)
+- **store:** make the four convergence defects next session's priority, under ho-0mp00zf
+- **store:** close ho-xegeyr9 on the owner's word
+- **store:** record ho-xegeyr9's README commit; block it on the owner's confirmation line
+- **store:** record ho-xegeyr9's second README pass, still uncommitted for the owner
+- **store:** block ho-xegeyr9 on the owner's review of an uncommitted README draft; file four defects it turned up
+- **store:** close ho-ymzptjh on d7764d2 and 2474baf; hand off ho-nkq5p22 with this session's fixes
+- **store:** close ho-rf7a7cg on c0d5207; record the owner's 2026-11-18 rulings on ho-ymzptjh and the release
+- **store:** block ho-ymzptjh on the owner after d7764d2 built its transcript half
+- **store:** close ho-9yqaepa on 2e51163; file ho-rf7a7cg, the daemon-stop denial still names the unverified `!` escape
+- **store:** close ho-j9e2ngx
+- **store:** close ho-x879ygg
+- **store:** close ho-kzytx3y on a667efc; file ho-j9e2ngx, a tool event's write dropped silently on a timeout
+- **store:** close ho-53afgpb on 3860286
+- **store:** close ho-hgdy3td on e916315
+- **store:** close ho-t7ez9z9 on 2d4c23f
+- **store:** close ho-r1f4swz on 8d982e5
+- **store:** decide twelve of the open rulings on the owner's delegation; file the nine builds they make
+- **store:** hand off ho-nkq5p22, tqdm run 2, with what changed since run 1
+- **store:** close ho-4yjyr8b on 9fbeb24
+- **store:** close ho-5pztkdr on 716ab99; file ho-4yjyr8b, ruby -C/-X move the script's directory
+- **store:** ho-v4915gd ruled keep-permanent and closed; ho-5pztkdr's table is measured, not read from --help
+- **store:** close ho-js2bhr9 on f042e12
+- **store:** close ho-w0gs9mn on c833bf1; start ho-5pztkdr
+- **store:** the 11-17 rulings — ho-w0gs9mn renames Justine's file, ho-5pztkdr's table gets a --help drift test, ho-e7twdah ruled and closed; file ho-js2bhr9
+- **store:** close ho-b93fham on 62f2169
+- **store:** close ho-fbdan5g on b34f6ba; file and start ho-b93fham, tee and sed -i targets across redirections
+- **store:** close ho-wn1ejgh and ho-1cgn9je on a72776f; note its effect on ho-e7twdah and ho-fbdan5g
+- **store:** file ho-wn1ejgh, the bash-exact segmenter ho-hk7fpaw ruled; ho-1cgn9je needs it
+- **store:** the 11-02 sitting — ho-hk7fpaw ruled quote-aware and closed; ho-nkq5p22 no longer needs ho-83hj0mk
+- **store:** hand off ho-w0gs9mn, waiting on the owner's choice of route
+- **store:** two more stand-in occurrences on ho-dp4pn6q
+- **post-commit:** keep the suite's coverage settings out of the badge fixture's subprocesses
+- **store:** file ask ho-whmfx2g to sahjhan; hold ho-183m4q8 on it
+- **store:** close ho-2tnnskn
+- **store:** close ho-5hax9en
+- **fixtures:** reap the test daemon while `daemon stop` waits, not after its 5 s poll
+- **store:** close ho-f859ass; file ho-5hax9en; put the harness's report-file trigger on ho-w0gs9mn
+- **store:** close ho-a2xxt4a and ho-0mvwg8q; carry sahjhan's residual to ho-v4915gd
+- **store:** relate ho-a2xxt4a to ho-jb2pkyj, the coverage rounding ruling
+- **store:** hand off ho-a2xxt4a, started and next in the queue
+- **store:** close ho-ra3qe4q; file ho-1cgn9je and ho-5pztkdr
+- **store:** close ho-2pkvaf3, correct ho-z85jdyn's record
+- **store:** close ho-z85jdyn; file ho-fbdan5g and ho-a2xxt4a
+- **store:** close ho-8d7yrc6, quiz_stage arguments are off the ledger
+- **store:** drop an edgeless id from ho-8d7yrc6's handoff
+- **store:** hand off ho-8d7yrc6, next in the queue
+- **store:** file ho-z4x8jgy, what killed the tqdm run-1 audit
+- **store:** v0.170.16 is released; close ho-t6y4jz0
+
 ## [0.170.16] - 2026-10-20
 
 _Changes since v0.170.15_
