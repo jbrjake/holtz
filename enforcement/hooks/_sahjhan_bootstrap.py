@@ -156,8 +156,8 @@ _SH_OPTION_ARGS = (frozenset({"--init-file", "--rcfile"}), "oO", "-+")
 # shows -F with a value it reads only glued, and does not list -X, which
 # takes one.
 _RUBY_OPTION_ARGS = (
-    frozenset({"--disable", "--dump", "--enable", "--encoding", "--external-encoding",
-               "--internal-encoding"}),
+    frozenset({"--backtrace-limit", "--crash-report", "--disable", "--dump", "--enable",
+               "--encoding", "--external-encoding", "--internal-encoding", "--parser"}),
     "CEIrX", "-",
 )
 _NODE_OPTION_ARGS = (

@@ -749,6 +749,7 @@ _UNLISTED: dict[str, frozenset[str]] = {"ruby": frozenset({"-X"}), "node": froze
 #: Options a two-script probe cannot read on its own, probed again with the
 #: option they need beside them and a value they accept.
 _PROBE_WITH: dict[tuple[str, str], tuple[tuple[str, ...], str]] = {
+    ("ruby", "--backtrace-limit"): ((), "5"),
     ("node", "--allow-fs-read"): (("--permission",), "*"),
     ("node", "--allow-fs-write"): (("--permission", "--allow-fs-read=*"), "/tmp"),
     ("node", "--cpu-prof-dir"): (("--cpu-prof",), "{dir}"),
@@ -777,6 +778,8 @@ _MEASURED_BY_HAND: dict[tuple[str, str], tuple[bool, str]] = {
     ("ruby", "--jit-verbose"): (False, "reads its value only after ="),
     ("ruby", "--jit-max-cache"): (False, "reads its value only after ="),
     ("ruby", "--jit-min-calls"): (False, "reads its value only after ="),
+    ("ruby", "--rjit-call-threshold"): (False, "reads its value only after ="),
+    ("ruby", "--rjit-exec-mem-size"): (False, "reads its value only after ="),
     ("node", "--check"): (False, "checks the script's syntax and exits"),
     ("node", "-c"): (False, "checks the script's syntax and exits"),
     ("node", "--completion-bash"): (False, "prints a completion script and exits"),
@@ -797,9 +800,23 @@ _MEASURED_BY_HAND: dict[tuple[str, str], tuple[bool, str]] = {
     ("node", "--run"): (True, "runs its word as a package.json script; no file runs"),
 }
 
+#: How each interpreter refuses an option it does not have.
+_UNKNOWN_OPTION = {"ruby": "invalid option {}", "node": "bad option: {}"}
+
+#: Options in the guard's tables that an older interpreter refuses as unknown,
+#: with the interpreter they were measured on. Where the installed one refuses
+#: an option, nothing runs whichever way the guard reads it; where it has the
+#: option, it is measured with the rest.
+_MEASURED_ON: dict[tuple[str, str], str] = {
+    ("ruby", "--backtrace-limit"): "ruby 3.3.8",
+    ("ruby", "--crash-report"): "ruby 3.3.8",
+    ("ruby", "--parser"): "ruby 3.3.8",
+}
+
 
 def _probe(interp: str, workdir: str, opt: str) -> str:
-    """'word' if ``opt`` takes the next word, 'none' if not, else what ran."""
+    """'word' if ``opt`` takes the next word, 'none' if not, 'unknown' if the
+    interpreter does not have it, else what ran."""
     ext, _ = _PROBE_SOURCE[interp]
     b, a = os.path.join(workdir, f"b.{ext}"), os.path.join(workdir, f"a.{ext}")
     prefix, word = _PROBE_WITH.get((interp, opt), ((), b))
@@ -813,6 +830,8 @@ def _probe(interp: str, workdir: str, opt: str) -> str:
     except subprocess.TimeoutExpired as exc:
         out = "".join(x.decode() if isinstance(x, bytes) else (x or "")
                       for x in (exc.stdout, exc.stderr))
+    if _UNKNOWN_OPTION[interp].format(opt) in out:
+        return "unknown"
     if _PROBE_B in out:
         return "none"
     if _PROBE_A in out or (word == b and f"b.{ext}" in out):
@@ -857,6 +876,8 @@ class TestTheOptionTablesMatchTheInterpreters:
                 takes = _MEASURED_BY_HAND[(interp, opt)][0]
             else:
                 measured = _probe(interp, str(tmp_path), opt)
+                if measured == "unknown" and (interp, opt) in _MEASURED_ON:
+                    continue
                 if measured not in ("word", "none"):
                     unreadable.append(f"{opt}: {measured}")
                     continue
@@ -867,7 +888,9 @@ class TestTheOptionTablesMatchTheInterpreters:
                              f"word; the guard {'reads' if guarded else 'does not read'} it so")
         assert not unreadable, (
             f"{interp}: no probe could tell whether these take the next word; measure "
-            "them and add each to _PROBE_WITH or _MEASURED_BY_HAND:\n  " + "\n  ".join(unreadable)
+            "them and add each to _PROBE_WITH or _MEASURED_BY_HAND, or, for one this "
+            f"{interp} does not have ('unknown'), to _MEASURED_ON with the interpreter it "
+            "was measured on:\n  " + "\n  ".join(unreadable)
         )
         assert not wrong, f"{interp}: the guard's table is wrong:\n  " + "\n  ".join(wrong)
 
