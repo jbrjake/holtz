@@ -7,36 +7,35 @@ seq: 30
 needs: [ho-f859ass, ho-8d7yrc6, ho-e4ek1jq]
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#p1--before-functional-testing
-status: open
+status: blocked
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-170-15.md /^- 2026-\d\d-\d\d owner confirmed/
-relates: [ho-83hj0mk, ho-whmfx2g]
-blocked-reason:
-handoff: | # 2026-12-09T19:11Z claude (90b3354c-5e0a-422d-890d-57b5d4eceb16)
-  Run 2 (tqdm, holtz 0.170.51 with the owner's local
-  workaround) is a failed run on the owner's ruling of
-  2026-12-09 (comment): the owner had to ask the tqdm
-  session why it was still working MEDIUM and LOW findings.
-  It went through Steps 0-9 and 13 fix-loop windows. Open
-  findings fell every window (218 -> 74; CRITICAL+HIGH
-  53 -> 0 by 2026-12-09T01:54Z), but Step 14 never started:
-  no `iteration_complete`, `quiz_posed` or `lens_rotate`,
-  and STATUS.md reads `Perspectives (0/13)`.
+relates: [ho-83hj0mk, ho-whmfx2g, ho-mprnsxf, ho-g25jwmk]
+blocked-reason: a question for the director
+director-question: "The tqdm run converged and finalized on 2026-12-23. On 2026-12-09 you ruled it a failed run, because you had to ask it why it was not moving on to the lenses. Does it now count as the end-to-end audit this task asks for, or do you want another run once the bugs it found are fixed?"
+handoff: | # 2026-12-23T15:55Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
+  tqdm run 2 (holtz 0.170.51 with the owner's local workaround) converged
+  on 2026-12-23T04:47Z and finalized at 15:38Z. The owner ruled it a
+  failed run on 2026-12-09, because they had to ask the session why it was
+  still fixing MEDIUM and LOW findings. Whether converging changes that,
+  or another run is owed, is the question this task is held on. The
+  owner's word in session closes it; write it as the dated line the verify
+  reads.
   
-  Defects it exposed: ho-9sszgx6 (Step 0) and ho-c3wabwr
-  (fix loop). The latter holds ho-jrx4g3e, the cause of
-  the failure (no taught hand-over from Step 10 to Step 14),
-  and ho-3y80056 (`**Project:** holtz` in STATUS.md).
-  Whether the next attempt waits on them is the owner's
-  call; ask before adding `needs` edges.
+  What the run drove, from its ledger
+  (`~/Documents/3rd-party-code/tqdm/docs/holtz/runs/1/ledger.jsonl`):
   
-  Still owed by a run, none of them driven: #73's quiz path
-  (posed only in a Step 14 lens sweep), W11's real
-  `enforcement_merge`, and W07's `fix_commit` escape. Run
-  2's ledger has not been checked for W11 or W07. What
-  v0.170.51 changed against run 1's postmortem, by commit:
-  this task's handoff at 1b1939e. Closes on a dated line
-  the owner appends.
+  - GitHub #73's quiz path: 13 `quiz_posed`, 13 `quiz_answered`, 13 lenses
+  completed. That is the evidence #73 was left open for. Closing the
+  GitHub issue is the owner's word to give.
+  - `fix_commit` passed its real gates 198 times against a real daemon.
+  Whether one of those was the escape W07 / item 3 means is not checked.
+  - W11 / item 42, a real per-actor `enforcement_merge`: not checked. The
+  ledger does not record that call, so look in the transcripts.
+  
+  What it exposed: ho-9sszgx6 (Step 0), ho-c3wabwr (fix loop) and
+  ho-mprnsxf (the finish, GitHub #91), none fixed yet. The transcript
+  analysis is ho-g25jwmk.
 ---
 No audit has run end to end on this release; the release notes say so under
 "known gaps". P1's band is "before functional testing", and that run is still
@@ -79,6 +78,9 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-08T03:26Z handoff by claude (7c031498-e8e3-4931-b087-47fedddf2953)
 - 2026-12-09T19:11Z handoff by claude (90b3354c-5e0a-422d-890d-57b5d4eceb16)
 - 2026-12-09T19:11Z handoff by claude (90b3354c-5e0a-422d-890d-57b5d4eceb16)
+- 2026-12-23T15:55Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
+- 2026-12-23T15:55Z open→blocked — a question for the director: The tqdm run converged and finalized on 2026-12-23. On 2026-12-09 you ruled it a failed run, because you had to ask it why it was not moving on to the lenses. Does it now count as the end-to-end audit this task asks for, or do you want another run once the bugs it found are fixed?
+- 2026-12-23T15:55Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.
@@ -88,3 +90,4 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-08T01:10Z [claude (5e46e032-e6d9-40c8-9dbd-47a280e79997)] director, asked "What does tqdm audit run 2 wait on: the next release (one carrying dev at or after 2474baf), or something else? It closes on a dated line you append to its file.": "ok i'm good now with the readme and release notes. commit the readme. leave the release notes as is. next session we'll cut a release so we can get this tested in tqdm."
 - 2026-12-08T19:26Z [claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)] Owner, 2026-12-08, in session, verbatim, choosing option A for tqdm run 2 (continue on 0.170.51 with a local workaround in tqdm: .gitignore `/docs/` → `/docs/*` + `!/docs/holtz/` marked assume-unchanged, HOLTZ_LINT in tqdm's .claude/settings.json env, restart): "ok. going with A. gitignore updated, settings added, claude restarted, ran holtz. we shall see. we do need to fix the bugs though..." Run 2 therefore exercises the fix loop with that workaround in place, not 0.170.51 as shipped.
 - 2026-12-09T19:11Z [claude (90b3354c-5e0a-422d-890d-57b5d4eceb16)] Owner, 2026-12-09, in session, verbatim, after asking the tqdm session why it was still fixing MEDIUM and LOW findings with 0 of 13 lenses passed: "i asked the session why it's doing this, so it will probably finish up now, but from your perspective this should be considered a failed run because i should never need to prompt like this" Run 2 is a failed run on that word. The cause filed so far: ho-jrx4g3e (no taught hand-over from Step 10 to Step 14), under ho-c3wabwr.
+- 2026-12-23T15:55Z [claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)] Owner, 2026-12-23, in session, verbatim: "the tqdm run converged. it filed some github issues. sync them into meshwork tasks and cue up a task for the next session to be focused on analyzing the session transcripts looking for other things to improve." The issues are GitHub #90 (ho-59r68me) and #91 (ho-mprnsxf); the analysis is ho-g25jwmk.
