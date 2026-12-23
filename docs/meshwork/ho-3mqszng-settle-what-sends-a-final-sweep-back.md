@@ -2,7 +2,7 @@
 id: ho-3mqszng
 title: Settle what sends a final sweep back
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-96d8n26
 seq: 51
 relates: [ho-341g7s6]
 verify: lacks skills/holtz/references/phase-convergence.md /If it filed any finding/

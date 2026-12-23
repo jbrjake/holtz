@@ -2,7 +2,7 @@
 id: ho-rhq909x
 title: Key hardening batches on files and give the second commit a way out
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-96d8n26
 seq: 49
 relates: [ho-haspcw2]
 verify: contains tests/test_hardening_batch.py /def test_[a-z0-9_]*prose_location/

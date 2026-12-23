@@ -2,7 +2,7 @@
 id: ho-2begf18
 title: Settle when a stale sweep is owed and teach only that
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-epbm8fs
 seq: 34
 verify: contains tests/test_stale_sweep.py /def test_[a-z0-9_]*cadence_matches_the_gate/
 docs:

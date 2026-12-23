@@ -2,7 +2,7 @@
 id: ho-51njbp2
 title: Let a stale-sweep agent work past the 16-command block
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 61
 relates: [ho-2begf18]
 verify: contains tests/test_subagent_contract_consistency.py /def test_[a-z0-9_]*sweep_agent_resync/

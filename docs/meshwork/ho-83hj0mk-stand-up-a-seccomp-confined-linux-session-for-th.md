@@ -11,6 +11,7 @@ created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-83hj0mk-stand-up-a-seccomp-confined-linux-session-for-th.md /^- 2026-\d\d-\d\d owner confirmed/
 blocked-reason:
 needs: [ho-nkq5p22]
+parent: ho-btsj8aa
 handoff: | # 2026-12-23T15:59Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
   Kept, and waiting on ho-nkq5p22: the owner ruled on 2026-12-23 that
   seccomp waits until holtz works on a Mac (comment). Working on a Mac

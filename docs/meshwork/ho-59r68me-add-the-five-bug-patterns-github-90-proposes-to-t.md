@@ -10,6 +10,7 @@ docs:
 verify: "all(exists skills/holtz/patterns/string-config-coercion.md, exists skills/holtz/patterns/drop-in-wrapper-divergence.md, exists skills/holtz/patterns/partial-transformation.md, exists skills/holtz/patterns/import-time-optional-integration.md, exists skills/holtz/patterns/sink-format-leak.md, lacks docs/ARCHITECTURE.md /16 bug pattern/)"
 status: open
 created: 2026-12-23T15:55Z
+parent: ho-btsj8aa
 ---
 GitHub: https://github.com/jbrjake/holtz/issues/90, filed 2026-12-23 from tqdm
 run 2. It proposes five patterns the library does not have, each with a full

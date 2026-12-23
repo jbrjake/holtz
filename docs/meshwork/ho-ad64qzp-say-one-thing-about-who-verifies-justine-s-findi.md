@@ -1,0 +1,26 @@
+---
+id: ho-ad64qzp
+title: Say one thing about who verifies Justine's findings at the merge
+category: fixes
+parent: ho-96d8n26
+seq: 47
+relates: [ho-haspcw2]
+verify: contains tests/test_subagent_contract_consistency.py /def test_[a-z0-9_]*merge_verification/
+docs:
+  - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f26-three-files-disagree-on-verifying-justines-findings
+status: open
+created: 2026-12-23T18:40Z
+---
+`phase-audit.md:22` says to confirm each Justine finding against the code before
+it enters the worklist. `phase-merge.md` step 4 says to spot-check 2 or 3.
+`merge-protocol.md:11` says the merge makes no judgement calls. `merge_complete`
+checks none of them. tqdm run 2 promised the first, probed two findings, and went
+on.
+
+Open, the owner's call: which one. Audit precision was good in this run, so the
+cheap rule may be enough.
+
+Done when the files give one rule and a test ties them together.
+
+## log
+- 2026-12-23T18:40Z created

@@ -2,7 +2,7 @@
 id: ho-qh1r52e
 title: Make the lens quiz test the sweep instead of prior knowledge
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-07tawnn
 seq: 30
 verify: contains docs/ARCHITECTURE.md /^#+ .*[Ww]hat the lens quiz proves/
 docs:

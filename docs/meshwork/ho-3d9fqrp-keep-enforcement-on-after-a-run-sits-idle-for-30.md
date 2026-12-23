@@ -2,7 +2,7 @@
 id: ho-3d9fqrp
 title: Keep enforcement on after a run sits idle for 30 minutes
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 16
 relates: [ho-kwfxx7s, ho-fjtbqef]
 verify: "all(lacks enforcement/hooks/stop_hook.py /Consider cleaning up/, contains tests/test_protocol_enforcement.py /def test_[a-z0-9_]*stale_cache_compound_line/)"

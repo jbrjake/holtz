@@ -2,7 +2,7 @@
 id: ho-7ggz4rm
 title: Refuse or record a suite run narrowed by PYTEST_ADDOPTS
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-tk3yh0c
 seq: 14
 relates: [ho-skmgw1p]
 verify: contains tests/test_verify_suite.py /def test_[a-z0-9_]*addopts/

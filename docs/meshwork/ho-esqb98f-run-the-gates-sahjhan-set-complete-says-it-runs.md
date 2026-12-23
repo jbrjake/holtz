@@ -2,7 +2,7 @@
 id: ho-esqb98f
 title: Run the gates sahjhan set complete says it runs
 category: asks
-parent: ho-ws1mcvk
+parent: ho-07tawnn
 to: sahjhan
 relates: [ho-6psdjah]
 seq: 1

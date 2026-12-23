@@ -2,7 +2,7 @@
 id: ho-cft30p1
 title: Stop losing green suite runs to how the command was typed
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-tk3yh0c
 seq: 42
 verify: contains tests/test_recorded_command_shapes.py /def test_[a-z0-9_]*names_the_pipe/
 docs:

@@ -10,6 +10,7 @@ docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#tqdm-run-2-on-v017051-postmortem
 status: open
 created: 2026-12-23T18:06Z
+parent: ho-btsj8aa
 ---
 Umbrella for the defects found by reading all 28 sessions of tqdm run 2 (holtz
 0.170.51, sahjhan 0.29.0). One child per defect; the evidence is in the linked

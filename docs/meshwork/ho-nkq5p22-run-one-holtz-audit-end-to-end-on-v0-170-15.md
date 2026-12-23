@@ -12,7 +12,8 @@ created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-170-15.md /^- 2026-\d\d-\d\d owner confirmed/
 relates: [ho-83hj0mk, ho-whmfx2g, ho-mprnsxf, ho-g25jwmk, ho-qh1r52e, ho-ws1mcvk]
 blocked-reason:
-handoff: | # 2026-12-23T18:07Z claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
+parent: ho-btsj8aa
+handoff: | # 2026-12-23T18:40Z claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
   Another run is owed. The owner ruled on 2026-12-23 that tqdm run 2 does
   not count, though it converged: "it got stuck looping for session after
   session until we intervened" (comment). The next run has to reach lens
@@ -23,7 +24,7 @@ handoff: | # 2026-12-23T18:07Z claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
   0), ho-c3wabwr (fix loop) and the three holtz fixes under ho-mprnsxf
   (the finish, GitHub #91). ho-jrx4g3e, under ho-c3wabwr, is the cause of
   the looping. The ask to sahjhan under ho-mprnsxf is not an edge: a run
-  does not need it. The transcripts of run 2 added 28 more under
+  does not need it. The transcripts of run 2 added 34 more under
   ho-ws1mcvk (postmortem:
   docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md); ask the
   owner which of those the run waits for.
@@ -89,6 +90,7 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-23T15:59Z blocked→open — director answered
 - 2026-12-23T15:59Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
 - 2026-12-23T18:07Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
+- 2026-12-23T18:40Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.

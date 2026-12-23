@@ -2,7 +2,7 @@
 id: ho-1kdcekx
 title: Have each fixer check that its worktree starts from the audited branch
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-epbm8fs
 seq: 20
 verify: contains tests/test_fix_loop_worktree_merge.py /def test_[a-z0-9_]*starts_from_the_audited_branch/
 docs:

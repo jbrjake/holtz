@@ -2,7 +2,7 @@
 id: ho-924z5nk
 title: Tell the fix loop when to redesign instead of patching again
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-epbm8fs
 seq: 38
 verify: contains skills/holtz/references/phase-fix-loop.md /same (fix )?commit/
 docs:

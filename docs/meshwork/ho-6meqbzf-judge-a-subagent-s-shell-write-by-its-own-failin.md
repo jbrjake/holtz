@@ -2,7 +2,7 @@
 id: ho-6meqbzf
 title: Judge a subagent's shell write by its own failing test
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 18
 verify: contains tests/test_bash_source_write_gate.py /def test_[a-z0-9_]*subagent_own_evidence/
 docs:

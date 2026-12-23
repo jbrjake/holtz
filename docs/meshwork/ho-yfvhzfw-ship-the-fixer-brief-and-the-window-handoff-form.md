@@ -2,7 +2,7 @@
 id: ho-yfvhzfw
 title: Ship the fixer brief and the window handoff format
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-epbm8fs
 seq: 64
 needs: [ho-1kdcekx, ho-z0nkgd6, ho-cft30p1]
 verify: "all(exists skills/holtz/references/fixer-brief.md, exists skills/holtz/references/window-handoff.md)"

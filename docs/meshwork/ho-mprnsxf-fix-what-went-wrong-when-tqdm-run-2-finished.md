@@ -11,6 +11,7 @@ docs:
 verify: children done
 status: open
 created: 2026-12-23T15:55Z
+parent: ho-btsj8aa
 ---
 GitHub: https://github.com/jbrjake/holtz/issues/91, filed 2026-12-23 from tqdm
 run 2 (holtz 0.170.51, sahjhan 0.29.0). The run reached `converged` at 2026-12-23T04:47:28Z and `finalized` at 15:38:16Z.

@@ -2,7 +2,7 @@
 id: ho-mhjja4c
 title: Stop the script guard reading a redirect or a set variable as a script
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 62
 verify: contains tests/test_bootstrap_read_guard.py /def test_[a-z0-9_]*redirect_is_not_a_script/
 docs:

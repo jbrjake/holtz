@@ -2,7 +2,7 @@
 id: ho-zj39yj6
 title: Let an audit finalize without waiting on a GitHub issue
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-96d8n26
 seq: 52
 relates: [ho-mprnsxf]
 verify: contains enforcement/events.toml /submitted\|no_new_patterns\|declined_by_user\|staged/

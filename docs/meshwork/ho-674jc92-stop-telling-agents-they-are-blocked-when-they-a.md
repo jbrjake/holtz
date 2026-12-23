@@ -2,7 +2,7 @@
 id: ho-674jc92
 title: Stop telling agents they are blocked when they are not
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 59
 verify: contains tests/test_deny_message_quality.py /def test_[a-z0-9_]*advisory_never_says_blocked/
 docs:

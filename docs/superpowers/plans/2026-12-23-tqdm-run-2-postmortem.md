@@ -340,6 +340,45 @@ reading about 100,000 characters, much of it history. Some invented rules cost
 time (skip the suite record; an extra full run), and the knowledge does not
 reach the next project.
 
+## F26 Three files disagree on verifying Justine's findings
+
+`phase-audit.md:22` wants each one confirmed against the code before the merge.
+`phase-merge.md` step 4 wants 2 or 3 spot-checked. `merge-protocol.md:11` wants
+no judgement calls. `merge_complete` checks none of these. The orchestrator said
+it would verify each (`b60cfa86` L1960) and, by its reader's count, probed two.
+
+## F27 The context limit has two values
+
+`SKILL.md:236` sets about 300K tokens; `phase-fix-loop.md:260` sets 60% of the
+window. The six windows whose readers measured it ended between 313K and 421K.
+
+## F28 A test-only finding cannot follow the Fast Path
+
+`step-10-fix-loop.md:53` starts "Write failing test. Verify it fails", for
+`test/*` findings too. A missing test for correct code passes when written. The
+run closed 65 `test/*` findings, and invented a rule that the test must fail on a
+mutant. `test_failed_before_fix` has no way to say so.
+
+## F29 The impact graph froze on the second day
+
+`docs/holtz/impact-graph.json` was last written 2026-12-09 06:34Z.
+`update_risk`, which `impact-graph-operations.md:107` wants after each fix, was
+never run, and all 195 nodes ended at risk 0. 559 commands queried that graph for
+a blast radius, the last on 2026-12-23.
+
+## F30 The primer loses the state when the machine is busy
+
+`sahjhan status` gets 5 seconds (`primer.py:192`). It timed out 62 times in 14
+sessions while agents ran test suites, and the orchestrator was told "Protocol
+state is unknown". No harm was found.
+
+## F31 fix_commit misnames an unknown id
+
+Its first gate (`transitions.toml:144`) asks for a `user_reachable` finding, and
+no gate asks whether the finding exists. A fixer passed a commit hash, was told
+"only user_reachable findings are fix-loop eligible" (`5be8bfbf` L365), and took
+its finding to be graded wrong.
+
 ## What held
 
 - **The tree hash on `suite_green`.** No unrecorded or stale green was
@@ -377,7 +416,8 @@ reach the next project.
 
 ## Tasks
 
-Umbrella ho-ws1mcvk.
+Umbrella ho-ws1mcvk, in five groups by area. `meshwork tree ho-btsj8aa` prints it
+with the rest of the open work.
 
 | Failure | Task |
 |---|---|
@@ -406,3 +446,9 @@ Umbrella ho-ws1mcvk.
 | F23 | Let a stale-sweep agent past the 16-command block (ho-51njbp2) |
 | F24 | Stop the script guard reading a redirect as a script (ho-mhjja4c) |
 | F25 | Ship the fixer brief and the window handoff format (ho-yfvhzfw) |
+| F26 | Say one thing about who verifies Justine's findings (ho-ad64qzp) |
+| F27 | Give the orchestrator one context limit (ho-353j02s) |
+| F28 | Teach how a test-only finding is shown failing first (ho-vrmea6b) |
+| F29 | Keep the impact graph current, or stop relying on it (ho-wj3a708) |
+| F30 | Keep the primer from losing the state when the machine is busy (ho-a5c4885) |
+| F31 | Say when `fix_commit` is given an id nobody filed (ho-j1014wq) |

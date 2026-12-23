@@ -2,7 +2,7 @@
 id: ho-eyqqmc0
 title: Make verify_suite's affected scope narrow
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-tk3yh0c
 seq: 41
 verify: "all(contains tests/test_verify_suite.py /def test_[a-z0-9_]*python_files/, contains tests/test_verify_suite.py /def test_[a-z0-9_]*worktree_graph/)"
 docs:

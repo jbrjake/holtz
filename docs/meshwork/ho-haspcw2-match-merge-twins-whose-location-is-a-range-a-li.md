@@ -2,7 +2,7 @@
 id: ho-haspcw2
 title: "Match merge twins whose location is a range, a list or prose"
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-96d8n26
 seq: 44
 verify: contains tests/test_merge_punchlists.py /def test_[a-z0-9_]*location_list/
 docs:

@@ -2,7 +2,7 @@
 id: ho-74y3ak5
 title: Give the amplification breaker an input after round 8
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-epbm8fs
 seq: 36
 relates: [ho-2begf18, ho-924z5nk]
 verify: contains tests/test_amplification_breaker.py /def test_[a-z0-9_]*after_round_eight/

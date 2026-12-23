@@ -2,7 +2,7 @@
 id: ho-svy8gkj
 title: Teach the sweep brief what the quiz hook requires
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-07tawnn
 seq: 32
 needs: [ho-qh1r52e]
 verify: "contains skills/holtz/references/phase-fix-loop.md /LENS: /"

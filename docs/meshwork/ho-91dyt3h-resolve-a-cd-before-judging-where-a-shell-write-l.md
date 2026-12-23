@@ -2,7 +2,7 @@
 id: ho-91dyt3h
 title: Resolve a cd before judging where a shell write lands
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 46
 relates: [ho-6meqbzf]
 verify: contains tests/test_bash_source_write_gate.py /def test_[a-z0-9_]*after_cd/

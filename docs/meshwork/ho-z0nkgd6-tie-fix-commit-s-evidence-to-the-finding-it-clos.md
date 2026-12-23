@@ -2,7 +2,7 @@
 id: ho-z0nkgd6
 title: Tie fix_commit's evidence to the finding it closes
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-tk3yh0c
 seq: 22
 verify: contains tests/test_enforcement_predicates.py /def test_[a-z0-9_]*evidence_names_the_finding/
 docs:

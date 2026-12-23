@@ -10,6 +10,7 @@ discovered-from: ho-nkq5p22
 relates: [ho-nkq5p22]
 status: open
 created: 2026-12-08T04:19Z
+parent: ho-btsj8aa
 ---
 tqdm run 2 (holtz 0.170.51, Claude Code 2.1.339, macOS) stopped at Step 0
 twice before reaching `run_start`: first `BOUNDARY: exposed` after a

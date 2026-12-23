@@ -2,7 +2,7 @@
 id: ho-vcsset2
 title: Send interpreter writes to source through the TDD gate
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 24
 relates: [ho-6meqbzf]
 verify: contains tests/test_bash_source_write_gate.py /def test_[a-z0-9_]*interpreter_heredoc/

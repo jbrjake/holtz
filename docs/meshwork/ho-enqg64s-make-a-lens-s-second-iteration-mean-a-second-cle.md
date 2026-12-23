@@ -2,7 +2,7 @@
 id: ho-enqg64s
 title: Make a lens's second iteration mean a second clean sweep
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-07tawnn
 seq: 28
 relates: [ho-pzd5q77, ho-6psdjah]
 verify: contains tests/test_lens_scoped_completion.py /def test_[a-z0-9_]*iteration_spacing/

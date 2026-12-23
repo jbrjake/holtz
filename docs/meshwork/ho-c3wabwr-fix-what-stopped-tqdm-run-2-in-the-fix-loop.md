@@ -10,6 +10,7 @@ discovered-from: ho-nkq5p22
 relates: [ho-nkq5p22, ho-9sszgx6]
 status: open
 created: 2026-12-08T19:18Z
+parent: ho-btsj8aa
 ---
 tqdm run 2 (holtz 0.170.51, Claude Code 2.1.339, macOS) finished Steps 0-9 in
 session b60cfa86 (17:07-17:52Z, 2026-12-08): 218 open findings, merge done,

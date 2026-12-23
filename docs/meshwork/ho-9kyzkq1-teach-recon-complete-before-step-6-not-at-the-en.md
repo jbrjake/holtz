@@ -2,7 +2,7 @@
 id: ho-9kyzkq1
 title: "Teach recon_complete before Step 6, not at the end of it"
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-96d8n26
 seq: 21
 verify: contains tests/test_taught_gate_lists.py /def test_[a-z0-9_]*recon_complete_precedes/
 docs:

@@ -2,7 +2,7 @@
 id: ho-gax737z
 title: Recognise the sahjhan path the primer prints
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 26
 verify: contains tests/test_tdd_courier.py /def test_[a-z0-9_]*platform_binary_name/
 docs:

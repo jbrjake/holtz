@@ -2,7 +2,7 @@
 id: ho-wa390rv
 title: Write the sandbox settings file atomically
 category: fixes
-parent: ho-ws1mcvk
+parent: ho-zbavnmz
 seq: 54
 verify: contains tests/test_sandbox_control.py /def test_[a-z0-9_]*atomic/
 docs:
