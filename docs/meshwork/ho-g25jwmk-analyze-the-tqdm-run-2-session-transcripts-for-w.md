@@ -10,7 +10,7 @@ docs:
 verify: "all(exists docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md, contains docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md /^Sessions read: 28 of 28/)"
 status: open
 created: 2026-12-23T15:55Z
-handoff: | # 2026-12-23T15:55Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
+handoff: | # 2026-12-23T15:59Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
   Nothing is analyzed yet. What follows is a count of the ledger, a list
   of the prompts typed, and leads from the tqdm sessions' own notes. I
   read the four notes in full and none of the transcripts.
@@ -28,10 +28,12 @@ handoff: | # 2026-12-23T15:55Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
   The owner typed `/holtz:holtz` once per window and steered once:
   2026-12-09T19:09Z in `de86682f`, "why are you refraining from proceeding
   with lenses? very confused why you have decided to loop." The cause is
-  filed (ho-jrx4g3e). The other typed prompts are "it's filed", "stopped"
-  and "yes" at the end of `35992d8f`, and a mistyped `/clear`. Sessions
-  through 2026-12-15 ran Opus 5.5 on Claude Code 2.1.339; the last five
-  ran Opus 5.6 on 2.1.354. Compare like with like.
+  filed (ho-jrx4g3e). On 2026-12-23 the owner ruled that the run still
+  does not count, because of that looping. The other typed prompts are
+  "it's filed", "stopped" and "yes" at the end of `35992d8f`, and a
+  mistyped `/clear`. Sessions through 2026-12-15 ran Opus 5.5 on Claude
+  Code 2.1.339; the last five ran Opus 5.6 on 2.1.354. Compare like with
+  like.
   
   Leads from the notes. Each is the tqdm agent's account, not a finding;
   confirm it in a transcript and in the code before filing.
@@ -66,6 +68,13 @@ handoff: | # 2026-12-23T15:55Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
   10. `gh` does not work inside the sandbox, so Step 18 stops until the
   user files the issue. The run sat converged from 04:47Z to 15:38Z; how
   much of that was this, and how much was night, is in `35992d8f`.
+  
+  11. This one is from the ledger, not the notes. All 13 lens quizzes
+  passed on the first try with a perfect score, and 11 of the 13 were
+  answered within 7 seconds of being posed. The answers came from what the
+  sweep already held. Does the quiz test that the sweep re-read the code,
+  or can the questions be answered without it? Read the questions and
+  answers in the sweep agents' transcripts.
   
   The notes are what the agent noticed. Look also for what it did not:
   gates that passed on weak evidence, instructions read and not followed,
@@ -113,3 +122,4 @@ its task, and the owner has been told the defects in plain words.
 - 2026-12-23T15:55Z created
 - 2026-12-23T15:55Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
 - 2026-12-23T15:55Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
+- 2026-12-23T15:59Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
