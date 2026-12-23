@@ -1,0 +1,27 @@
+---
+id: ho-zj39yj6
+title: Let an audit finalize without waiting on a GitHub issue
+category: fixes
+parent: ho-ws1mcvk
+seq: 52
+relates: [ho-mprnsxf]
+verify: contains enforcement/events.toml /submitted\|no_new_patterns\|declined_by_user\|staged/
+docs:
+  - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f15-finalize-waits-for-a-person
+status: open
+created: 2026-12-23T18:06Z
+---
+`finalize` needs `pattern_contribution_complete`. The protocol's Tier 3 stages
+the pattern files for the user, and the event has no outcome for it. `gh` cannot
+verify certificates in the sandbox holtz arms. tqdm run 2 sat converged for 10 h
+51 min over this.
+
+Open, the owner's call: a `staged` outcome that lets the run finish and names the
+files in the last message (this verify assumes it), or moving Step 18 after
+`finalize`.
+
+Done when a converged run with new patterns and no working `gh` reaches
+`finalized` without a question.
+
+## log
+- 2026-12-23T18:06Z created

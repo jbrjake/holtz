@@ -1,0 +1,31 @@
+---
+id: ho-3d9fqrp
+title: Keep enforcement on after a run sits idle for 30 minutes
+category: fixes
+parent: ho-ws1mcvk
+seq: 16
+relates: [ho-kwfxx7s, ho-fjtbqef]
+verify: "all(lacks enforcement/hooks/stop_hook.py /Consider cleaning up/, contains tests/test_protocol_enforcement.py /def test_[a-z0-9_]*stale_cache_compound_line/)"
+docs:
+  - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f2-enforcement-switches-off-after-a-30-minute-break
+status: open
+created: 2026-12-23T18:06Z
+---
+After 30 minutes without a sahjhan command the cache is stale and the TDD gate,
+commit gate, bash guard, event recording and Stop block all stand down.
+`protocol_tracker.py:516` returns on a stale cache before the
+`contains_sahjhan_cmd` branch (`:541`), so a resume typed as part of a longer
+shell line does not bring them back. In tqdm run 2 that left 86, 96 and 110 Bash
+calls unrecorded after three resumes.
+
+`stop_hook.py:193` tests freshness before it looks for running agents, and tells
+the user to consider deleting `docs/holtz/.sahjhan/`, the live audit. It did so
+six times on a live or just-converged run.
+
+Done when a sahjhan command inside a compound line refreshes a stale cache; the
+Stop hook, on a stale cache with agents running, says what it says on a fresh
+one; and no hook message suggests deleting audit state. Editing a daemon-calling
+hook needs `scripts/hash-trusted-callers.sh`.
+
+## log
+- 2026-12-23T18:06Z created

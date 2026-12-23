@@ -1,0 +1,30 @@
+---
+id: ho-vcsset2
+title: Send interpreter writes to source through the TDD gate
+category: fixes
+parent: ho-ws1mcvk
+seq: 24
+relates: [ho-6meqbzf]
+verify: contains tests/test_bash_source_write_gate.py /def test_[a-z0-9_]*interpreter_heredoc/
+docs:
+  - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f3-the-shell-write-tdd-gate-judges-the-wrong-actor-and-misses-most-writes
+status: open
+created: 2026-12-23T18:06Z
+---
+`_bash_write_targets` sees redirects, `tee` and `sed -i`. It returns `[]` for a
+`python3 - <<EOF` heredoc that opens a source file for writing, for `perl -pi`
+and for `patch`. Four source fixes in tqdm run 2 went in that way with no
+`tdd_evidence`, and `fix_commit` does not ask for it.
+
+A static reader cannot catch every interpreter write. The protected-path check
+already reads interpreter bodies for managed files; see how far that carries.
+The other half may be a `fix_commit` gate on this finding's `tdd_evidence`,
+which needs no parsing.
+
+Open, the owner's call: which half, or both.
+
+Done when the named test drives a heredoc write to source with no failing test
+and finds it stopped, at the write or at `fix_commit`.
+
+## log
+- 2026-12-23T18:06Z created

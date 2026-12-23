@@ -1,0 +1,32 @@
+---
+id: ho-enqg64s
+title: Make a lens's second iteration mean a second clean sweep
+category: fixes
+parent: ho-ws1mcvk
+seq: 28
+relates: [ho-pzd5q77, ho-6psdjah]
+verify: contains tests/test_lens_scoped_completion.py /def test_[a-z0-9_]*iteration_spacing/
+docs:
+  - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f5-two-clean-iterations-need-not-be-clean-or-apart
+status: open
+created: 2026-12-23T18:06Z
+---
+Two faults in one gate pair (`transitions.toml:538-539`), plus a Stop hook that
+punishes the wait.
+
+- The count takes any two `iteration_complete` rows. In tqdm run 2 every lens
+  recorded both with the sweep's findings open. `phase-fix-loop.md:242` says fix
+  them first; `:250` says a lens is clean with MEDIUM and LOW open.
+- `min_elapsed` measures from the last iteration, not between the two, so it is
+  met by sleeping and blocks sweeps that were half an hour apart.
+- `stop_hook.py:85` counts only `subagent` tasks as work in flight, so a turn
+  cannot end on a background timer.
+
+Open, the owner's call: what "clean" means for an iteration, and whether the
+timer goes once an iteration is tied to a sweep.
+
+Done when two back-to-back records do not satisfy the gate, two real sweeps need
+no sleep, and lines 242 and 250 agree.
+
+## log
+- 2026-12-23T18:06Z created

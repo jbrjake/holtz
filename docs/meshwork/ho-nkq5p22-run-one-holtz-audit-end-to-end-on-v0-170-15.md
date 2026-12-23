@@ -10,9 +10,9 @@ docs:
 status: open
 created: 2026-10-20T19:35Z
 verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-170-15.md /^- 2026-\d\d-\d\d owner confirmed/
-relates: [ho-83hj0mk, ho-whmfx2g, ho-mprnsxf, ho-g25jwmk]
+relates: [ho-83hj0mk, ho-whmfx2g, ho-mprnsxf, ho-g25jwmk, ho-qh1r52e, ho-ws1mcvk]
 blocked-reason:
-handoff: | # 2026-12-23T15:59Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
+handoff: | # 2026-12-23T18:07Z claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
   Another run is owed. The owner ruled on 2026-12-23 that tqdm run 2 does
   not count, though it converged: "it got stuck looping for session after
   session until we intervened" (comment). The next run has to reach lens
@@ -23,8 +23,10 @@ handoff: | # 2026-12-23T15:59Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
   0), ho-c3wabwr (fix loop) and the three holtz fixes under ho-mprnsxf
   (the finish, GitHub #91). ho-jrx4g3e, under ho-c3wabwr, is the cause of
   the looping. The ask to sahjhan under ho-mprnsxf is not an edge: a run
-  does not need it. The transcript analysis, ho-g25jwmk, may add more; ask
-  the owner which of those the run waits for.
+  does not need it. The transcripts of run 2 added 28 more under
+  ho-ws1mcvk (postmortem:
+  docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md); ask the
+  owner which of those the run waits for.
   
   The fixes change files the ledger seals, so the next run is a fresh one
   on a release that carries them, not a continuation.
@@ -33,7 +35,8 @@ handoff: | # 2026-12-23T15:59Z claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
   (`~/Documents/3rd-party-code/tqdm/docs/holtz/runs/1/ledger.jsonl`):
   
   - GitHub #73's quiz path: posed and passed for 13 of 13 lenses. The
-  issue is closed on the owner's word.
+  issue is closed on the owner's word. An agent that read nothing also
+  scored 64 of 64 on those questions (ho-qh1r52e).
   - `fix_commit` passed its real gates 198 times against a real daemon.
   Whether one of those was the escape W07 / item 3 means is not checked.
   - W11 / item 42, a real per-actor `enforcement_merge`: not checked. The
@@ -85,6 +88,7 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-23T15:55Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
 - 2026-12-23T15:59Z blocked→open — director answered
 - 2026-12-23T15:59Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
+- 2026-12-23T18:07Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.
@@ -96,3 +100,4 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-09T19:11Z [claude (90b3354c-5e0a-422d-890d-57b5d4eceb16)] Owner, 2026-12-09, in session, verbatim, after asking the tqdm session why it was still fixing MEDIUM and LOW findings with 0 of 13 lenses passed: "i asked the session why it's doing this, so it will probably finish up now, but from your perspective this should be considered a failed run because i should never need to prompt like this" Run 2 is a failed run on that word. The cause filed so far: ho-jrx4g3e (no taught hand-over from Step 10 to Step 14), under ho-c3wabwr.
 - 2026-12-23T15:55Z [claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)] Owner, 2026-12-23, in session, verbatim: "the tqdm run converged. it filed some github issues. sync them into meshwork tasks and cue up a task for the next session to be focused on analyzing the session transcripts looking for other things to improve." The issues are GitHub #90 (ho-59r68me) and #91 (ho-mprnsxf); the analysis is ho-g25jwmk.
 - 2026-12-23T15:59Z [claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)] director, asked "The tqdm run converged and finalized on 2026-12-23. On 2026-12-09 you ruled it a failed run, because you had to ask it why it was not moving on to the lenses. Does it now count as the end-to-end audit this task asks for, or do you want another run once the bugs it found are fixed?": "no this doesn't count as the successful end to end because it got stuck looping for session after session until we intervened."
+- 2026-12-23T18:07Z [claude (e77145ab-711c-48e1-8f47-f93993ef61ca)] Transcripts of run 2 read, 28 of 28: docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md, 25 failures, umbrella ho-ws1mcvk. Two bear on what this task was to show. GitHub #73's quiz path ran end to end for the first time: 13 posed, 13 passed, 64 of 64 questions. An agent with no tools then scored 64 of 64 on the same questions (F4). And all 13 lenses were completed by a command that checks no gate (F1).
