@@ -820,9 +820,8 @@ def _audit_terminated(cwd: str) -> bool:
     """Return True when the audit in ``cwd`` is terminated (daemon dead).
 
     The guard on MANAGED paths exists to stop Holtz from nuking the ledger
-    mid-run. Once the daemon is dead the ledger is already unwritable — the
-    primer and stop_hook both instruct the user to remove .sahjhan/ as the
-    recovery step, and keeping the guard active traps them in a dead-end.
+    mid-run. Once the daemon has died there is no run left to protect, and
+    keeping the guard active would trap a user who wants the state removed.
 
     An unimportable ``_common`` answers "not terminated", which keeps the
     MANAGED guard **on** — the opposite direction from `_daemon_stop_permitted`

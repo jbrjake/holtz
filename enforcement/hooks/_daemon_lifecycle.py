@@ -9,10 +9,11 @@ PreToolUse hook that:
 - Checks terminated marker (fast path for already-dead audits)
 - Verifies the init-PID daemon is still alive
 - If dead: writes terminated marker, blocks write-path tools
-- Never restarts the daemon — a new daemon has a new key
+- Never restarts the daemon — the user's `holtz-start` does
 
-The daemon holds the HMAC session key exclusively in memory.
-Daemon death = key loss = ledger unwritable = audit is over.
+The daemon holds the lens quiz bank only in memory, and the bank is writable
+only in recon. Without it no further lens can complete, so a run whose daemon
+died is over. The ledger itself is intact, and a new daemon can write to it.
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
+    TERMINATED_MESSAGE,
     _write_terminated_marker,
     audit_data_dir,
     exit_block,
@@ -95,13 +97,7 @@ def main() -> None:
     if os.path.isfile(terminated):
         if _is_recovery_command(event):
             exit_ok("PreToolUse")
-        exit_block(
-            "AUDIT TERMINATED: daemon died — session key lost. "
-            "The audit cannot be completed. A new daemon would have "
-            "a new key and cannot resume this ledger. Check "
-            "/tmp/sahjhan-daemon.log for crash output. "
-            "Disable the plugin with /plugin to restore tool access."
-        )
+        exit_block(TERMINATED_MESSAGE)
 
     # Check init PID
     init_pid = lost_run_pid(cwd)
@@ -109,17 +105,11 @@ def main() -> None:
         # Alive, never tracked, or gone with no run under way.
         exit_ok("PreToolUse")
 
-    # The daemon died holding the run's key. Audit is over.
+    # The daemon died with a run under way. Audit is over.
     _write_terminated_marker(cwd, init_pid, detected_by="_daemon_lifecycle")
     if _is_recovery_command(event):
         exit_ok("PreToolUse")
-    exit_block(
-        f"AUDIT TERMINATED: daemon (PID {init_pid}) died — session key lost, "
-        "ledger unwritable. The audit cannot be completed. A new daemon "
-        "would have a new key and cannot resume this ledger. Check "
-        "/tmp/sahjhan-daemon.log for crash output. "
-        "Disable the plugin with /plugin to restore tool access."
-    )
+    exit_block(f"{TERMINATED_MESSAGE} (Daemon PID {init_pid}.)")
 
 
 if __name__ == "__main__":

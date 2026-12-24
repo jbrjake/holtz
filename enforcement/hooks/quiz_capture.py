@@ -26,13 +26,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from _common import bash_output, exit_ok, exit_warn, read_event  # noqa: E402
-from lens_quiz import verify_answer_freshness  # noqa: E402
-from quiz_vault import (  # noqa: E402
-    append_question,
+from _common import (  # noqa: E402
+    bash_output,
+    exit_ok,
+    exit_warn,
     get_run_number,
-    record_bank_generated,
+    read_event,
 )
+from lens_quiz import verify_answer_freshness  # noqa: E402
+from quiz_vault import append_question, record_bank_generated  # noqa: E402
 
 QUESTION_MARKER = "QUIZ-QUESTION:"
 FINALIZE_MARKER = "QUIZ-BANK-FINALIZE:"

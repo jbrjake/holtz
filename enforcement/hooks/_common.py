@@ -67,17 +67,37 @@ DAEMON_CLEANUP_STATES = {"idle", "finalized", ""}
 SEAL_BROKEN = "config integrity violation"
 
 
-def run_is_over(state: str, config_dir: str) -> str:
-    """What to say about an unfinished run the engine refuses, and the way on.
+#: The two ways a run ends unfinished. A run is sealed to the config it was made
+#: under, and resealing needs the session key, which no hook hands out. The quiz
+#: bank lives only in the daemon's memory and is writable only in recon, and a
+#: lens completes only on a quiz posed from it.
+ENDED_BY_UPDATE = (
+    "holtz's enforcement config has changed since it was created, as an update "
+    "to holtz does, so sahjhan refuses it"
+)
+ENDED_WITH_DAEMON = (
+    "its daemon is gone, and with it the lens quiz answers only the daemon held"
+)
 
-    A run is sealed to the config it was made under, so an update to holtz that
-    changes `enforcement/` ends it. Resealing needs the session key, which no
-    hook hands out, so the only way on is a new run.
-    """
+#: Said by every hook that finds the daemon dead with a run under way.
+TERMINATED_MESSAGE = (
+    "AUDIT TERMINATED: the daemon died during the run, and the lens quiz "
+    "answers only it held are gone, so this run is over. "
+    "Check /tmp/sahjhan-daemon.log for crash output. "
+    "The user types `holtz-start` to arm for the next audit, or `holtz-stop` "
+    "to end here. Tools work again after either."
+)
+
+#: The words `sandbox_control.py` acts on, each a whole prompt.
+ARM_WORD = "holtz-start"
+DISARM_WORD = "holtz-stop"
+
+
+def run_is_over(state: str, config_dir: str, why: str) -> str:
+    """What to say about a run that ended unfinished, and the way on."""
     return (
-        f"This run is over. It stopped in state '{state}', and holtz's "
-        "enforcement config has changed since it was created, as an update to "
-        "holtz does, so sahjhan refuses it. Its ledger stays in "
+        f"This run is over. It stopped in state '{state}', and {why}. Its "
+        "ledger stays in "
         "docs/holtz/runs/. To audit again, archive its documents as SKILL.md's "
         "resume list says, then start the next run: "
         f"`sahjhan --config-dir {config_dir} ledger create --from run N "
@@ -255,7 +275,9 @@ def exit_enforcement_error(
         if SEAL_BROKEN in reason:
             state = read_status_cache_state(cwd)
             finished = state in DAEMON_CLEANUP_STATES
-            reason += "\n\n" + run_is_over(state or "unknown", resolve_config_dir(cwd)[0])
+            reason += "\n\n" + run_is_over(
+                state or "unknown", resolve_config_dir(cwd)[0], ENDED_BY_UPDATE,
+            )
         if is_enforcement_fresh(cache) and not finished:
             if hook_type == "PreToolUse":
                 exit_block(f"ENFORCEMENT DEGRADED: {reason}")
@@ -674,13 +696,48 @@ def nothing_under_way(cwd: str) -> bool:
     """Whether there is neither a live daemon nor a run that needs one.
 
     An audit is `idle` until `run_start` and has nothing left to record once it
-    is `finalized`, so a daemon that is gone in either state took nothing with
-    it. A state that cannot be read counts as a run under way.
+    is `finalized` or the user has ended it, so a daemon that is gone then took
+    nothing with it. A state that cannot be read counts as a run under way.
     """
     pid = _read_init_pid(cwd)
     if pid is not None and _is_process_alive(pid):
         return False
-    return read_status_cache_state(cwd) in DAEMON_CLEANUP_STATES
+    return read_status_cache_state(cwd) in DAEMON_CLEANUP_STATES or run_was_ended(cwd)
+
+
+def get_run_number(cwd: str) -> str:
+    """Current run number from the sahjhan active-ledger marker ('0' if none)."""
+    active_file = os.path.join(audit_data_dir(cwd), "active-ledger")
+    try:
+        with open(active_file, encoding="utf-8") as f:
+            return f.read().strip().replace("run-", "") or "0"
+    except OSError:
+        return "0"
+
+
+def end_run(cwd: str) -> bool:
+    """Record that the run under way is over. False when there is none.
+
+    The user's two words end a run: `holtz-stop` stops its daemon, and
+    `holtz-start` replaces one that died. The ledger still says `recon` or
+    `fix_loop`, so the hooks need telling. The record names the run, so it
+    lapses when `ledger create --activate` makes the next one.
+    """
+    state = read_status_cache_state(cwd)
+    if state is None or state in DAEMON_CLEANUP_STATES or run_was_ended(cwd):
+        return False
+    with open(os.path.join(audit_data_dir(cwd), "ended-run"), "w", encoding="utf-8") as f:
+        f.write(get_run_number(cwd) + "\n")
+    return True
+
+
+def run_was_ended(cwd: str) -> bool:
+    """Whether the active run is the one ``end_run`` recorded."""
+    try:
+        with open(os.path.join(audit_data_dir(cwd), "ended-run"), encoding="utf-8") as f:
+            return f.read().strip() == get_run_number(cwd)
+    except OSError:
+        return False
 
 
 def lost_run_pid(cwd: str) -> int | None:

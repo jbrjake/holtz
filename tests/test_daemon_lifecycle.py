@@ -379,13 +379,9 @@ class TestGraduatedBlocking:
         code, output, _ = run_enforcement_hook("primer.py", primer_event, cwd=str(tmp_path))
         primer_msg = output.get("hookSpecificOutput", {}).get("additionalContext", "")
 
-        # Both must point to /plugin as the primary recovery action
-        assert "/plugin" in lifecycle_msg, (
-            f"_daemon_lifecycle.py message must reference /plugin as recovery. Got: {lifecycle_msg!r}"
-        )
-        assert "/plugin" in primer_msg, (
-            f"primer.py message must reference /plugin as recovery. Got: {primer_msg!r}"
-        )
+        assert lifecycle_msg == primer_msg
+        # Each word alone gives the tools back: test_sandbox_control.py.
+        assert "`holtz-start`" in primer_msg and "`holtz-stop`" in primer_msg, primer_msg
         # Both must reference the daemon log for diagnosis
         assert "sahjhan-daemon.log" in lifecycle_msg, (
             f"_daemon_lifecycle.py must mention daemon log for diagnosis. Got: {lifecycle_msg!r}"

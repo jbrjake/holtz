@@ -46,6 +46,8 @@ from collections.abc import Callable, Iterator
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
+    ARM_WORD,
+    DISARM_WORD,
     HOME_MESSAGE,
     DaemonError,
     _daemon_request,
@@ -53,17 +55,16 @@ from _common import (  # noqa: E402
     _get_daemon_socket_path,
     audit_data_dir,
     boundary_dir,
+    end_run,
     exit_ok,
     exit_prompt_block,
+    lost_run_pid,
     read_event,
     resolve_config_dir,
     socket_unplaceable,
 )
 from _protocol_cache import BOUNDARY_REFUSED  # noqa: E402
 from _resolve import ensure_sahjhan  # noqa: E402
-
-ARM_WORD = "holtz-start"
-DISARM_WORD = "holtz-stop"
 
 _DAEMON_LOG = "/tmp/sahjhan-daemon.log"
 _SETTINGS_REL = os.path.join(".claude", "settings.local.json")
@@ -492,6 +493,15 @@ def arm(cwd: str, transcript_path: str | None = None) -> str:
 
     sock_path = _get_daemon_socket_path(cwd)
 
+    # RULED (Jon, 2026-12-24): a run whose daemon died is over, and arming is
+    # for the next one. Before the new PID is recorded, which is what says the
+    # old daemon died, and before the marker that says so is cleared.
+    ended = False
+    marked = os.path.isfile(os.path.join(audit_data_dir(cwd), "terminated"))
+    if marked or lost_run_pid(cwd) is not None:
+        ended = end_run(cwd)
+        _clear_audit_markers(cwd)
+
     if _needs_init(cwd):
         try:
             init = subprocess.run(  # noqa: S603
@@ -540,6 +550,10 @@ def arm(cwd: str, transcript_path: str | None = None) -> str:
         "HOLTZ ARMED. The agent's shell is sandboxed and cannot reach the "
         f"daemon socket ({sock_path}); hooks, which run outside the sandbox, "
         "still can.\n"
+        + (
+            "  • The last audit's daemon died partway, so that run is over. Its "
+            "ledger is still in docs/holtz/runs/.\n" if ended else ""
+        )
         + transcripts
         + "  • Start the audit with /holtz.\n"
         "  • Every session in this project stays sandboxed until you type "
@@ -583,13 +597,14 @@ def disarm(cwd: str) -> str:
             f"protects against. Check {_DAEMON_LOG} and type holtz-stop again."
         )
 
+    end_run(cwd)
     _clear_audit_markers(cwd)
     _restore_settings(cwd)
     return (
         "HOLTZ STOPPED. The daemon is down and the sandbox settings are back "
         "the way they were — this project is yours again.\n"
-        "  The session key died with the daemon, so the audit it was holding "
-        "is over; a new daemon has a new key and cannot resume that ledger. "
+        "  The lens quiz answers went with the daemon, so an audit that was "
+        "under way is over. Its ledger is still in docs/holtz/runs/. "
         "To pause an audit and come back to it, use `sahjhan transition "
         "pause` / `resume` instead, which keep the daemon alive."
     )

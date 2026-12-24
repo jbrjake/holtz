@@ -593,8 +593,8 @@ class TestTerminatedAuditRecovery:
             f"Got: {output}"
         )
         # Recovery path must be discoverable from the message.
-        assert ".sahjhan" in context, (
-            f"Primer must tell the user where the recovery directory is. "
+        assert "holtz-start" in context, (
+            f"Primer must tell the user the word that arms the next audit. "
             f"Got: {context!r}"
         )
 

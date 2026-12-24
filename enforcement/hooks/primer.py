@@ -26,9 +26,14 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
+    ARM_WORD,
     BOUNDARY_MESSAGE,
     DAEMON_CLEANUP_STATES,
+    DISARM_WORD,
+    ENDED_BY_UPDATE,
+    ENDED_WITH_DAEMON,
     SEAL_BROKEN,
+    TERMINATED_MESSAGE,
     DaemonError,
     _daemon_request,
     _get_daemon_socket_path,
@@ -42,26 +47,11 @@ from _common import (  # noqa: E402
     read_status_cache_state,
     resolve_config_dir,
     run_is_over,
+    run_was_ended,
 )
 from _protocol_cache import BOUNDARY_REFUSED, format_state_line, parse_status_text  # noqa: E402
 from _protocol_cache import read_cache as read_enforcement_cache
 from _resolve import ensure_sahjhan  # noqa: E402
-
-# Said once, because both routes to it report the same fact and used to say it
-# in two nearly-identical strings: the marker left by an earlier detection, and
-# the detection itself. The earlier detection's message also named the state the
-# daemon died during — dropped, because knowing that meant asking `sahjhan
-# status` first, and item 37 is precisely that death detection must not queue
-# behind a call that can hang. The state was never in the marker route's message
-# anyway, so the two now agree instead of differing by which turn you saw them.
-TERMINATED_MESSAGE = (
-    "AUDIT TERMINATED: daemon died — session key lost. "
-    "The ledger is unwritable. This audit cannot be completed. "
-    "Check /tmp/sahjhan-daemon.log for crash output. "
-    "A new daemon has a new key and cannot resume this ledger. "
-    "Disable the plugin with /plugin to restore tool access; "
-    "to start a new audit, remove docs/holtz/.sahjhan/ first."
-)
 
 ENFORCEMENT_FAILURE_MESSAGE = (
     "⛔ ENFORCEMENT FAILURE — STOP IMMEDIATELY\n\n"
@@ -143,15 +133,23 @@ def _refused_run(cwd: str, config_dir: str, healthy: bool) -> str:
     """What to say about a run whose config changed under it, or "" for nothing.
 
     Nothing is broken and nothing is unknown: an update to holtz ended the
-    run. A finished one, or one that never started, is as silent here as it is
-    on its own config. For the rest, what the next run needs first depends on
-    whether a daemon serves these hooks: one the older plugin started refuses
-    them, and only the user's two words replace it.
+    run. A finished one, or one that never started or that the user ended, is
+    as silent here as it is on its own config.
     """
     state = read_status_cache_state(cwd)
-    if state in DAEMON_CLEANUP_STATES:
+    if state in DAEMON_CLEANUP_STATES or nothing_under_way(cwd):
         return ""
-    message = "SAHJHAN RUN ENDED: " + run_is_over(state or "unknown", config_dir)
+    return _run_ended(state or "unknown", config_dir, ENDED_BY_UPDATE, healthy=healthy)
+
+
+def _run_ended(state: str, config_dir: str, why: str, *, healthy: bool) -> str:
+    """The notice for a run that ended unfinished, with what comes next.
+
+    What the next run needs first depends on whether a daemon serves these
+    hooks: one the older plugin started refuses them, and only the user's two
+    words replace it.
+    """
+    message = "SAHJHAN RUN ENDED: " + run_is_over(state, config_dir, why)
     if healthy:
         return message + " Do that when the user asks for an audit."
     return message + (
@@ -163,6 +161,11 @@ def _refused_run(cwd: str, config_dir: str, healthy: bool) -> str:
 def main() -> None:
     event = read_event()
     cwd = event.get("cwd", os.getcwd())
+
+    # `sandbox_control.py` runs on this same prompt and is settling the state
+    # this hook would report. It also blocks the prompt, so no model reads it.
+    if (event.get("prompt") or "").strip() in (ARM_WORD, DISARM_WORD):
+        exit_ok()
 
     # No active run — nothing to inject. Check this BEFORE ensure_sahjhan()
     # so projects without an audit don't trigger the ~100MB binary download.
@@ -254,6 +257,14 @@ def main() -> None:
     # answers, if only to refuse, still has something to say below.
     if enforcement_failed and nothing_under_way(cwd):
         exit_ok()
+
+    # Armed again after the run was ended: the ledger still reads as a run to
+    # resume, and it is not one.
+    if run_was_ended(cwd):
+        message = _run_ended(current_state, config_dir, ENDED_WITH_DAEMON, healthy=True)
+        if boundary_refusal:
+            message += "\n\n" + BOUNDARY_MESSAGE.format(reason=boundary_refusal)
+        exit_warn(message, "UserPromptSubmit")
 
     run_number = status.get("run_number", "0")
     if run_number == "0":

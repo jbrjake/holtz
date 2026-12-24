@@ -28,6 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
+    ENDED_BY_UPDATE,
     SEAL_BROKEN,
     _read_init_pid,
     _write_terminated_marker,
@@ -41,6 +42,7 @@ from _common import (  # noqa: E402
     read_status_cache_state,
     resolve_config_dir,
     run_is_over,
+    run_was_ended,
 )
 from _common import (
     STOP_ALLOWED_STATES as _STOP_ALLOWED_STATES,
@@ -107,14 +109,17 @@ def _has_active_audit(cwd: str) -> bool:
     return os.path.isdir(audit_data_dir(cwd))
 
 
-def _allow_if_the_engine_refuses_the_run(cwd: str, config_dir: str, state: str) -> None:
-    """Let the turn end when no command can advance the run it is held for.
+def _allow_if_the_run_is_over(cwd: str, config_dir: str, state: str) -> None:
+    """Let the turn end when the run it is held for can go no further.
 
-    Asked only on the way to a block, so a turn that may end costs no
+    The user ended it, which the primer reports, or the engine refuses it. The
+    engine is asked only on the way to a block, so a turn that may end costs no
     subprocess, and only of a binary already here: a turn end is no time to
     download one. A check that cannot run, or a refusal for any other reason,
     leaves the block standing.
     """
+    if run_was_ended(cwd):
+        exit_stop_allow()
     binary = sahjhan_binary()
     if not os.path.isfile(binary):
         return
@@ -126,7 +131,7 @@ def _allow_if_the_engine_refuses_the_run(cwd: str, config_dir: str, state: str) 
     except (OSError, subprocess.TimeoutExpired):
         return
     if result.returncode != 0 and SEAL_BROKEN in result.stderr:
-        exit_stop_warn(run_is_over(state, config_dir))
+        exit_stop_warn(run_is_over(state, config_dir, ENDED_BY_UPDATE))
 
 
 def main() -> None:
@@ -145,7 +150,7 @@ def main() -> None:
         exit_stop_allow()
 
     # Daemon liveness check: if the daemon is dead, the audit is
-    # unrecoverable (session key lost). Allow stop and write marker
+    # over (its quiz answers went with it). Allow stop and write marker
     # so future checks fast-path. Fixes issue #45 (stop loop escape).
     lost_pid = lost_run_pid(cwd)
     if lost_pid is not None:
@@ -170,7 +175,7 @@ def main() -> None:
                 exit_stop_allow()
             # Non-terminal state confirmed by file — block with guidance
             _allow_while_agents_run(event, file_state)
-            _allow_if_the_engine_refuses_the_run(cwd, config_dir, file_state)
+            _allow_if_the_run_is_over(cwd, config_dir, file_state)
             exit_stop_block(
                 f"Audit is in state '{file_state}' (from status-cache.json fallback). "
                 "You must complete the audit protocol before stopping. "
@@ -227,7 +232,7 @@ def main() -> None:
             "(resume later with `sahjhan transition resume`)."
         )
     _allow_while_agents_run(event, current_state)
-    _allow_if_the_engine_refuses_the_run(cwd, config_dir, current_state)
+    _allow_if_the_run_is_over(cwd, config_dir, current_state)
     exit_stop_block(
         f"Audit is in state '{current_state}' which is not terminal. "
         "You must complete the audit protocol before stopping. "

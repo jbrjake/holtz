@@ -31,7 +31,7 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition run_start
 
 The `--activate` flag sets the active-ledger marker so all subsequent sahjhan commands automatically target this run's ledger. No `--ledger run-N` needed on individual commands.
 
-**If the daemon dies mid-run, the audit is over.** It holds the session key in memory; nothing can resume a ledger sealed against a key that no longer exists. Report it, name `/tmp/sahjhan-daemon.log` as where the crash output is, and stop. Starting a fresh run is the user's call.
+**If the daemon dies mid-run, the audit is over.** Report it, name `/tmp/sahjhan-daemon.log` as where the crash output is, and stop. Starting a fresh run is the user's call: they type `holtz-start` to arm for it.
 
 #### Reference Reader Subagent
 

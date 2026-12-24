@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![3733 tests](https://img.shields.io/badge/tests-3733_total-brightgreen.svg)
+![3742 tests](https://img.shields.io/badge/tests-3742_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -252,7 +252,7 @@ Hooks backed by the Sahjhan enforcement engine — a state machine that replaced
 
 **The boundary.** The daemon used to decide who was on its socket by inspecting the connecting process. That can't work, and the honest version of why is uncomfortable: a same-user process can `connect()`, fork a child holding the socket, and have the child exec a real hook — the daemon measures a perfect caller while the agent reads the bytes. Every "inspect harder" variant loses the same way. A secret cannot be kept from a process in its own trust domain by cleverness alone; it needs an OS line, and there is exactly one available to an in-session plugin. So the agent's Bash runs inside Claude Code's sandbox with the socket denied and moved out of the project tree, hooks run outside it, and the daemon's job changed from authenticating callers to **refusing to serve unless it can confirm that boundary is configured**. Caller hashing is still there; it is hardening now, not the wall. `holtz-start` raises the boundary and `holtz-stop` lowers it, both from a word only a human can type.
 
-**Daemon liveness.** The hook fires on Bash, Write, Edit, and NotebookEdit. It checks whether the daemon that holds the HMAC session key is still alive. If the daemon PID is dead, the audit is over — the key is gone, the ledger is unwritable. The hook writes a terminated marker and blocks write-path tools. Read-only tools (Read, Glob, Grep, ToolSearch, Agent) pass through so the session can still diagnose what went wrong, and `sahjhan daemon start/stop` are allowed for graceful shutdown. No restart attempts. A new daemon has a new key.
+**Daemon liveness.** The hook fires on Bash, Write, Edit, and NotebookEdit. It checks whether the daemon is still alive. If it died during a run, the audit is over — the lens quiz answers existed only in its memory, and no lens completes without a quiz. The hook writes a terminated marker and blocks write-path tools until you type `holtz-start` to arm for the next audit, or `holtz-stop` to end there. Read-only tools (Read, Glob, Grep, ToolSearch, Agent) pass through so the session can still diagnose what went wrong, and `sahjhan daemon start/stop` are allowed for graceful shutdown. No hook restarts it on its own.
 
 The remaining hooks handle plumbing: write guards on Sahjhan-managed files, bash command auditing, commit gating for pattern analysis, protocol state tracking, context resume after `/clear`, and subagent output verification. Read guards were removed when secrets moved to daemon memory — the quiz bank lives in the vault, the session key never touches disk. The full inventory is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

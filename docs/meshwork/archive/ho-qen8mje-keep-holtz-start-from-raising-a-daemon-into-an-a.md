@@ -7,7 +7,7 @@ seq: 60
 verify: contains tests/test_sandbox_control.py /def test_[a-z0-9_]*stale_terminated/
 docs: [skills/holtz/references/phase-recon.md#run-initialization, docs/ARCHITECTURE.md#enforcement-hooks]
 relates: ["ho-fjtbqef"]
-status: open
+status: done
 created: 2026-12-08T04:19Z
 ---
 `primer.py` and `sandbox_control.py` both run on `UserPromptSubmit`. When the
@@ -38,6 +38,11 @@ present, and asserts the ruled outcome.
 
 ## log
 - 2026-12-08T04:19Z created
+- 2026-12-24T16:03Z open→doing — claimed by claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)
+- 2026-12-24T16:21Z doing→done — verify exit 0 @ 0718ade+23
 
 ## comments
 - 2026-12-24T15:20Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] After ho-kwfxx7s the primer no longer writes terminated on an idle or finished audit, which was the tqdm case. What is left: holtz-start on an audit whose daemon died mid-run, and projects that already carry the marker. The question for the owner stands for those.
+- 2026-12-24T16:03Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] Owner, 2026-12-24, in session. Asked: "Should holtz-start clear a dead audit and arm for the next one?", with the proposal that holtz-start say the old run is over, clear the marker and arm for the next audit. Answer, verbatim: "yes".
+- 2026-12-24T16:05Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] Checked before building: the messages' reason is wrong. After a daemon was killed mid-run, a new one recorded a restricted event on the same ledger and ledger verify passes, so the key's loss does not make a ledger unwritable. What is lost is the quiz bank, which lives only in the daemon's memory and is writable only in recon. Without it no quiz_posed or quiz_answered is recorded and no further lens can complete, so the ruling's premise holds after recon. In recon, and after the last lens, a run could be carried on; the ruling ends it there too, and the owner is told.
+- 2026-12-24T16:21Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] Built as ruled. arm() records the run as over (_common.end_run writes ended-run, naming the run), clears the marker and says so in its receipt. The primer keeps quiet on the two words, so it no longer rewrites the marker on the same prompt. Every message now gives the lost quiz answers as the reason and names both words. The agent cannot write ended-run: the guard denies redirect, cp, tee and Write.

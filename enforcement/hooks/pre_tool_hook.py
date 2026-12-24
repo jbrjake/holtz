@@ -27,6 +27,7 @@ from _common import (  # noqa: E402
     read_event,
     read_hook_eval,
     resolve_config_dir,
+    run_was_ended,
     write_target,
 )
 from _protocol_cache import (  # noqa: E402
@@ -117,8 +118,9 @@ def main() -> None:
     if boundary and not audit_abandoned(cwd):
         exit_boundary_missing(boundary)
 
-    # Stale enforcement: skip hook eval for abandoned audits
-    if not is_enforcement_fresh(cache):
+    # Stale enforcement: skip hook eval for abandoned audits, and for a run
+    # the user ended, whose ledger still reads `fix_loop` until the next one.
+    if not is_enforcement_fresh(cache) or run_was_ended(cwd):
         exit_ok("PreToolUse")
 
     binary = ensure_sahjhan()

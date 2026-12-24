@@ -22,6 +22,7 @@ from _common import (  # noqa: E402
     exit_warn,
     read_event,
     resolve_config_dir,
+    run_was_ended,
 )
 from _protocol_cache import (  # noqa: E402
     compute_obligations,
@@ -80,8 +81,8 @@ def main() -> None:
     if is_sahjhan_cmd(cmd):
         exit_ok("PreToolUse")
 
-    # Stale enforcement: pass through without blocking
-    if not is_enforcement_fresh(cache):
+    # Stale enforcement, or a run the user ended: pass through without blocking
+    if not is_enforcement_fresh(cache) or run_was_ended(cwd):
         exit_ok("PreToolUse")
 
     # Unconditional: in fix_loop, git commit requires prior fix_commit
