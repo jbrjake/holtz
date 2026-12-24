@@ -297,7 +297,7 @@ digraph {
   all_done [label="All 13 lenses\ncomplete?" shape=diamond]
   harden [label="Step 15: harden fault-injected\nfindings, one commit\nper module"]
   final [label="Step 16 resweep:\nevery lens at once, over\nwhat the run changed (+2 hops)"]
-  clean [label="New findings?" shape=diamond]
+  clean [label="New CRITICAL or\nreachable HIGH?" shape=diamond]
   gate [label="converge gate:\nCRITICALs fixed, reachable\nHIGHs closed, not diverging?" shape=diamond]
   converged [label="CONVERGED\n(MEDIUM/LOW may\nstill be open)"]
   back [label="sweep_dirty:\nback to the fix loop"]

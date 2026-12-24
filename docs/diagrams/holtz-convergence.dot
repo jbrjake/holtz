@@ -76,7 +76,7 @@ digraph {
     fontcolor="#44337a"
   ]
   clean [
-    label="New findings?"
+    label="New CRITICAL or\nreachable HIGH?"
     shape=diamond
     fillcolor="#fefcbf"
     color="#d69e2e"

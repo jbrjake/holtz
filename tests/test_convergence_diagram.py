@@ -38,6 +38,17 @@ def test_a_lens_is_clean_when_its_criticals_and_reachable_highs_are_closed() -> 
     assert not missing, f"the lens-clean test omits {missing}: {label!r}"
 
 
+@pytest.mark.parametrize("drawn", ["phase-fix-loop.md", "holtz-convergence.svg"])
+def test_only_what_converge_refuses_sends_a_final_sweep_back(drawn: str) -> None:
+    """RULED (Jon, 2026-12-24). The README shows the svg."""
+    if drawn.endswith(".svg"):
+        text = (DOC.parents[3] / "docs" / "diagrams" / drawn).read_text(encoding="utf-8")
+    else:
+        text = _labels()["clean"]
+    assert "New findings?" not in text
+    assert "New CRITICAL or" in text and "reachable HIGH?" in text
+
+
 def test_a_completed_lens_goes_straight_to_the_all_lenses_check() -> None:
     assert ("mark", "all_done") in _edges(), (
         "after `set complete perspective` the diagram does not ask whether all "
