@@ -197,6 +197,15 @@ class TestProtocolCache:
         assert is_sahjhan_cmd("sahjhan-aarch64-apple-darwin status")
         assert is_sahjhan_cmd("sahjhan-x86_64-unknown-linux-gnu transition run_start")
 
+    @pytest.mark.parametrize("command", [
+        "/tmp/sahjhan-test/run.sh", "bash /tmp/sahjhan-test/run.sh", "sahjhandler status",
+    ])
+    def test_a_path_through_a_directory_named_like_the_engine_is_not_it(self, command):
+        """The commit gate lets every sahjhan command through."""
+        from _protocol_cache import contains_sahjhan_cmd, is_sahjhan_cmd
+        assert not is_sahjhan_cmd(command)
+        assert not contains_sahjhan_cmd(f"cd repo && {command}")
+
     def test_sahjhan_cmd_with_redirect(self):
         """Issue #29 R1: 2>&1 must not break sahjhan detection."""
         from _protocol_cache import is_sahjhan_cmd

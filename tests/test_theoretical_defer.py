@@ -72,6 +72,11 @@ class TestTrigger:
     def test_a_finding_filing_wakes_it(self):
         assert tc.files_a_finding(_FILE_CMD)
 
+    def test_a_filing_typed_with_the_platform_binarys_name_wakes_it(self):
+        assert tc.files_a_finding(
+            _FILE_CMD.replace("sahjhan ", "/plugin/bin/sahjhan-aarch64-apple-darwin ", 1)
+        )
+
     def test_the_merge_script_wakes_it(self):
         """Its inner `sahjhan event finding` runs in a subprocess no hook sees,
         so the outer command is the only signal there is."""

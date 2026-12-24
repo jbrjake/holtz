@@ -28,6 +28,7 @@ from _shell_norm import (  # noqa: E402
     ALWAYS,
     IF_IT_FAILED,
     Redirect,
+    names_sahjhan,
     resolve_indirection,
     shell_segments,
     shell_steps,
@@ -496,8 +497,7 @@ def _extract_sahjhan_subcmd(segment: str) -> tuple[str, str] | None:
     if len(cmd_token) >= 2 and cmd_token[0] == cmd_token[-1] and cmd_token[0] in ('"', "'"):
         cmd_token = cmd_token[1:-1]
 
-    # The next token should be "sahjhan" (or end with /sahjhan)
-    if cmd_token != "sahjhan" and not cmd_token.endswith("/sahjhan"):
+    if not names_sahjhan(cmd_token):
         return None
 
     idx += 1
@@ -635,7 +635,7 @@ def _foreign_config(segment: str, cwd: str, moved: bool) -> str | None:
     """
     words = shell_words(segment)
     start = next(
-        (i for i, w in enumerate(words) if w.lstrip("!\\").rsplit("/", 1)[-1].lower() == "sahjhan"),
+        (i for i, w in enumerate(words) if names_sahjhan(w.lstrip("!\\"))),
         len(words),
     )
     moved = moved or any(

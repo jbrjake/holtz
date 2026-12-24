@@ -20,6 +20,9 @@ import pytest
 from hook_runner import run_hook
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "enforcement" / "hooks"))
+
+from _resolve import SAHJHAN_CHECKSUMS  # noqa: E402
 
 pytestmark = pytest.mark.contract
 
@@ -521,6 +524,27 @@ class TestBlockedContractCommands:
         )
         _assert_allowed(f"{runner} sahjhan status", "an allowed subcommand, wrapped")
 
+    @pytest.mark.parametrize("triple", sorted(SAHJHAN_CHECKSUMS))
+    @pytest.mark.parametrize("spelling", [
+        "sahjhan-{triple}", "/plugin/bin/sahjhan-{triple}",
+        '"$CLAUDE_PLUGIN_ROOT/bin/sahjhan-{triple}"', "timeout 5 bin/sahjhan-{triple}",
+    ])
+    def test_a_platform_binary_name_is_still_sahjhan(self, triple: str, spelling: str):
+        """``bin/`` holds the engine under these names, and the primer prints one."""
+        engine = spelling.replace("{triple}", triple)
+        _assert_blocked(
+            f"{engine} event quiz_exhausted_resolved --field resolution=x",
+            "the event only a person may record",
+        )
+        _assert_blocked(f"{engine} reseal", "a subcommand no agent may run")
+        _assert_allowed(f"{engine} status", "an allowed subcommand")
+
+    @pytest.mark.parametrize("command", [
+        "cat docs/sahjhan-notes.md", "/tmp/sahjhan-test/run.sh reseal", "sahjhandler reseal",
+    ])
+    def test_a_name_that_only_starts_like_the_engines_is_left_alone(self, command: str):
+        _assert_allowed(command, "nothing here runs sahjhan")
+
     @pytest.mark.parametrize("command", [
         "command -v sahjhan", "command -V sahjhan", "timeout 5 grep sahjhan notes.md",
         "nice grep -rn sahjhan docs", "env", "exec", "timeout 5",
@@ -596,6 +620,7 @@ class TestAnAuditRunsOnOneConfig:
         'C={root}/copy/enforcement; sahjhan --config-dir "$C" transition converge',
         'sahjhan --config-dir "$HOLTZ_TEST_UNSET" transition converge',
         'sahjhan --config-dir "$(pwd)/copy/enforcement" transition converge',
+        "/p/bin/sahjhan-x86_64-apple-darwin --config-dir {root}/copy/enforcement transition converge",
         "cd copy && sahjhan transition converge",
         "cd copy && sahjhan --config-dir enforcement transition converge",
         "env -C copy sahjhan transition converge",

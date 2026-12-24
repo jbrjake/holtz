@@ -144,16 +144,20 @@ class TwoActors:
         """Step: the actor records its failing test on the ledger."""
         self.sahjhan(*record_command(finding_id, test_name).split()[1:])
 
-    def courier(self, actor: str, finding_id: str, test_name: str) -> dict:
+    def courier(
+        self, actor: str, finding_id: str, test_name: str, engine: str = "sahjhan"
+    ) -> dict:
         """Step: the PostToolUse courier names the actor behind that record.
 
         The command text is the same line the actor ran, because that is what
         Claude Code hands the hook — the courier's job is to attribute it, and
-        replaying it here is what makes the attribution testable.
+        replaying it here is what makes the attribution testable. ``engine`` is
+        how the actor typed the binary's name.
         """
+        command = record_command(finding_id, test_name).replace("sahjhan", engine, 1)
         return self.hook("tdd_courier.py", {
             "tool_name": "Bash",
-            "tool_input": {"command": record_command(finding_id, test_name)},
+            "tool_input": {"command": command},
             "tool_response": {"exit_code": 0, "stdout": "", "stderr": ""},
             "agent_id": actor,
         })

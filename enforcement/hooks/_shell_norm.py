@@ -992,6 +992,19 @@ def shell_words(text: str, *, redirects: bool = False) -> list[str]:
     return _WordReader(text, redirects=redirects).words()
 
 
+_SAHJHAN_NAME_RE = re.compile(r"(?:.*/)?sahjhan(?:-[^/]+)?", re.IGNORECASE | re.DOTALL)
+
+
+def names_sahjhan(word: str) -> bool:
+    """Whether a command word, its quotes removed, names the sahjhan binary.
+
+    ``bin/`` holds one ``sahjhan-<triple>`` per platform with ``sahjhan`` linked
+    to this machine's, and the primer prints the first name. Case is ignored
+    because macOS finds the file under any.
+    """
+    return _SAHJHAN_NAME_RE.fullmatch(word) is not None
+
+
 def shell_segments(cmd: str, *, resolve: bool = True, heredoc_bodies: bool = True) -> list[str]:
     """Split ``cmd`` into the commands the shell would run, in order.
 

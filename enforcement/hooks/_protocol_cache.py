@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, os.path.dirname(__file__))
 
-from _shell_norm import shell_segments  # noqa: E402
+from _shell_norm import names_sahjhan, shell_segments  # noqa: E402
 
 _ENFORCEMENT_FRESHNESS_MINUTES = 30
 
@@ -724,12 +724,7 @@ def _segment_is_sahjhan(seg: str) -> bool:
     # Quoting is spelling, not meaning: ``"$SAH" status`` resolves to a
     # quoted path, and a quoted path names the same binary as a bare one.
     p0 = parts[idx].strip("\"'") if idx < len(parts) else ""
-    return bool(parts) and (
-        p0 == "sahjhan"
-        or p0.endswith("/sahjhan")
-        or "/sahjhan-" in p0
-        or p0.startswith("sahjhan-")
-    )
+    return names_sahjhan(p0)
 
 
 def is_sahjhan_cmd(cmd: str) -> bool:
