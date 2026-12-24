@@ -2,7 +2,7 @@
 
 This file defines the format for `docs/holtz/LIVING-PUNCHLIST.md` — the document Holtz uses to maintain a persistent vulnerability model across all audit runs. Unlike per-run punchlists (which get archived to `docs/holtz/archive/` after each run), the living punchlist is cumulative and persists indefinitely.
 
-The living punchlist provides institutional memory. It records which bug classes the project is susceptible to, which code areas repeatedly produce bugs, what structural weaknesses exist, and what detection heuristics should be applied to every new change. Over time, it becomes a calibrated risk model: the prediction accuracy section tracks which signals are reliable for this specific project.
+The living punchlist provides institutional memory. It records which bug classes the project is susceptible to, which code areas repeatedly produce bugs, what structural weaknesses exist, and what detection heuristics should be applied to every new change.
 
 ## File Location
 
@@ -87,32 +87,6 @@ source retirement.}
 **Heuristic:** {grep command, structural check, or analysis step}
 **If triggered:** {what to do — flag for review, run specific tests, escalate, etc.}
 
-## Prediction Accuracy
-
-{Calibration data showing which risk signals are reliable for this project. Updated
-at the end of each converged run by comparing 0h predictions against actual findings.
-
-This section tracks prediction accuracy across all runs, not just the most recent one.
-The per-run breakdown is recorded in History.}
-
-### Cumulative Accuracy
-
-| Confidence | Predicted | Confirmed | Accuracy |
-|------------|-----------|-----------|----------|
-| HIGH       | {N}       | {N}       | {N%}     |
-| MEDIUM     | {N}       | {N}       | {N%}     |
-| LOW        | {N}       | {N}       | {N%}     |
-| **Total**  | **{N}**   | **{N}**   | **{N%}** |
-
-### Calibration Notes
-
-{Observations about prediction reliability for this project. Which types of predictions
-tend to be accurate? Which are unreliable? What adjustments should be made?}
-
-- {e.g., "HIGH-confidence predictions from hotspots are 90% accurate — keep weighting these heavily"}
-- {e.g., "MEDIUM-confidence predictions from pattern matching are only 40% accurate — consider downgrading to LOW"}
-- {e.g., "Drift-based predictions have not yet produced confirmed findings — too early to calibrate"}
-
 ## History
 
 {Append-only log of changes to the living punchlist. Each entry records what was
@@ -122,7 +96,6 @@ or edited — the history is the audit trail of how the vulnerability model evol
 ### {ISO date}: Run {N} completed
 - Added: {patterns, hotspots, risks, gaps, or proactive checks added}
 - Removed: {patterns resolved, hotspots cooled, risks addressed, gaps closed, checks retired}
-- Calibration: prediction accuracy was {X}% ({N} of {M} predictions confirmed)
 - Notes: {any other significant changes to the vulnerability model}
 ````
 
@@ -178,7 +151,7 @@ The living punchlist is updated at specific points in the Holtz workflow — nev
 
 | When | Action |
 |------|--------|
-| End of each converged run | Update all sections: refresh hotspots from impact graph, add new patterns from pattern briefs, update architectural risks from drift log, record prediction accuracy from 0h predictions vs. actual findings, derive new proactive checks from any new model entries, append History entry |
+| End of each converged run | Update all sections: refresh hotspots from impact graph, add new patterns from pattern briefs, update architectural risks from drift log, derive new proactive checks from any new model entries, append History entry |
 | Start of each run (Steps 0-4) | Read living punchlist. Proactive checks feed into 0h predictions as HIGH-confidence items. Known patterns and hotspots inform where to focus the audit |
 | Risk hotspot cools (risk_score drops below 0.3 for two consecutive clean runs) | Move from Risk Hotspots table to History: "resolved after {N} clean audits" |
 | Pattern addressed architecturally | Move from Patterns to History: "addressed by {architectural change}" |
@@ -207,7 +180,6 @@ If no `docs/holtz/LIVING-PUNCHLIST.md` exists when a run starts:
    - Risk hotspots from the impact graph (if generated)
    - Architectural risks from the drift log in the architecture baseline
    - Persistent gaps from recommendation escalation
-   - Prediction accuracy from 0h predictions vs. actual findings
    - Proactive checks derived from the above
 3. **Set `Audits Completed` to 1** and `Established` to today's date.
 4. **History gets its first entry** documenting what was added.
@@ -221,7 +193,6 @@ If `docs/holtz/LIVING-PUNCHLIST.md` exists when a run starts:
 3. **At end of converged run, update all sections:**
    - Add new patterns, hotspots, risks, and gaps discovered this run
    - Cool or retire entries that are no longer active
-   - Update prediction accuracy with this run's calibration data
    - Derive new proactive checks from any new entries
    - Retire proactive checks whose sources were retired
    - Increment `Audits Completed`
@@ -234,6 +205,5 @@ If `docs/holtz/LIVING-PUNCHLIST.md` exists when a run starts:
 - **History is append-only.** Never delete or edit history entries. They are the permanent record of how the vulnerability model evolved.
 - **Every proactive check must cite its source.** This is how checks get retired — when the source is retired, the check goes with it.
 - **Risk scores are relative to this project.** A 0.7 in one project is not comparable to a 0.7 in another. Calibrate based on the project's own history.
-- **Prediction accuracy drives calibration.** If HIGH-confidence predictions are only 50% accurate, something is wrong with the model. Use the calibration notes to record what adjustments are needed.
 - **Cooldown requires two consecutive clean runs.** A hotspot does not cool after a single clean run — it takes two. This prevents premature retirement of checks for areas that produce bugs intermittently.
 - **Moved items retain their history.** When an item moves from an active section to History, record what it was, when it was added, and why it was retired. The History entry should be self-contained.

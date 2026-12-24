@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![3701 tests](https://img.shields.io/badge/tests-3701_total-brightgreen.svg)
+![3699 tests](https://img.shields.io/badge/tests-3699_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -115,7 +115,7 @@ Every 3-5 fixes, he groups resolved items and looks for shared root causes. When
 
 On the next run, that heuristic fires during recon before Holtz reads a line of code. PAT-001 in his own codebase — code-fence-unaware parsing — showed up twelve times across six runs. Same root cause, different disguise each time. By run 4 he was predicting it before finding it.
 
-Predictive recon synthesizes the graph's risk scores, git churn, known patterns, mutation survival rates, and prior findings to rank where bugs are most likely hiding. He writes predictions to disk with confidence levels and checks them against actual findings at the end of every run. On his own codebase across eleven runs with prediction tracking, HIGH-confidence predictions confirm roughly 69% of the time. MEDIUM at roughly 45%. LOW at 0% — correctly calibrated as speculative. HIGH performs best when converging on a known pattern family: pattern-library-backed predictions confirm at roughly 80%, while novel predictions confirm at roughly 40%. MEDIUM predictions are directionally correct more often than the numbers suggest: they point to the right code but overestimate severity. The model calibrates to your specific project's failure modes. Not generic advice. A vulnerability profile that gets sharper every time he comes back.
+Predictive recon synthesizes the graph's risk scores, git churn, known patterns, mutation survival rates, and prior findings to rank where bugs are most likely hiding. He writes predictions to disk with confidence levels, and the audit starts with the likeliest. Across the eleven runs on his own codebase that kept score, HIGH-confidence predictions confirmed roughly 69% of the time. MEDIUM at roughly 45%. LOW at 0% — correctly calibrated as speculative. HIGH performs best when converging on a known pattern family: pattern-library-backed predictions confirmed at roughly 80%, while novel predictions confirmed at roughly 40%. MEDIUM predictions were directionally correct more often than the numbers suggest: they pointed to the right code but overestimated severity. What he predicts comes from your project's own failures. Not generic advice. A vulnerability profile that gets sharper every time he comes back.
 
 The living punchlist is the institutional memory. It records which bug classes your project is susceptible to, which code areas repeatedly produce bugs, what structural weaknesses exist, and what detection heuristics should run on every new change. Recommendations that go unaddressed in two or more runs stop being optional. They become punchlist items. Holtz tracks what he told you to fix. If you didn't fix it, it stops being a suggestion.
 

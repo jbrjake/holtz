@@ -1942,7 +1942,7 @@ class TestWritePathDiscovery:
         )
 
     def test_a_tera_template_is_a_consumer(self, tmp_path: Path) -> None:
-        """Both linters called `prediction` dead while SUMMARY.md reads it."""
+        """An event only a document section reads is not dead vocabulary."""
         tree = build_tree(
             tmp_path,
             events="""
@@ -1982,6 +1982,13 @@ class TestCurrentDev:
     def test_no_errors(self, model: el.Model, check: str) -> None:
         errors = [f for f in el.run_checks(model, [check]) if f.level == "error"]
         assert errors == [], "\n".join(f.render() for f in errors)
+
+    def test_every_event_something_reads_has_a_writer(self, model: el.Model) -> None:
+        """A gate with no writer is an H1 error; a render with none is a
+        warning, and the section it feeds is empty on every run. SUMMARY.md
+        carried one for months."""
+        findings = el.run_checks(model, ["H1"])
+        assert findings == [], "\n".join(f.render() for f in findings)
 
     def test_h6_is_silent(self, model: el.Model) -> None:
         """Every transition must be reachable from a documented command.

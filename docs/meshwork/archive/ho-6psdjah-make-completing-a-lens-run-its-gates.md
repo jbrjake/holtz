@@ -52,3 +52,4 @@ clean lens to the next lens, and from the 13th to `all_perspectives`.
   Two things the route turned up. `audit` is also the state of the first audit pass, and SKILL.md's phase table sent any run in it to phase-audit.md, which starts by dispatching Justine; both files now ask whether a lens is complete. And the diagram sent a rotated sweep to `iteration_boundary`, which has no edge out of `audit`.
   
   A consequence for the owner: each lens after the first now costs the user one /clear, twelve in a full run. The config always asked for it. tqdm run 2 did not pay it, because the ungated command left the run in the fix loop.
+- 2026-12-24T03:13Z [claude (f2ede077-1ebe-481a-b054-b895568764e4)] Owner, 2026-12-23, in session. Asked whether one /clear per lens is acceptable (each lens after the first needs one, twelve in a full run; removing it means a finished lens returning straight to the fix loop), answered: "Yes."

@@ -682,7 +682,7 @@ class _Board:
 
     def file(self, finding_id, severity="HIGH", category="bug/logic",
              location="a.py:10", reachability="user_reachable",
-             predicted_by="none", pattern_id=None):
+             pattern_id=None):
         """`pattern_id` is omitted rather than passed empty: the engine's
         `^PAT-\\d+$` refuses an empty string, so a blank one is not a
         no-op but a rejected event."""
@@ -690,7 +690,6 @@ class _Board:
         self.sah("event", "finding", "--field", f"id={finding_id}",
                  "--field", f"severity={severity}", "--field", f"category={category}",
                  "--field", f"location={location}", "--field", "perspective=component",
-                 "--field", f"predicted_by={predicted_by}",
                  "--field", f"reachability={reachability}",
                  "--field", "description=holtz text", *attribution, *_COMMON)
 
@@ -761,7 +760,7 @@ class TestEndToEnd:
                 "event", "finding", "--field", f"id={finding_id}",
                 "--field", "severity=LOW", "--field", "category=bug/logic",
                 "--field", "location=z.py:1", "--field", f"perspective={lens}",
-                "--field", "predicted_by=none", "--field", "reachability=theoretical",
+                "--field", "reachability=theoretical",
                 "--field", "description=text", *_COMMON, check=False,
             )
 
@@ -812,7 +811,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="user_reachable",
-                   predicted_by="2", pattern_id="PAT-007")
+                   pattern_id="PAT-007")
         assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
         filings = [f for f in board.findings()
                    if (f.get("id") or f.get("fields", {}).get("id")) == "BH-001"]
@@ -896,35 +895,6 @@ class TestEndToEnd:
         after = _flat([f for f in board.findings()
                        if _flat(f).get("id") == "BH-001"][-1])
         assert after.get("pattern_id") == "PAT-007"
-
-    def test_the_escalation_keeps_the_prediction_link(self, board):
-        """V5 (item 25). `predicted_by` survives.
-
-        It was hard-coded to `"none"` in `_record`, so an escalated finding
-        lost the link `SUMMARY.md`'s prediction-accuracy table is computed
-        from — the table would silently under-count every escalated hit.
-        """
-        board.file("BH-001", location="app/auth.py:47", category="bug/security",
-                   severity="LOW", predicted_by="2")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
-
-        after = _flat([f for f in board.findings()
-                       if _flat(f).get("id") == "BH-001"][-1])
-        assert after.get("predicted_by") == "2"
-
-    def test_a_justine_finding_is_still_recorded_as_unpredicted(self, board):
-        """Non-vacuity for V5: `predicted_by` is now carried, not ignored.
-
-        Her punchlist has no prediction link, so hers must still land as
-        `none` — a `_record` that simply echoed whatever it was handed would
-        pass the test above and write an empty field here, which the engine
-        requires to be present.
-        """
-        board.file("BH-001", location="a.py:10")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
-        filed = _flat(next(f for f in board.findings()
-                           if _flat(f).get("id") == "BJ-001"))
-        assert filed.get("predicted_by") == "none"
 
     def test_a_lower_justine_severity_changes_nothing(self, board):
         board.file("BH-001", location="app/auth.py:47", category="bug/security",

@@ -239,7 +239,7 @@ class TestSkillMdQuickReference:
             "--field id=BH-001 --field severity=HIGH --field category=doc/drift "
             '--field location="README.md:108" --field perspective=public-contract '
             "--field reachability=user_reachable "
-            '--field description="Pattern count stale" --field predicted_by=1',
+            '--field description="Pattern count stale"',
             "SKILL.md: event finding",
         )
 
@@ -366,14 +366,14 @@ class TestSkillMdQuickReference:
     def test_event_justine_dispatched(self):
         _assert_allowed(
             "sahjhan event justine_dispatched --field project=holtz --field run=1 "
-            "--field auditor=holtz --field phase=recon --field mode=full",
+            "--field auditor=holtz --field mode=full",
             "SKILL.md: event justine_dispatched",
         )
 
     def test_event_merge_agent_dispatched(self):
         _assert_allowed(
             "sahjhan event merge_agent_dispatched --field project=holtz --field run=1 "
-            "--field auditor=holtz --field phase=merge --field step=9",
+            "--field auditor=holtz",
             "SKILL.md: event merge_agent_dispatched",
         )
 

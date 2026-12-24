@@ -62,7 +62,7 @@ def _file_finding(binary, root, finding_id, description="a finding", severity="H
         binary, root, "event", "finding",
         "--field", f"id={finding_id}", "--field", f"severity={severity}",
         "--field", "category=correctness", "--field", "location=src/x.py:10",
-        "--field", "perspective=integration", "--field", "predicted_by=none",
+        "--field", "perspective=integration",
         "--field", "reachability=user_reachable",
         "--field", f"description={description}", *_COMMON,
     )

@@ -60,7 +60,7 @@ def _file_finding(binary, root, finding_id="BH-001", reachability="user_reachabl
          "--field", "phase=audit", "--field", "step=7", "--field", f"id={finding_id}",
          "--field", "severity=HIGH", "--field", "category=bug",
          "--field", "location=a.py:1", "--field", "perspective=component",
-         "--field", "predicted_by=none", "--field", "description=x", *extra],
+         "--field", "description=x", *extra],
         cwd=root, capture_output=True, text=True, timeout=60,
     )
 

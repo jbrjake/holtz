@@ -979,7 +979,7 @@ def _record_finding(real_daemon, finding_id="BH-001", severity="HIGH"):
         "--field", "phase=audit", "--field", "step=7", "--field", f"id={finding_id}",
         "--field", f"severity={severity}", "--field", "category=bug/logic",
         "--field", "location=x.py:1", "--field", "perspective=component",
-        "--field", "description=d", "--field", "predicted_by=1",
+        "--field", "description=d",
         "--field", "reachability=user_reachable",
     )
 

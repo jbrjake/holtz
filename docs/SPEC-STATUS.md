@@ -15,6 +15,7 @@ For the current architecture (what's actually built), see [ARCHITECTURE.md](ARCH
 | Code-Fence Awareness | 2026-03-19 | `markdown_utils.py`, integrated into both validators |
 | Tier 1: Foundational Protocol | 2026-03-20 | Discovery Chain in punchlist format, impact graph, lens registry |
 | Tier 2: Impact Graph + Lens Registry | 2026-03-20 | `impact_graph.py` (56 tests), `parse_lens_registry.py`, 13 lenses |
+| Tier 2: Predictive Recon | 2026-03-20 | Step 4 in `recon-procedures.md`. Section 3.10's accuracy rollup is out of scope, by ruling (`ho-2dynjd0`) |
 | Tier 3: Justine | 2026-03-20 | `agents/justine.md`, `justine-skill.md`, 100+ archive runs |
 | Tier 3: Pattern Library | 2026-03-20 | 16 patterns, contribution protocol, `pattern_brief_compact.py` |
 | Tier 4: Adversarial Self-Play | 2026-03-20 | `merge-protocol.md`, `merge-agent.md`, `phase-merge.md` |
@@ -43,7 +44,6 @@ For the current architecture (what's actually built), see [ARCHITECTURE.md](ARCH
 
 | Spec/Plan | What's Done | What's Not |
 |-----------|-------------|------------|
-| Tier 2: Predictive Recon | 6/7 components | Accuracy rollup table/script |
 | Tier 2: Blast Radius | Script + protocol + Sahjhan gate | Unvalidated in live run post-gate |
 | Tier 4: Mutation-Guided Auditing | Spec + reference procedures | Not wired into recon workflow |
 | Hooks spec (hooks part) | 1/4 hooks built | 3 superseded by Sahjhan (not a gap) |
@@ -51,15 +51,6 @@ For the current architecture (what's actually built), see [ARCHITECTURE.md](ARCH
 ## Remaining work
 
 Concrete tasks from the partially implemented specs.
-
-### Prediction accuracy rollup
-
-**Spec:** Tier 2, Section 3.10
-**What works:** Predictions are generated in Step 4, used to prioritize audit phases, tracked with CONFIRMED/UNCONFIRMED outcomes in `0h-predictions.md`, and linked to punchlist items via the `**Predicted:**` field.
-**What's missing:** The accuracy rollup table for SUMMARY.md (confidence level -> predicted -> confirmed -> accuracy %). Run 10 had it, later runs didn't. No script automates the calculation.
-
-- [ ] Script `predict_accuracy.py`: read predictions file, count by confidence x outcome, output markdown table
-- [ ] Integrate into Step 17 (finalize) in `phase-finalize.md`
 
 ### Blast radius execution enforcement
 

@@ -56,7 +56,7 @@ class _Audit:
             "event", "finding", *_CONTEXT, "--field", "phase=audit", "--field", "step=7",
             "--field", f"id={finding_id}", "--field", f"severity={severity}",
             "--field", "category=bug", "--field", "location=a.py:1",
-            "--field", "perspective=component", "--field", "predicted_by=none",
+            "--field", "perspective=component",
             "--field", "reachability=user_reachable", "--field", f"description={description}",
         )
 

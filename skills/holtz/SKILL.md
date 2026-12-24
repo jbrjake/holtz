@@ -122,7 +122,7 @@ sahjhan event finding --field project=holtz --field run=N \
   --field id=BH-001 --field severity=HIGH --field category=doc/drift \
   --field location="README.md:108" --field perspective=public-contract \
   --field reachability=user_reachable \
-  --field description="Pattern count stale" --field predicted_by=1
+  --field description="Pattern count stale"
 # (auto-emitted by `transition fix_commit BH-001`):
 # sahjhan event finding_resolved --field project=holtz --field run=N \
 #   --field auditor=holtz --field phase=fix_loop --field step=10 \
@@ -156,7 +156,7 @@ sahjhan set status perspective         # which perspectives are done
 # Checkpoint before /clear
 sahjhan ledger checkpoint --snapshot pre-clear
 
-# Record events (all use --field key=value syntax — required: project, run, auditor, phase, step)
+# Record events (all use --field key=value syntax; each takes the fields shown)
 sahjhan event recon_step --field project=holtz --field run=N \
   --field auditor=holtz --field phase=recon --field step=0 \
   --field artifact_path=docs/holtz/recon/step0-project-overview.md
@@ -178,14 +178,14 @@ sahjhan event snapshot --field project=holtz --field run=N \
   --field auditor=holtz --field key=pre_audit_edge_count --field value=28
 # mode is for audit trail only — gate checks presence, not mode value
 sahjhan event justine_dispatched --field project=holtz --field run=N \
-  --field auditor=holtz --field phase=recon --field mode=full
+  --field auditor=holtz --field mode=full
 sahjhan event merge_agent_dispatched --field project=holtz --field run=N \
-  --field auditor=holtz --field phase=merge --field step=9
+  --field auditor=holtz
 ```
 
 ## Terminal Output
 
-Before emitting phase transitions, findings, or convergence results, read [references/output-format.md](references/output-format.md) for the required terminal output format. This includes phase banners, finding callouts, prediction scorecards, merge summaries, fix loop progress, and convergence verdicts.
+Before emitting phase transitions, findings, or convergence results, read [references/output-format.md](references/output-format.md) for the required terminal output format. This includes phase banners, finding callouts, merge summaries, fix loop progress, and convergence verdicts.
 
 ## Output Directory
 

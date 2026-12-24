@@ -491,9 +491,8 @@ def parse_config(model: Model) -> None:
             target = render.get("target", "?")
             for event in render.get("event_types", []) or []:
                 _record_consumer(event, f"renders.toml: {target}", kind="render")
-            # A template is a consumer too, and neither linter saw it: both
-            # reported `prediction`/`prediction_outcome` as dead vocabulary
-            # while summary.md.tera has a whole section keyed on them.
+            # A template is a consumer too: an event only a document section
+            # reads is not dead vocabulary.
             template = render.get("template")
             if not template:
                 continue

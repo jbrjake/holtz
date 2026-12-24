@@ -126,11 +126,11 @@ SAMPLE_RECON_LETTERED = {
 def test_parse_recon_lettered():
     events = parse_recon_dir(SAMPLE_RECON_LETTERED, run="19", auditor="holtz")
     findings = [e for e in events if e["type"] == "recon_finding"]
-    predictions = [e for e in events if e["type"] == "prediction"]
     assert len(findings) >= 2
     assert findings[0]["fields"]["step"] in ("0", "3", "4")
-    assert len(predictions) >= 1
-    assert predictions[0]["fields"]["confidence"] == "HIGH"
+    step_4 = [e["fields"] for e in findings if e["fields"]["step"] == "4"]
+    assert [f["topic"] for f in step_4] == ["predictions"]
+    assert "| 1 | README | HIGH | stale count |" in step_4[0]["content"]
 
 
 def test_parse_recon_numbered():
@@ -211,10 +211,8 @@ SAMPLE_HISTORY = json.dumps([
 def test_parse_summary():
     events = parse_summary(SAMPLE_SUMMARY, run="19", auditor="holtz", source="SUMMARY.md")
     summaries = [e for e in events if e["type"] == "run_summary"]
-    outcomes = [e for e in events if e["type"] == "prediction_outcome"]
     assert len(summaries) == 1
     assert summaries[0]["fields"]["total_findings"] == "12"
-    assert len(outcomes) == 2
 
 
 def test_parse_merge_report():
@@ -304,24 +302,6 @@ def test_extract_field_ignores_code_fences():
 """
     assert _extract_field(block, "Severity") == "HIGH"
     assert _extract_field(block, "Status") == "OPEN"
-
-
-def test_parse_predictions_ignores_code_fences():
-    """BH-016: _parse_predictions must not extract from fenced blocks."""
-    from migrate_legacy import _parse_predictions
-    content = """# Predictions
-
-| # | Target | Confidence | Basis |
-|---|--------|-----------|-------|
-| 1 | auth.py | HIGH | churn data |
-
-```
-| 2 | fake.py | MEDIUM | not real |
-```
-"""
-    events = _parse_predictions(content, run="20", auditor="holtz", source="step4.md", project="holtz")
-    assert len(events) == 1
-    assert events[0]["fields"]["target"] == "auth.py"
 
 
 def test_build_project_ledger():
@@ -654,8 +634,8 @@ def test_the_four_undeclared_legacy_types_are_counted_not_emitted(tmp_path):
     assert result.returncode == 0, result.stderr
     emitted = [json.loads(line)["type"] for line in result.stdout.splitlines()]
     assert not set(emitted) & set(_UNDECLARED), emitted
-    # The same SUMMARY.md also carries prediction outcomes, which are declared.
-    assert emitted.count("prediction_outcome") == 2
+    # The punchlist beside them is declared, so the run did emit something.
+    assert "finding" in emitted
     for count, event_type in ((1, "run_summary"), (1, "merge_result"),
                               (2, "convergence_iteration"), (1, "run_postmortem")):
         assert f"{count} {event_type}" in result.stderr, result.stderr

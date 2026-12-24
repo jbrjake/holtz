@@ -84,7 +84,7 @@ def test_a_finding_render_names_the_run(run_two):
         binary, root, "event", "finding", "--field", "id=BH-001",
         "--field", "severity=HIGH", "--field", "category=correctness",
         "--field", "location=src/x.py:10", "--field", "perspective=integration",
-        "--field", "predicted_by=none", "--field", "reachability=user_reachable",
+        "--field", "reachability=user_reachable",
         "--field", "description=d", *_COMMON,
     )
     lines = {name: _run_line(root, name) for name in ("STATUS.md", "PUNCHLIST.md", "PUNCHLIST-ARCHIVE.md")}
@@ -98,7 +98,7 @@ def test_a_deferral_render_names_the_run(run_two):
         binary, root, "event", "finding", "--field", "id=BH-001",
         "--field", "severity=LOW", "--field", "category=correctness",
         "--field", "location=src/x.py:10", "--field", "perspective=integration",
-        "--field", "predicted_by=none", "--field", "reachability=theoretical",
+        "--field", "reachability=theoretical",
         "--field", "description=d", *_COMMON,
     )
     _sahjhan(binary, root, "event", "finding_deferred", "--field", "id=BH-001",

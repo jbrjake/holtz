@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -108,6 +109,21 @@ class TestEveryTaughtFormIsRunnable:
         assert failures == 0, "\n".join(
             line for line in lines if not line.strip().startswith("ok")
         )
+
+    def test_nothing_taught_names_a_field_the_schema_lacks(self):
+        """The engine records an undeclared field without a word."""
+        with open(tc.EVENTS_TOML, "rb") as fh:
+            events = tomllib.load(fh)["events"]
+        declared = {
+            name: {field["name"] for field in spec.get("fields", [])}
+            for name, spec in events.items()
+        }
+        extra = {
+            f"{c.where} {c.event_type}": sorted(c.fields - declared.get(c.event_type, set()))
+            for c in tc.all_taught_commands()
+            if c.fields - declared.get(c.event_type, set())
+        }
+        assert not extra, extra
 
     def test_the_taught_tdd_record_is_complete(self):
         command = next(

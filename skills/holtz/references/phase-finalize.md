@@ -36,10 +36,9 @@ Update `docs/holtz/LIVING-PUNCHLIST.md` (or create it on first run — see [refe
 1. Refresh Risk Hotspots from impact graph (nodes with risk_score > 0.5)
 2. Add new patterns from this run's pattern brief
 3. Update Architectural Risks from drift log (MEDIUM+ severity entries)
-4. Record prediction accuracy for calibration
-5. Derive new proactive checks from patterns, hotspots, and drift
-6. Move cooled hotspots (risk_score below 0.3 for two consecutive converged runs) to History with note
-7. Append run summary to History section
+4. Derive new proactive checks from patterns, hotspots, and drift
+5. Move cooled hotspots (risk_score below 0.3 for two consecutive converged runs) to History with note
+6. Append run summary to History section
 
 After the subagent completes, record the event (required by the `finalize` gate):
 ```
@@ -51,17 +50,7 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event living_punchlist_up
 
 This is the LAST step — nothing comes after it.
 
-Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition finalize` — this transitions to the terminal `finalized` state. The finalize gate verifies: architecture baseline updated (Step 17), living punchlist updated (Step 19), pattern contribution completed (Step 18). SUMMARY.md includes a Prediction Accuracy table:
-
-```markdown
-## Prediction Accuracy
-| Confidence | Predicted | Confirmed | Accuracy |
-|------------|-----------|-----------|----------|
-| HIGH       | N         | N         | N%       |
-| MEDIUM     | N         | N         | N%       |
-| LOW        | N         | N         | N%       |
-| **Total**  | **N**     | **N**     | **N%**   |
-```
+Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition finalize` — this transitions to the terminal `finalized` state. The finalize gate verifies: architecture baseline updated (Step 17), living punchlist updated (Step 19), pattern contribution completed (Step 18).
 
 After finalization, the daemon is stopped automatically by the `stop_hook.py` and `protocol_tracker.py` hooks when the state reaches `finalized`. No manual `daemon stop` command is needed.
 

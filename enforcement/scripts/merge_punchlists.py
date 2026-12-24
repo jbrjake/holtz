@@ -116,17 +116,14 @@ class Finding:
     description: str
     reachability: str = DEFAULT_REACHABILITY
     perspective: str = DEFAULT_PERSPECTIVE
-    # Carried, not re-derived. Both are facts about a finding that only its
-    # filing knows, and the merge re-files on escalation: dropping them here
-    # meant the one path that says "this is worse than you thought" was the
-    # path that took the finding out of its round (`pattern_id`) and off the
-    # prediction-accuracy table (`predicted_by`).
+    # Carried, not re-derived. Only the filing knows it, and the merge re-files
+    # on escalation: dropping it here would make the one path that says "this is
+    # worse than you thought" the path that takes the finding out of its round.
     #
-    # `pattern_id` defaults empty and is *omitted* at the write rather than
-    # sent blank — the engine's `^PAT-\d+$` refuses an empty string, so a
-    # blank one is a rejected event, not an absent field.
+    # It defaults empty and is *omitted* at the write rather than sent blank —
+    # the engine's `^PAT-\d+$` refuses an empty string, so a blank one is a
+    # rejected event, not an absent field.
     pattern_id: str = ""
-    predicted_by: str = "none"
 
 
 @dataclass
@@ -362,7 +359,7 @@ def justine_findings(path: str) -> list[Finding]:
 # finding was built `theoretical`, and escalation re-filed it that way.
 _HOLTZ_SQL = """
 SELECT id, severity, category, location, perspective, description,
-       reachability, pattern_id, predicted_by, seq
+       reachability, pattern_id, seq
 FROM events WHERE type='finding' ORDER BY seq
 """
 
@@ -409,7 +406,6 @@ def holtz_findings(binary: str, config_dir: str, cwd: str) -> tuple[list[Finding
             # is what item 25 was.
             reachability=str(row.get("reachability") or DEFAULT_REACHABILITY),
             pattern_id=_optional(row.get("pattern_id")),
-            predicted_by=str(row.get("predicted_by") or "none"),
         )
     return list(by_id.values()), ""
 
@@ -447,7 +443,6 @@ def _record(
          "--field", f"location={finding.location}",
          "--field", f"perspective={finding.perspective}",
          "--field", f"reachability={finding.reachability}",
-         "--field", f"predicted_by={finding.predicted_by}",
          "--field", f"description={finding.description}",
          # Omitted when the finding has none: `pattern_id` is `optional` in
          # `[events.finding]` but pattern-constrained, so a blank one is a

@@ -8,9 +8,8 @@ lapses after two dry rounds, and the run is expected to fix what it has.
 
 The population needed provenance that did not exist. Checked across every
 archived ledger in this repo: `pattern_ids` names the PAT entries a round
-appended and links to no finding; `predicted_by` holds a prediction index
-(0-7) and never a PAT id; no finding has ever been filed at `step=11`; and
-`siblings_found` is a per-round count with no ids. So `finding` gained an
+appended and links to no finding; no finding has ever been filed at
+`step=11`; and `siblings_found` is a per-round count with no ids. So `finding` gained an
 optional `pattern_id`, taught in Step 11.2, and the conjunct joins it to the
 rounds: an id counts only when that PAT appears in some round's `pattern_ids`,
 which the courier derives from the brief's own headings.

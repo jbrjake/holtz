@@ -97,7 +97,7 @@ def _finding_writer(real_daemon, n: int) -> subprocess.Popen:
          "--field", "phase=audit", "--field", "step=7", "--field", f"id=BH-{n:03d}",
          "--field", "severity=HIGH", "--field", "category=bug/logic",
          "--field", f"location=x.py:{n}", "--field", "perspective=component",
-         "--field", "description=d", "--field", "predicted_by=1",
+         "--field", "description=d",
          "--field", "reachability=user_reachable"],
         cwd=real_daemon["project_root"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )

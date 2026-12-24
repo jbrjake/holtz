@@ -103,7 +103,7 @@ def loop(tmp_path, tmp_path_factory):
         sah("event", "finding",
             "--field", f"id={finding_id}", "--field", f"severity={severity}",
             "--field", "category=correctness", "--field", "location=src/x.py:1",
-            "--field", "perspective=integration", "--field", "predicted_by=none",
+            "--field", "perspective=integration",
              "--field", "reachability=user_reachable",
             "--field", f"description={description}", *_COMMON)
 

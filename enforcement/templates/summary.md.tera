@@ -90,25 +90,6 @@
 - [{% if m.done %}x{% else %} {% endif %}] {{ m.name }}
 {% endfor %}
 
-## Predictions
-
-{# ── Prediction tracking from events ── #}
-{% set predictions = events | where_eq(attribute="event_type", value="prediction") -%}
-{% set outcomes = events | where_eq(attribute="event_type", value="prediction_outcome") -%}
-| ID | Target | Confidence | Outcome | Finding |
-|----|--------|------------|---------|---------|
-{% for e in predictions -%}
-{% set_global outcome = "PENDING" -%}
-{% set_global finding_id = "—" -%}
-{% for o in outcomes -%}
-{% if o.fields.prediction_id == e.fields.id -%}
-{% set_global outcome = o.fields.outcome -%}
-{% if o.fields.finding_id %}{% set_global finding_id = o.fields.finding_id %}{% endif -%}
-{% endif -%}
-{% endfor -%}
-| {{ e.fields.id }} | {{ e.fields.target }} | {{ e.fields.confidence }} | {{ outcome }} | {{ finding_id }} |
-{% endfor %}
-
 ## Justine Findings
 
 {% set_global justine_findings = [] -%}

@@ -48,7 +48,7 @@ _FILE_CMD = (
     'sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding '
     "--field id=BH-001 --field severity=HIGH --field category=bug/logic "
     "--field location=a.py:1 --field perspective=component "
-    "--field predicted_by=none --field reachability=theoretical --field description=x"
+    "--field reachability=theoretical --field description=x"
 )
 
 
@@ -162,7 +162,7 @@ class _Board:
         self.sah("event", "finding", "--field", f"id={finding_id}",
                  "--field", f"severity={severity}", "--field", "category=bug/logic",
                  "--field", "location=a.py:1", "--field", "perspective=component",
-                 "--field", "predicted_by=none", "--field", f"reachability={reachability}",
+                 "--field", f"reachability={reachability}",
                  "--field", "description=x", *_COMMON)
 
     def resolve(self, finding_id):
@@ -408,7 +408,7 @@ class TestTheCourierWritesForReal:
             real_daemon, "event", "finding", "--field", f"id={finding_id}",
             "--field", f"severity={severity}", "--field", "category=bug/logic",
             "--field", "location=a.py:1", "--field", "perspective=component",
-            "--field", "predicted_by=none", "--field", f"reachability={reachability}",
+            "--field", f"reachability={reachability}",
             "--field", "description=x", *_COMMON)
         assert result.returncode == 0, result.stderr
 

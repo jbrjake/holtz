@@ -168,7 +168,7 @@ class _Board:
         self.sah("event", "finding", "--field", f"id={finding_id}",
                  "--field", f"severity={severity}", "--field", "category=bug/logic",
                  "--field", f"location={location}", "--field", f"perspective={perspective}",
-                 "--field", "predicted_by=none", "--field", f"reachability={reachability}",
+                 "--field", f"reachability={reachability}",
                  "--field", "description=x", *_COMMON)
 
     def resolve(self, finding_id, commit_hash="abc1234"):

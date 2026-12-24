@@ -44,7 +44,7 @@ def _finding(binary: str, project_root: str, finding_id: str, project: str) -> N
         "--field", "phase=audit", "--field", "step=6", "--field", f"id={finding_id}",
         "--field", "severity=HIGH", "--field", "category=correctness",
         "--field", "location=src/x.py:10", "--field", "perspective=integration",
-        "--field", "predicted_by=none", "--field", "reachability=user_reachable",
+        "--field", "reachability=user_reachable",
         "--field", "description=d",
     )
 

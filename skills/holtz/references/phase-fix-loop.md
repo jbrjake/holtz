@@ -132,7 +132,7 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" defer batch --severity lo
      --field id=BH-NNN --field severity=HIGH --field category=bug/logic \
      --field location="file.py:1" --field perspective=component \
      --field reachability=user_reachable --field description="..." \
-     --field predicted_by=none --field pattern_id=PAT-NNN
+     --field pattern_id=PAT-NNN
    ```
 
    `pattern_id` is what charges the sibling to this round — an untagged sibling is invisible to the round cap. At most 3 of a round's siblings may still be open when the round ends. Merge a sibling that repeats a finding already on the board — `BH-MMM` is that finding, still open and at least as severe as `BH-NNN`:

@@ -206,7 +206,7 @@ If any is missing, STOP and complete J0 first. Run `ls docs/holtz/justine/impact
 
 For each HIGH-confidence prediction from `docs/holtz/justine/recon/step4-predictions.md`:
 1. Write a reproduction test immediately — a test that would fail if the predicted issue exists.
-2. **If the test fails** → the prediction is CONFIRMED. Create a punchlist item in `docs/holtz/justine/PUNCHLIST.md` with `**Predicted:** Prediction {N} (confidence: HIGH)`. Skip further audit for this specific area — you already have the bug.
+2. **If the test fails** → the prediction is CONFIRMED. Create a punchlist item in `docs/holtz/justine/PUNCHLIST.md`. Skip further audit for this specific area — you already have the bug.
 3. **If the test passes** → mark UNCONFIRMED in `step4-predictions.md`. The area still gets audited normally, but the prediction was wrong. Move on.
 
 This is not skipping work. This is testing the sharpest hypotheses first. If Justine thinks something is wrong, she writes the test that proves it before spending time on systematic analysis.
@@ -251,7 +251,7 @@ For areas not resolved by prediction testing:
 
 **Throughout all audit work:**
 - Write punchlist items to `docs/holtz/justine/PUNCHLIST.md` IMMEDIATELY after each finding or batch.
-- When a finding matches a prediction, include `**Predicted:** Prediction {N} (confidence: {X})` and mark CONFIRMED in `step4-predictions.md`.
+- When a finding matches a prediction, mark the prediction CONFIRMED in `step4-predictions.md`.
 - **Add semantic edges** per [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/impact-graph-operations.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/impact-graph-operations.md) using `--graph docs/holtz/justine/impact-graph.json`. After each audit batch, run `stats` — if edge count did not increase after auditing 5+ areas, STOP and re-examine for missed relationships.
 - Update `docs/holtz/justine/STATUS.md` — update the Lens Coverage table and Priority Queue as areas are examined.
 - After all areas examined, mark any remaining unconfirmed predictions as UNCONFIRMED.
@@ -356,17 +356,7 @@ This keeps recently-resolved items visible for pattern recognition while filteri
 
 After convergence, read [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md) and follow the protocol: discover new patterns from `docs/holtz/patterns-brief.md`, generalize, PII-scrub, ask user permission, then submit via `gh` CLI / MCP / manual staging. Use `docs/holtz/justine/pattern-submissions/` for Tier 3 staging.
 
-**Final:** Updated punchlist + `docs/holtz/justine/JUSTINE-SUMMARY.md` (totals, patterns, recommendations, before/after metrics). JUSTINE-SUMMARY.md must include a Prediction Accuracy table:
-
-```markdown
-## Prediction Accuracy
-| Confidence | Predicted | Confirmed | Accuracy |
-|------------|-----------|-----------|----------|
-| HIGH       | N         | N         | N%       |
-| MEDIUM     | N         | N         | N%       |
-| LOW        | N         | N         | N%       |
-| **Total**  | **N**     | **N**     | **N%**   |
-```
+**Final:** Updated punchlist + `docs/holtz/justine/JUSTINE-SUMMARY.md` (totals, patterns, recommendations, before/after metrics).
 
 ## Invocation Modes
 - **Full:** all J-steps
