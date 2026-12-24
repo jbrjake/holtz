@@ -6,7 +6,7 @@ DO NOT MODIFY. This hook protects itself.
 PreToolUse hook that:
 - Blocks Write/Edit to enforcement/, bin/sahjhan*, hooks/hooks.json, and this file
 - Blocks Bash commands that write to protected or managed paths
-- Blocks Bash commands that move or delete them, or a run ledger
+- Blocks commands and file tools that write to, move or delete a run ledger
 - Blocks Bash commands that invoke non-allowlisted sahjhan subcommands
 - Provides defense-in-depth guards for Grep/Glob tools on enforcement paths
 """
@@ -69,10 +69,10 @@ MANAGED_DATA = [
     "docs/holtz/.sahjhan/",
 ]
 
-# The run ledgers. Only sahjhan makes or appends to one, so a command that takes
-# one away is refused (`_removal_block`). They are not in MANAGED_DATA: the
-# checks on that list refuse any script or inline code that names an entry, and
-# an audit reads its ledger from scripts.
+# The run ledgers. Only sahjhan makes or appends to one, so a command that
+# writes to one or takes one away is refused (`_audit_state_block`). They are not
+# in MANAGED_DATA: the checks on that list refuse any script or inline code that
+# names an entry, and an audit reads its ledger from scripts.
 RUN_LEDGERS = [
     "docs/holtz/runs/",
 ]
@@ -874,17 +874,10 @@ def _expand_braces(word: str) -> list[str]:
     return done
 
 
-def _removed_words(seg: str) -> list[str]:
-    """The paths a command takes away, as the command writes them.
-
-    ``rm``, ``rmdir`` and ``unlink`` take everything they name; ``mv`` takes
-    everything but its destination. ``git rm`` and ``git mv`` do the same to
-    the working tree, unless ``git rm --cached`` leaves it alone.
-    """
-    words = [
-        part for word in _arguments(shell_words(seg, redirects=True))
-        for part in _expand_braces(word)
-    ]
+def _invocation(tokens: list[str]) -> list[str]:
+    """The words of the command ``tokens`` run, its braces expanded, without
+    its redirections or the assignments and runners written before it."""
+    words = [part for word in _arguments(tokens) for part in _expand_braces(word)]
     while words:
         if words[0] == "!" or re.match(r"\w+=", words[0]):
             words = words[1:]
@@ -892,6 +885,36 @@ def _removed_words(seg: str) -> list[str]:
             words = words[_past_runner(words, 0):]
         else:
             break
+    return words
+
+
+def _sources_and_destination(words: list[str]) -> tuple[list[str], str]:
+    """What ``mv``, ``cp`` or ``install`` takes, and where it puts it."""
+    sources: list[str] = []
+    destination = None
+    rest = iter(words[1:])
+    for word in rest:
+        if not word.startswith("-"):
+            sources.append(word)
+            continue
+        # -t DIR, -tDIR, -vt DIR, --target-directory DIR, --target-directory=DIR
+        target = re.fullmatch(r"-[a-zA-Z]*?t(.*)|--t[^=]*(?:=(.*))?", word, re.DOTALL)
+        if target:
+            destination = target[1] or target[2] or next(rest, "")
+        elif word in ("-S", "--suffix"):
+            next(rest, None)
+    if destination is None:
+        destination = sources.pop() if sources else ""
+    return sources, destination
+
+
+def _removed_words(words: list[str]) -> list[str]:
+    """The paths a command takes away, as the command writes them.
+
+    ``rm``, ``rmdir`` and ``unlink`` take everything they name; ``mv`` takes
+    everything but its destination. ``git rm`` and ``git mv`` do the same to
+    the working tree, unless ``git rm --cached`` leaves it alone.
+    """
     name = words[0].rsplit("/", 1)[-1] if words else ""
     if name == "git":
         words = words[1:]
@@ -900,29 +923,49 @@ def _removed_words(seg: str) -> list[str]:
         name = words[0] if words else ""
         if name not in ("mv", "rm") or "--cached" in words:
             return []
-    if name not in ("mv", "rm", "rmdir", "unlink"):
+    if name == "mv":
+        removed = _sources_and_destination(words)[0]
+    elif name in ("rm", "rmdir", "unlink"):
+        removed = [word for word in words[1:] if not word.startswith("-")]
+    else:
         return []
-
-    operands: list[str] = []
-    destination_named = False
-    rest = iter(words[1:])
-    for word in rest:
-        if not word.startswith("-"):
-            operands.append(word)
-        elif name == "mv":
-            # -t DIR, -tDIR, -vt DIR, --target-directory DIR, --target-directory=DIR
-            target = re.fullmatch(r"-[a-zA-Z]*?t(.*)|--t[^=]*(=.*)?", word, re.DOTALL)
-            if target:
-                destination_named = True
-            if (target and not (target[1] or target[2])) or word in ("-S", "--suffix"):
-                next(rest, None)
-    if name == "mv" and not destination_named:
-        operands = operands[:-1]
-    if operands[:1] == ["="]:
+    if removed[:1] == ["="]:
         # ``mv = memoryview([1] * 100)``: a heredoc's line in another language,
         # where ``*`` is no glob.
-        operands = [word for word in operands if word != "*"]
-    return operands
+        removed = [word for word in removed if word != "*"]
+    return removed
+
+
+# The option of each that names the file it writes, alone or ending a cluster.
+_DOWNLOAD_OPTIONS = {
+    "curl": re.compile(r"-[a-zA-Z#]*?o(.*)|--output(?:=(.*))?", re.DOTALL),
+    "wget": re.compile(r"-[a-zA-Z]*?O(.*)|--output-document(?:=(.*))?", re.DOTALL),
+}
+
+
+def _written_words(tokens: list[str], words: list[str]) -> list[str]:
+    """The paths a command writes to, as the command writes them.
+
+    ``tokens`` holds its redirections and ``words`` is its ``_invocation``. A
+    copy into a directory writes the file of the same name there, so ``cp
+    old/a.md docs`` gives both ``docs`` and ``docs/a.md``.
+    """
+    written = _redirect_targets(tokens) + _tee_targets(words) + _sed_inplace_targets(words)
+    name = words[0].rsplit("/", 1)[-1] if words else ""
+    if name in ("cp", "mv", "install"):
+        sources, destination = _sources_and_destination(words)
+        written.append(destination)
+        for source in sources:
+            base = source.rstrip("/").rsplit("/", 1)[-1]
+            written.append(f"{destination}/{'*' if base == '.' else base}")
+    elif name == "dd":
+        written += [word[3:] for word in words if word.startswith("of=")]
+    elif name in _DOWNLOAD_OPTIONS:
+        for i, word in enumerate(words):
+            option = _DOWNLOAD_OPTIONS[name].fullmatch(word)
+            if option:
+                written.append(option[1] or option[2] or "".join(words[i + 1:i + 2]))
+    return written
 
 
 def _resolved(path: str) -> str:
@@ -935,12 +978,11 @@ def _resolved(path: str) -> str:
 
 
 def _reaches(given: list[str], wanted: list[str], is_dir: bool) -> bool:
-    """Whether taking the path ``given`` away takes ``wanted`` with it.
+    """Whether ``given`` is ``wanted``, a directory that holds it, or, when
+    ``wanted`` is a directory, something inside it.
 
-    Both are absolute paths split into components. It does when ``given`` is
-    ``wanted``, a directory that holds it, or something inside it. ``given``
-    may hold globs, which are matched against ``wanted`` and never expanded on
-    disk.
+    Both are absolute paths split into components. ``given`` may hold globs,
+    which are matched against ``wanted`` and never expanded on disk.
     """
     if len(given) > len(wanted) and not is_dir:
         return False
@@ -949,13 +991,12 @@ def _reaches(given: list[str], wanted: list[str], is_dir: bool) -> bool:
     )
 
 
-def _after_cd(seg: str, dirs: list[str]) -> list[str]:
-    """``dirs``, where a line may be running, with where ``seg`` may move it.
+def _after_cd(words: list[str], dirs: list[str]) -> list[str]:
+    """``dirs``, where a line may be running, with where ``words`` may move it.
 
     The places before a ``cd`` stay: the segments do not say which ``cd`` was
     in a subshell, or failed.
     """
-    words = shell_words(seg)
     if words[:1] not in (["cd"], ["pushd"]):
         return dirs
     named = [w for w in words[1:] if not w.startswith("-")]
@@ -965,46 +1006,91 @@ def _after_cd(seg: str, dirs: list[str]) -> list[str]:
     return dirs + [m for m in dict.fromkeys(moved) if m not in dirs and os.path.isdir(m)]
 
 
-def _removal_block(seg: str, dirs: list[str], cwd: str | None, guarded: list[str]) -> str | None:
-    """Refuse a command that moves or deletes a guarded path.
+def _audit_roots(cwd: str | None) -> list[str]:
+    """The directories a guarded path hangs off: ``cwd``, and the project root,
+    which ``cwd`` may be below or be a linked worktree of."""
+    if cwd is None:
+        return []
+    data_dir = _audit_data_dir(cwd)
+    if data_dir is None:
+        return [cwd]
+    return list(dict.fromkeys([cwd, os.path.dirname(os.path.dirname(os.path.dirname(data_dir)))]))
+
+
+def managed_target(path: str, cwd: str, managed: list[str]) -> str | None:
+    """The entry of ``managed`` a file tool would write to at ``path``."""
+    given = _resolved(os.path.join(cwd, path)).split(os.sep)
+    for p in managed:
+        for root in _audit_roots(cwd):
+            wanted = _resolved(os.path.join(root, p)).split(os.sep)
+            if len(given) >= len(wanted) and _reaches(given, wanted, p.endswith("/")):
+                return p
+    return None
+
+
+def _guarded_by(
+    words: list[str], dirs: list[str], roots: list[str], guarded: list[str], *, removing: bool,
+) -> list[str]:
+    """The guarded paths a command takes away (``removing``) or writes to.
 
     A word is read twice. As text it catches a path behind a variable
     (``$CLAUDE_PROJECT_DIR/docs/holtz/…``). Resolved against each of ``dirs``
-    it catches the same file by any other name: a glob, a parent directory,
-    or a bare ``PUNCHLIST.md`` after ``cd docs/holtz``. A guarded path that
-    does not exist is only read as text, so a project with no audit keeps the
-    right to ``rm -rf docs/``.
+    it catches the same file by any other name: a glob, an absolute path, or a
+    bare ``PUNCHLIST.md`` after ``cd docs/holtz``.
+
+    Removing a directory removes what it holds, when it is there to be removed:
+    a project with no audit keeps the right to ``rm -rf docs/``.
     """
-    words = [w for w in _removed_words(seg) if w.rstrip("/") not in ("", ".", "..")]
+    words = [w for w in words if not removing or w.rstrip("/") not in ("", ".", "..")]
     if not words:
-        return None
-    roots = [] if cwd is None else [cwd]
-    data_dir = None if cwd is None else _audit_data_dir(cwd)
-    if data_dir is not None:
-        roots.append(os.path.dirname(os.path.dirname(os.path.dirname(data_dir))))
+        return []
+    texts = [w for w in words if removing or "$" in w or "`" in w]
     given = [
         _resolved(os.path.join(d, os.path.expanduser(w))).split(os.sep)
         for w in words for d in dirs
     ]
-    taken = []
-    for p in guarded:
-        places = {_resolved(os.path.join(root, p)) for root in roots}
-        wanted = [place.split(os.sep) for place in places if os.path.exists(place)]
-        if any(_segment_references_protected(w, [p, p.rstrip("/")]) for w in words) or any(
-            _reaches(g, w, p.endswith("/")) for w in wanted for g in given
-        ):
-            taken.append(p)
-    if not taken:
-        return None
-    reason = f"BLOCKED: Bash command moves or deletes protected path {', '.join(taken)}. "
-    if all(p in PROTECTED for p in taken):
-        return reason + "This path cannot be removed during an audit session."
-    return reason + (
-        "Sahjhan tracks its ledgers and the documents it renders, and one that "
-        "goes missing is a permanent protocol violation. To archive a run, copy "
-        "the rendered documents, move only the files you wrote, and leave "
-        "docs/holtz/runs/ and docs/holtz/.sahjhan/ in place."
-    )
+
+    def reached(p: str, place: str) -> bool:
+        wanted = place.split(os.sep)
+        holders_count = removing and os.path.exists(place)
+        return any(
+            _reaches(g, wanted, p.endswith("/"))
+            for g in given if holders_count or len(g) >= len(wanted)
+        )
+
+    return [
+        p for p in guarded
+        if any(_segment_references_protected(w, [p, p.rstrip("/")]) for w in texts)
+        or any(reached(p, place) for place in {_resolved(os.path.join(r, p)) for r in roots})
+    ]
+
+
+def _audit_state_block(
+    tokens: list[str], dirs: list[str], roots: list[str], guarded: list[str],
+) -> str | None:
+    """Refuse a command that takes a guarded path away or writes to one."""
+    words = _invocation(tokens)
+    taken = _guarded_by(_removed_words(words), dirs, roots, guarded, removing=True)
+    if taken:
+        reason = f"BLOCKED: Bash command moves or deletes protected path {', '.join(taken)}. "
+        if all(p in PROTECTED for p in taken):
+            return reason + "This path cannot be removed during an audit session."
+        return reason + (
+            "Sahjhan tracks its ledgers and the documents it renders, and one that "
+            "goes missing is a permanent protocol violation. To archive a run, copy "
+            "the rendered documents, move only the files you wrote, and leave "
+            "docs/holtz/runs/ and docs/holtz/.sahjhan/ in place."
+        )
+    written = _guarded_by(_written_words(tokens, words), dirs, roots, guarded, removing=False)
+    if written:
+        reason = f"BLOCKED: Bash command writes to protected path {', '.join(written)}. "
+        if all(p in PROTECTED for p in written):
+            return reason + "This path cannot be modified during an audit session."
+        return reason + (
+            "Only sahjhan writes its ledgers and the documents it renders from "
+            "them. Record the event with sahjhan and the document follows."
+        )
+    return None
 
 
 _DAEMON_INIT_PID_CP_RE = re.compile(
@@ -1075,10 +1161,11 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
         protected = []
     else:
         protected = list(MANAGED_DOCS + MANAGED_DATA)
-    # What may not be moved or deleted: the same paths, and the run ledgers
+    # What `_audit_state_block` keeps: the same paths, and the run ledgers
     # whenever the audit's data directory is one of them.
     guarded = protected + (RUN_LEDGERS if MANAGED_DATA[0] in protected else [])
     dirs = [] if cwd is None else [cwd]
+    roots = _audit_roots(cwd)
 
     # Issue #33: Pre-split interpreter check. A line the segmenter cannot
     # finish is split at every operator from where it stopped, quoted or not,
@@ -1127,10 +1214,11 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
         if script_block:
             return script_block
 
-        dirs = _after_cd(seg, dirs)
-        removal = _removal_block(seg, dirs, cwd, guarded)
-        if removal:
-            return removal
+        tokens = shell_words(seg, redirects=True)
+        dirs = _after_cd(_arguments(tokens), dirs)
+        state_block = _audit_state_block(tokens, dirs, roots, guarded)
+        if state_block:
+            return state_block
 
         for p in protected:
             # Redirect check: find ALL > and >> in the segment, not just first
@@ -1553,23 +1641,15 @@ def main() -> None:
         _allow()
         return
 
-    # Two resolutions of the input path:
-    # - ``resolved_literal`` (no symlink follow) drives the PROTECTED
-    #   prefix match. ``bin/sahjhan`` is a symlink to the arch-specific
-    #   binary, so symlink-following only catches the local machine's
-    #   arch and misses sibling binaries — the literal prefix catches
-    #   every ``bin/sahjhan-<arch>``.
-    # - ``resolved_real`` (full symlink follow) drives the MANAGED_DOCS
-    #   and MANAGED_DATA checks. Those compare against realpath of
-    #   ``<cwd>/<managed-path>``, and macOS /tmp → /private/tmp means
-    #   test fixtures under /tmp need symlink-following on both sides
-    #   or the equality check fails spuriously.
+    # No symlink is followed for the PROTECTED prefix match. ``bin/sahjhan``
+    # is a symlink to the arch-specific binary, so following it only catches
+    # the local machine's arch and misses sibling binaries — the literal prefix
+    # catches every ``bin/sahjhan-<arch>``. ``managed_target`` follows them.
     resolved_literal = (
         os.path.normpath(os.path.abspath(path))
         if os.path.isabs(path)
         else os.path.normpath(os.path.join(cwd, path))
     )
-    resolved = os.path.realpath(resolved_literal)
 
     # Protected paths are relative to plugin root, not cwd. For each
     # protected prefix, match on strict boundary characters:
@@ -1599,28 +1679,20 @@ def main() -> None:
     # Skip them so the recovery path the primer advertises actually works.
     audit_is_terminated = _audit_terminated(cwd)
 
-    # MANAGED_DOCS: sahjhan-rendered files that must not be directly written.
-    # Paths are relative to cwd (same resolution as MANAGED_DATA).
+    # Managed paths belong to the audited project, not to _PLUGIN_ROOT.
     if not audit_is_terminated:
-        for p in MANAGED_DOCS:
-            full = os.path.realpath(os.path.join(cwd, p))
-            if resolved == full:
-                _block(
-                    f"BLOCKED: {path} is a Sahjhan-managed document. "
-                    "This file is rendered from ledger state and cannot be modified directly."
-                )
-                return
-
-    # MANAGED_DATA paths are relative to cwd (not _PLUGIN_ROOT)
-    if not audit_is_terminated:
-        for p in MANAGED_DATA:
-            full = os.path.realpath(os.path.join(cwd, p))
-            if resolved == full or resolved.startswith(full + os.sep):
-                _block(
-                    f"BLOCKED: {path} is in the Sahjhan data directory. "
-                    "This path cannot be modified during an audit session."
-                )
-                return
+        if managed_target(path, cwd, MANAGED_DOCS):
+            _block(
+                f"BLOCKED: {path} is a Sahjhan-managed document. "
+                "This file is rendered from ledger state and cannot be modified directly."
+            )
+            return
+        if managed_target(path, cwd, MANAGED_DATA + RUN_LEDGERS):
+            _block(
+                f"BLOCKED: {path} is in Sahjhan's ledgers or data directory. "
+                "This path cannot be modified during an audit session."
+            )
+            return
 
     _allow()
 

@@ -1406,6 +1406,66 @@ class TestTakingAuditStateAway:
         script.write_text("print(open('docs/holtz/runs/1/ledger.jsonl').read())\n")
         assert self._decide(project, f"python3 {script}")[0] == "allow"
 
+    @pytest.mark.parametrize("target", ["runs/1/ledger.jsonl", "SUMMARY.md"])
+    @pytest.mark.parametrize("command", [
+        "echo x >> docs/holtz/{t}",
+        "echo x > {root}/docs/holtz/{t}",
+        "cd docs/holtz && echo x > {t}",
+        "echo x | sudo tee -a {root}/docs/holtz/{t}",
+        "cp a {root}/docs/holtz/{t}",
+        "mv a ./docs/holtz/{t}",
+        "sed -i '' s/a/b/ {root}/docs/holtz/{t}",
+        "dd if=a of={root}/docs/holtz/{t}",
+        "curl -fsSLo {root}/docs/holtz/{t} https://example.invalid",
+        "wget -qO {root}/docs/holtz/{t} https://example.invalid",
+        'cp a "$CLAUDE_PROJECT_DIR/docs/holtz/{t}"',
+    ])
+    def test_writing_to_a_ledger_or_a_rendered_document_is_denied(self, project, command, target):
+        decision, reason = self._decide(project, command.format(t=target, root=project))
+        named = "docs/holtz/runs/" if target.startswith("runs/") else f"docs/holtz/{target}"
+        assert (decision, named in reason) == ("deny", True), reason
+
+    @pytest.mark.parametrize("command", [
+        "cp docs/holtz/archive/old/*.md docs/holtz/",
+        "cp docs/holtz/archive/old/PUNCHLIST.md docs/holtz",
+        "cp -t docs/holtz docs/holtz/archive/old/PUNCHLIST.md",
+        "cp -R docs/holtz/archive/old/. docs/holtz/",
+        "cd docs/holtz && cp archive/old/PUNCHLIST.md .",
+    ])
+    def test_copying_an_old_document_over_a_rendered_one_is_denied(self, project, command):
+        decision, reason = self._decide(project, command)
+        assert (decision, "docs/holtz/PUNCHLIST.md" in reason) == ("deny", True), reason
+
+    @pytest.mark.parametrize("command", [
+        "tail -5 docs/holtz/runs/1/ledger.jsonl > $TMPDIR/tail.jsonl",
+        "sed -n 1p docs/holtz/runs/1/ledger.jsonl",
+        "cp docs/holtz/archive/old/patterns-brief.md docs/holtz/",
+        "cd docs/holtz && echo x > audit/a.md",
+        "echo x > {root}/docs/holtz/MERGE-REPORT.md",
+        "cp docs/holtz/PUNCHLIST.md /tmp/other/docs/holtz/PUNCHLIST.md",
+        "cp docs/holtz/.sahjhan/daemon.pid docs/holtz/.sahjhan/daemon-init-pid",
+    ])
+    def test_a_write_somewhere_else_is_allowed(self, project, command):
+        decision, reason = self._decide(project, command.format(root=project))
+        assert decision == "allow", reason
+
+    @pytest.mark.parametrize("hook", [HOOK, "enforcement/hooks/pre_tool_hook.py"])
+    @pytest.mark.parametrize("tool", ["Write", "Edit"])
+    def test_the_file_tools_are_refused_from_any_directory(self, project, hook, tool):
+        guarded = ["PUNCHLIST.md", "SUMMARY.md"]
+        if hook == HOOK:
+            guarded += ["runs/1/ledger.jsonl", ".sahjhan/manifest.json"]
+        docs = project / "docs" / "holtz"
+        for cwd in (project, docs, docs / "audit"):
+            for name in guarded:
+                event = {"tool_name": tool, "cwd": str(cwd),
+                         "tool_input": {"file_path": str(docs / name)}}
+                output = run_hook(hook, event).get("hookSpecificOutput", {})
+                assert output.get("permissionDecision") == "deny", (name, cwd)
+            event["tool_input"]["file_path"] = str(docs / "audit" / "a.md")
+            output = run_hook(hook, event).get("hookSpecificOutput", {})
+            assert output.get("permissionDecision", "allow") == "allow", cwd
+
     @pytest.mark.parametrize("junk", ["a\x00b", "a\ud800b"])
     def test_a_name_no_file_can_have_does_not_stop_the_guard(self, project, junk):
         for command in (f"rm {junk} docs/holtz/*.md", f"cd {junk}; rm docs/holtz/*.md"):
@@ -1415,8 +1475,15 @@ class TestTakingAuditStateAway:
         (tmp_path / "docs" / "holtz").mkdir(parents=True)
         for command in ("rm -rf docs", "mv docs/holtz old", "rm -rf *"):
             assert self._decide(tmp_path, command)[0] == "allow", command
+        event = {"tool_name": "Write", "cwd": str(tmp_path),
+                 "tool_input": {"file_path": str(tmp_path / "docs")}}
+        assert _run_hook(event)["hookSpecificOutput"]["permissionDecision"] == "allow"
 
     def test_an_ended_audit_can_be_cleared_away(self, project):
         (project / "docs" / "holtz" / ".sahjhan" / "terminated").write_text("reason: test\n")
-        for command in ("rm -rf docs/holtz/runs", "mv docs/holtz/*.md /tmp/", "mv docs/holtz /tmp/"):
+        ledger = project / "docs/holtz/runs/1/ledger.jsonl"
+        for command in ("rm -rf docs/holtz/runs", "mv docs/holtz/*.md /tmp/", "mv docs/holtz /tmp/",
+                        f"echo x > {ledger}"):
             assert self._decide(project, command)[0] == "allow", command
+        event = {"tool_name": "Write", "cwd": str(project), "tool_input": {"file_path": str(ledger)}}
+        assert _run_hook(event)["hookSpecificOutput"]["permissionDecision"] == "allow"

@@ -1,7 +1,7 @@
 ---
 id: ho-jtwmp6a
-title: Refuse a direct write to a run's ledger during an audit
-status: open
+title: Refuse a write to a run's ledger or a rendered document however its path is spelled
+status: done
 category: fixes
 discovered-from: ho-1jw1ezr
 verify: contains tests/test_bootstrap_read_guard.py /def test_[a-z0-9_]*writing_to_a_ledger/
@@ -31,3 +31,15 @@ transcripts name `docs/holtz/runs` or a `ledger.jsonl`. `sed -n` and `perl -ne` 
 
 ## log
 - 2026-12-24T16:52Z created
+- 2026-12-24T17:00Z open→doing — claimed by claude (7d870018-9648-49d5-b8c3-2dbd151b5426)
+- 2026-12-24T17:16Z doing→done — verify exit 0 @ fab2f04+7
+
+## comments
+- 2026-12-24T17:01Z [claude (7d870018-9648-49d5-b8c3-2dbd151b5426)] Probed on fab2f04, wider than filed. The guard on rendered documents reads
+  only the spelling `docs/holtz/X`, so these are allowed onto PUNCHLIST.md too:
+  an absolute path under `>`, `tee`, `cp`, `mv` and `dd`; `mv a ./docs/holtz/…`;
+  `cd docs/holtz && echo x > PUNCHLIST.md`; `cp docs/holtz/archive/old/*.md
+  docs/holtz/`. Write and Edit on the absolute path are allowed whenever the
+  session's cwd is a subdirectory, because both PreToolUse hooks join the
+  managed path to cwd and not to the project root. One fix covers both kinds of
+  file, so the task now names both.

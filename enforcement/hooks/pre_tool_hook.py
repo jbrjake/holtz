@@ -36,7 +36,7 @@ from _protocol_cache import (  # noqa: E402
     read_cache_with_boundary,
 )
 from _resolve import ensure_sahjhan  # noqa: E402
-from _sahjhan_bootstrap import MANAGED_DOCS  # noqa: E402
+from _sahjhan_bootstrap import MANAGED_DOCS, managed_target  # noqa: E402
 
 
 def _tdd_gate_exempt(file_path: str, cwd: str) -> bool:
@@ -80,20 +80,12 @@ def main() -> None:
     cwd = event.get("cwd", os.getcwd())
 
     # ── Managed-path guard (no binary required) ──
-    if file_path:
-        resolved = (
-            os.path.realpath(file_path)
-            if os.path.isabs(file_path)
-            else os.path.realpath(os.path.join(cwd, file_path))
+    if file_path and managed_target(file_path, cwd, MANAGED_DOCS):
+        exit_block(
+            f"BLOCKED: {file_path} is managed by Sahjhan. "
+            "Use `sahjhan finding`, `sahjhan resolve`, or other CLI commands "
+            "to modify managed files. Direct writes are not allowed."
         )
-        for managed in MANAGED_DOCS:
-            full = os.path.realpath(os.path.join(cwd, managed))
-            if resolved == full:
-                exit_block(
-                    f"BLOCKED: {file_path} is managed by Sahjhan. "
-                    "Use `sahjhan finding`, `sahjhan resolve`, or other CLI commands "
-                    "to modify managed files. Direct writes are not allowed."
-                )
 
     # ── TDD gate scope (#70 item 2) ──
     # The fix-loop TDD pre-edit gate is for in-repo *source* files only. Editing
