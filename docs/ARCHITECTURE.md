@@ -158,8 +158,8 @@ Python hooks in two locations:
 | Hook | Event | Purpose |
 |------|-------|---------|
 | `_daemon_lifecycle.py` | PreToolUse | Detects daemon death, terminates audit. Matcher: `Bash\|Write\|Edit\|NotebookEdit`. Read-only tools and recovery commands (`sahjhan daemon start/stop`) pass through so the session remains usable for diagnosis. |
-| `_sahjhan_bootstrap.py` | PreToolUse | Protects enforcement infrastructure, the audit's rendered documents and its ledgers from being written, moved or deleted, however the path is spelled. Reading them is allowed. Refuses the sahjhan subcommands and events the agent may not use, and a call that would run on any config but the audit's own |
-| `pre_tool_hook.py` | PreToolUse | Managed-path guard, TDD gate |
+| `_sahjhan_bootstrap.py` | PreToolUse | Protects enforcement infrastructure, the audit's rendered documents and its ledgers from being written, moved or deleted, however the path is spelled. Reading them is allowed. Sends a shell write to source through the TDD gate as the agent that makes it, read from where the line's `cd` has put it. Refuses the sahjhan subcommands and events the agent may not use, and a call that would run on any config but the audit's own |
+| `pre_tool_hook.py` | PreToolUse | Managed-path guard, TDD gate. Source is any file in a checkout of the project outside `docs/`, wherever the session sits |
 | `commit_gate.py` | PreToolUse | Blocks commits with pending obligations |
 | `post_tool_hook.py` | PostToolUse | Auto-records tool use events |
 | `bash_guard.py` | PostToolUse | Verifies managed files weren't modified outside Sahjhan |

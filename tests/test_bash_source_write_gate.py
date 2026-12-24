@@ -28,7 +28,7 @@ ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 sys.path.insert(0, ENFORCEMENT_HOOKS_DIR)
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
-from _sahjhan_bootstrap import _bash_write_targets  # noqa: E402
+from _sahjhan_bootstrap import _bash_write_targets, _source_writes  # noqa: E402
 from _shell_norm import shell_segments  # noqa: E402
 from test_sahjhan_integration import (  # noqa: E402
     _create_mock_binary,
@@ -121,6 +121,74 @@ class TestWriteTargetsDetected:
     def test_multiple_targets_in_one_line(self):
         targets = _bash_write_targets("echo a > one.py; echo b >> two.py")
         assert "one.py" in targets and "two.py" in targets
+
+
+class TestWhereAWriteLands:
+    """A target after ``cd`` is read from every directory the line may be in.
+
+    ``{out}`` is a directory outside the project and ``{new}`` one that is not
+    there yet. A write is let go only when no reading puts it in the project.
+    """
+
+    @staticmethod
+    def _may_write_the_project(command: str, tmp_path) -> bool:
+        project, out = tmp_path / "project", tmp_path / "out"
+        (project / "src").mkdir(parents=True)
+        out.mkdir()
+        line = command.format(out=out, new=out / "new", project=project)
+        landed = [os.path.join(place, target) for target, place in _source_writes(line, str(project))]
+        assert landed, line
+        return any(os.path.realpath(p).startswith(os.path.realpath(project)) for p in landed)
+
+    @pytest.mark.parametrize("command", [
+        "cd {out} && cat > probe.py",
+        "cd {out}; cat > probe.py",
+        "cd {out}\ncat > a.py <<'EOF'\nx = 1\nEOF\nsed -i s/a/b/ a.py",
+        "mkdir -p {new} && cd {new} && cat > probe.py",
+        "mkdir -p {new}/sub; cd {new}; cat > probe.py",
+        "rm -rf {new}; mkdir -p {new}; cd {new}; cat > probe.py",
+        "S={out}; cd $S && sed -i s/a/b/ src/a.py",
+        "cd {out} && grep x f; echo y > out.txt",
+        "cd {out} || exit 1; cat > probe.py",
+        "cd {out} && for i in 1 2; do echo $i > out.txt; done",
+        "cd src && cd {out} && cat > probe.py",
+    ])
+    def test_a_write_after_cd_out_of_the_project_is_let_go(self, tmp_path, command):
+        assert self._may_write_the_project(command, tmp_path) is False
+
+    @pytest.mark.parametrize("command", [
+        "cd src && cat > a.py",
+        "cd {new}; cat > src/a.py",
+        'cd "$VAR" && cat > src/a.py',
+        "cd {out}/* && cat > src/a.py",
+        "(cd {out}); cat > src/a.py",
+        "(cd {out}) && cat > src/a.py",
+        "cd {out} | cat && cat > src/a.py",
+        "cd {out} & cat > src/a.py",
+        "cd {out} && cd - && cat > src/a.py",
+        "cd {out} && cd {project} && cat > src/a.py",
+        "cd {out} && command cd {project} && cat > src/a.py",
+        "pushd {out}; popd; cat > src/a.py",
+        "test -f x && cd {out}; cat > src/a.py",
+        "if test -f x; then cd {out}; fi; cat > src/a.py",
+        "true || cd {out}; cat > src/a.py",
+        "cd {out}/gone || cat > src/a.py",
+        "rm -rf {out}; cd {out}; cat > src/a.py",
+        "cd {out}/gone && cd {out}; cat > src/a.py",
+        "cd - && cd {out}; cat > src/a.py",
+        "mkdir {new}; rm -rf {out}/*; cd {new}; cat > src/a.py",
+        "back() {{ cd {project}; }}; cd {out} && back && cat > src/a.py",
+        "cd {out} && cat > {project}/src/a.py",
+    ])
+    def test_a_write_the_line_may_make_in_the_project_after_cd_is_judged(self, tmp_path, command):
+        assert self._may_write_the_project(command, tmp_path) is True
+
+    def test_a_line_with_many_unsure_directories_is_judged_and_bounded(self, tmp_path):
+        """Each ``cd`` that may not have run can double the places a line is in."""
+        line = "; ".join(f"(cd d{i})" for i in range(12)) + "; cat > a.py"
+        places = [place for _, place in _source_writes(line, str(tmp_path))]
+        assert str(tmp_path) in places
+        assert len(places) <= 100
 
 
 # ---------------------------------------------------------------------------
@@ -457,6 +525,39 @@ class TestTheGateSurvivesRealAuthentication:
         assert decisions == {
             actor: "allow" if actor == holder else "deny" for actor in ("agent_a", "agent_b", "")
         }
+
+    @pytest.mark.hook_e2e
+    def test_a_write_from_a_subdirectory_is_judged_by_where_it_lands(self, two_actors, tmp_path):
+        """Both hooks, with no failing test on record: source is refused and a
+        test file is not, wherever in the project the session sits."""
+        two_actors.git_init()
+        root = two_actors.project_root
+        worktree = os.path.join(root, ".claude", "worktrees", "agent-1")
+        two_actors.git("worktree", "add", "-q", "--detach", worktree, "HEAD")
+        for tree in (root, worktree):
+            for name in ("src", "tests"):
+                os.makedirs(os.path.join(tree, name), exist_ok=True)
+        tests = os.path.join(root, "tests")
+        cases = {
+            (tests, "Edit", f"{root}/src/a.py"): "deny",
+            (tests, "Edit", f"{root}/tests/test_a.py"): "allow",
+            (tests, "Bash", "cat > ../src/a.py"): "deny",
+            (tests, "Bash", "cat > test_a.py"): "allow",
+            (worktree, "Edit", f"{root}/src/a.py"): "deny",
+            (worktree, "Edit", f"{worktree}/src/a.py"): "deny",
+            (worktree, "Edit", f"{worktree}/tests/test_a.py"): "allow",
+            (root, "Bash", f"cat > {worktree}/tests/test_a.py"): "allow",
+            (root, "Bash", "cd src && cat > a.py"): "deny",
+            (root, "Bash", f"cd {tmp_path} && cat > probe.py"): "allow",
+        }
+        decisions = {}
+        for cwd, tool, target in cases:
+            hook = "_sahjhan_bootstrap.py" if tool == "Bash" else "pre_tool_hook.py"
+            key = "command" if tool == "Bash" else "file_path"
+            out = two_actors.hook(hook, {"tool_name": tool, "tool_input": {key: target}, "cwd": cwd})
+            decision = out.get("hookSpecificOutput", {}).get("permissionDecision")
+            decisions[cwd, tool, target] = "deny" if decision == "deny" else "allow"
+        assert decisions == cases
 
     def test_the_daemon_actually_authenticates_this_caller(self, two_actors):
         """The mechanism, asserted separately from the decision it produces.

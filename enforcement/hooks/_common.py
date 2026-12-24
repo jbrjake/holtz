@@ -404,6 +404,44 @@ def project_anchor(cwd: str) -> str:
         current = parent
 
 
+def _working_tree(path: str) -> str | None:
+    """The repository checkout that holds the directory ``path``, if any."""
+    current = os.path.realpath(path)
+    while not os.path.exists(os.path.join(current, ".git")):
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+    return current
+
+
+def source_path(path: str, place: str, cwd: str) -> str | None:
+    """``path`` from the top of its project, or None when writing it owes no
+    failing test: it is under ``docs/``, or in no checkout of the project the
+    session at ``cwd`` is working on. ``place`` is the directory a relative
+    ``path`` is read from.
+
+    The checkout the file is in decides, not the directory the session sits
+    in. ``src/a.py`` is ``src/a.py`` from ``tests/`` and from a linked
+    worktree, and the TDD gate's ``tests/**`` is matched against that name. A
+    clone of the project somewhere else is another project.
+    """
+    resolved = os.path.realpath(os.path.join(place, path))
+    session = _working_tree(cwd)
+    tree = _working_tree(os.path.dirname(resolved))
+    if session is None:
+        roots = [os.path.realpath(cwd)]
+    elif tree is not None and project_anchor(tree) == project_anchor(session):
+        roots = [tree]
+    else:
+        roots = [session, project_anchor(session)]
+    for root in roots:
+        rel = os.path.relpath(resolved, root)
+        if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+            return None if rel.split(os.sep, 1)[0] == "docs" else rel
+    return None
+
+
 def audit_data_dir(cwd: str) -> str:
     """Where this project's audit state lives, from anywhere inside it.
 

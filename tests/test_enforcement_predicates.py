@@ -167,6 +167,23 @@ class TestTddGateExempt:
         answers = self._exempt(project, list(cases))
         assert dict(zip(cases, answers, strict=True)) == cases
 
+    def test_the_project_is_the_repository_and_not_the_session_s_directory(self, tmp_path):
+        project, clone = tmp_path / "project", tmp_path / "clone"
+        for directory in (project / ".git", project / "tests", project / "vendor" / ".git",
+                          clone / ".git"):
+            directory.mkdir(parents=True)
+        cases = {
+            str(project / "src" / "a.py"): False,
+            "../src/a.py": False,
+            "a.py": False,
+            str(project / "vendor" / "a.py"): False,
+            str(project / "docs" / "notes.md"): True,
+            str(clone / "src" / "a.py"): True,
+            str(tmp_path / "a.py"): True,
+        }
+        answers = self._exempt(project / "tests", list(cases))
+        assert dict(zip(cases, answers, strict=True)) == cases
+
 
 # ── project_anchor ──────────────────────────────────────────────────────────
 

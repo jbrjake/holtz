@@ -28,6 +28,7 @@ from _common import (  # noqa: E402
     read_hook_eval,
     resolve_config_dir,
     run_was_ended,
+    source_path,
     write_target,
 )
 from _protocol_cache import (  # noqa: E402
@@ -49,24 +50,14 @@ def _tdd_gate_exempt(file_path: str, cwd: str) -> bool:
     that are not source and need no failing test: documentation, and files
     outside the project tree (the auditor's own session notes / the scratchpad).
     Blocking those only pushed legitimate writes onto the ``cat >`` heredoc
-    bypass (#70 item 2, which feeds #71). Exempt:
-
-      * any path outside the project root (``cwd``), and
-      * ``docs/**`` inside the project.
+    bypass (#70 item 2, which feeds #71). ``source_path`` says which they are.
 
     Managed docs (STATUS/PUNCHLIST/SUMMARY) are still protected — the
     managed-path guard runs before this and is independent of the TDD gate.
     """
     if not file_path:
         return False
-    resolved = os.path.realpath(
-        file_path if os.path.isabs(file_path) else os.path.join(cwd, file_path)
-    )
-    repo_root = os.path.realpath(cwd)
-    rel = os.path.relpath(resolved, repo_root)
-    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
-        return True  # outside the project tree
-    return rel.split(os.sep, 1)[0] == "docs"
+    return source_path(file_path, cwd, cwd) is None
 
 
 _write_target = write_target
@@ -137,20 +128,10 @@ def main() -> None:
     if file_path:
         # hooks.toml globs (``tests/**``, ``src/**``) are evaluated against
         # what we pass here. Claude Code always sends absolute tool paths,
-        # and those never match a relative glob — so the TDD gate's
-        # ``path_not_matches = "tests/**"`` exemption silently fails and
-        # every test-file Write in fix_loop gets blocked. Normalize to
-        # cwd-relative when the file is inside the project tree.
-        eval_file = file_path
-        try:
-            if os.path.isabs(file_path):
-                rel = os.path.relpath(file_path, cwd)
-                if not rel.startswith(".."):
-                    eval_file = rel
-        except ValueError:
-            # Different drive on Windows — leave the absolute path.
-            pass
-        cmd.extend(["--file", eval_file])
+        # and those never match a relative glob, so the gate's
+        # ``path_not_matches = "tests/**"`` needs the path from the top of the
+        # project.
+        cmd.extend(["--file", source_path(file_path, cwd, cwd) or file_path])
 
     try:
         result = subprocess.run(

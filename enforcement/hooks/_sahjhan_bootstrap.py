@@ -19,14 +19,18 @@ import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Iterator
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _shell_norm import (  # noqa: E402
+    ALWAYS,
+    IF_IT_FAILED,
     Redirect,
     resolve_indirection,
     shell_segments,
+    shell_steps,
     shell_words,
 )
 
@@ -1387,24 +1391,6 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
 _WRITE_REDIRECT_RE = re.compile(r"\d*(?:>>|>\||>)|&>>?")
 
 
-def _segment_tokens(command: str) -> list[list[str]]:
-    """The words of each command ``shell_segments`` finds, in order, with each
-    redirection operator a word of its own as bash reads it.
-
-    Heredoc bodies are left out: the text between an opener and its
-    terminator is data to this shell, and reading it for redirect targets is
-    the false-positive class #71 documents (an issue-body heredoc that merely
-    quotes ``x > y`` must not be read as a redirect). The opener's own line,
-    with its real redirect target, stays.
-    """
-    return [
-        words for words in (
-            shell_words(seg, redirects=True)
-            for seg in shell_segments(command, resolve=False, heredoc_bodies=False)
-        ) if words
-    ]
-
-
 def _redirect_targets(tokens: list[str]) -> list[str]:
     """Literal targets of the file-writing redirections in a command's tokens.
 
@@ -1458,26 +1444,133 @@ def _sed_inplace_targets(tokens: list[str]) -> list[str]:
 
 
 def _bash_write_targets(command: str) -> list[str]:
-    """Literal file paths a bash command writes new content to.
+    """Literal file paths a bash command writes new content to, as written."""
+    return [
+        target for text, _ in shell_steps(resolve_indirection(command))
+        for target in _write_targets(shell_words(text, redirects=True))
+    ]
+
+
+def _write_targets(tokens: list[str]) -> list[str]:
+    """Literal file paths one command writes new content to.
 
     Covers the content-authoring primitives an auditor reaches for to write
     source without the file tools: stdout redirection (``> f``, ``>> f``,
     including heredocs ``cat > f <<EOF``), ``tee``, and in-place ``sed -i``.
     cp/mv are intentionally excluded (rename/backup churn is legitimate; the
-    protected-path guard in _check_bash_write still covers those). Same-line
-    variables and ``eval``/``bash -c`` wrappers are resolved first, as
-    _check_bash_write resolves them, so ``F=src/a.py; echo x > $F`` writes
-    ``src/a.py``. Shell-expansion targets left after that ($VAR / $(...) /
+    protected-path guard in _check_bash_write still covers those).
+
+    The caller resolves same-line variables and ``eval``/``bash -c`` wrappers
+    first, as _check_bash_write does, so ``F=src/a.py; echo x > $F`` writes
+    ``src/a.py``, and leaves heredoc bodies out: the text between an opener and
+    its terminator is data to this shell, and an issue body that quotes ``x >
+    y`` is no redirect. Targets that still hold an expansion ($VAR / $(...) /
     backticks) are dropped — they aren't literal source paths and would only
     add false positives.
     """
-    targets: list[str] = []
-    for tokens in _segment_tokens(resolve_indirection(command)):
-        targets += _redirect_targets(tokens)
-        targets += _tee_targets(tokens)
-        targets += _sed_inplace_targets(tokens)
-    # Drop shell-expansion targets ($VAR / $(...) / backticks) — not literal paths.
+    targets = _redirect_targets(tokens) + _tee_targets(tokens) + _sed_inplace_targets(tokens)
     return [t for t in targets if t and "$" not in t and "`" not in t]
+
+
+class _Whereabouts:
+    """The directories each command of a line may run in.
+
+    The gate lets a write go when it lands outside the project, so a ``cd``
+    moves the line only as far as it is sure to have worked. After ``cd X &&``
+    the line is in X. After ``cd X;`` it is in X if X is there or the line has
+    just made it, and otherwise may still be where it was. A ``cd`` in a
+    subshell, a loop or a pipeline adds a place and takes none away. One whose
+    directory cannot be read may have gone back to any place the line has been.
+    A line that may be in more than ``_MOST`` is read as if it never moved.
+    """
+
+    _MOST = 50
+
+    # Commands that do not fail in a way that would skip the ``cd`` after them.
+    _STEADY = frozenset({"cd", "pushd", "mkdir", "rm", "echo", "export", "true", ":"})
+    _FUNCTION_RE = re.compile(r"\bfunction\s|\w\s*\(\s*\)")
+
+    def __init__(self, command: str, cwd: str) -> None:
+        self.seen = [cwd]  # everywhere the line may have been
+        self.here = [cwd]  # where the next command runs if this one works
+        self.later = [cwd]  # where the next command runs if it runs regardless
+        self.steady = True  # nothing since the last such command may have failed
+        self.forked = False  # nor has one been reached only on a failure
+        # Where a function's ``cd`` goes, which any later command may call. A
+        # line that only looks as if it defines one is read the same way.
+        self.functions = bool(self._FUNCTION_RE.search(command))
+        self.called: list[str] = []
+        self.changes: list[tuple[str, bool]] = []  # directories made or removed
+
+    def enter(self, tokens: list[str], link: str | None) -> list[str]:
+        """Where the command ``tokens`` may run. ``link`` is ``shell_steps``'s."""
+        if len(self.seen) > self._MOST:
+            return self.seen[:1]
+        if link == ALWAYS:
+            self.here, self.steady, self.forked = self.later, True, False
+        elif link == IF_IT_FAILED:
+            self.forked = True
+        unsure = link is None or self.forked
+        if unsure:
+            self.here = self._join(self.here, self.later)
+            self.steady = False
+        places = self.here = self._join(self.here, self.called)
+
+        words = _invocation(tokens)
+        name = words[0] if words else ""
+        if name in ("cd", "pushd", "popd", "builtin"):
+            self._move(words, unsure)
+        elif self.steady and name in ("mkdir", "rm"):
+            self.changes += [
+                (_resolved(os.path.join(d, w)), name == "mkdir")
+                for w in words[1:] if not w.startswith("-") for d in places
+            ]
+        if name not in self._STEADY and (words or any("$(" in t or "`" in t for t in tokens)):
+            self.steady = False
+        return places
+
+    @staticmethod
+    def _join(*places: list[str]) -> list[str]:
+        return list(dict.fromkeys(p for group in places for p in group))
+
+    def _move(self, words: list[str], unsure: bool) -> None:
+        named = [w for w in words[1:] if not w.startswith("-") or w == "-"]
+        target = named[0] if named else "~"
+        if words[0] in ("popd", "builtin") or target == "-" or re.search(r"[$`*?\[+]", target):
+            moved, sure = self.seen, False
+        else:
+            moved = [_resolved(os.path.join(d, os.path.expanduser(target))) for d in self.here]
+            sure = self.steady and all(self._there(d) for d in moved)
+        self.seen = self._join(self.seen, moved)
+        if unsure and self.functions:
+            self.called = self._join(self.called, moved)
+        self.later = moved if sure else self._join(self.later, moved)
+        self.here = self._join(self.here, moved) if unsure else moved
+        self.steady = sure
+
+    def _there(self, directory: str) -> bool:
+        """Whether ``directory`` exists by the time the line reaches it."""
+        wanted = directory.split(os.sep)
+        for path, made in reversed(self.changes):
+            changed = path.split(os.sep)
+            if made and _reaches(wanted, changed, is_dir=False):
+                return True
+            if not made and _reaches(changed, wanted, is_dir=False):
+                return False
+        return os.path.isdir(directory)
+
+
+def _source_writes(command: str, cwd: str) -> Iterator[tuple[str, str]]:
+    """Each literal write target of a line, with a directory it may be read
+    from."""
+    command = resolve_indirection(command)
+    line = _Whereabouts(command, cwd)
+    for text, link in shell_steps(command):
+        tokens = shell_words(text, redirects=True)
+        places = line.enter(tokens, link)
+        for target in _write_targets(tokens):
+            for place in places:
+                yield target, place
 
 
 def _bash_source_write_tdd_block(
@@ -1490,7 +1583,8 @@ def _bash_source_write_tdd_block(
 
     Returns a block reason if a bash command writes source without a preceding
     failing test recorded, else None. Docs and out-of-repo targets are exempt
-    (mirrors pre_tool_hook._tdd_gate_exempt); test files are exempt via the
+    (``_common.source_path``, as for Edit and Write), a target after ``cd``
+    being read from where the ``cd`` went; test files are exempt via the
     hooks.toml ``tests/**`` filter applied during eval. Protected/managed paths
     are handled earlier by _check_bash_write, so they never reach here.
 
@@ -1498,33 +1592,25 @@ def _bash_source_write_tdd_block(
     gate (missing binary/config, eval failure) blocks. Fast path: no source
     write target, or no active audit -> allow with no subprocess.
     """
-    targets = _bash_write_targets(command)
-    if not targets:
-        return None
-
-    repo_root = os.path.realpath(cwd)
-    rel_targets: list[str] = []
-    for t in targets:
-        resolved = os.path.realpath(t if os.path.isabs(t) else os.path.join(cwd, t))
-        rel = os.path.relpath(resolved, repo_root)
-        if rel == os.pardir or rel.startswith(os.pardir + os.sep):
-            continue  # outside the project tree
-        if rel.split(os.sep, 1)[0] == "docs":
-            continue  # docs are not source (author-editable)
-        rel_targets.append(rel)
-    if not rel_targets:
+    writes = list(_source_writes(command, cwd))
+    if not writes:
         return None
 
     # Only gate during a fresh, active audit. _daemon_lifecycle runs earlier in
     # the Bash chain and fails closed on daemon death, so a stale/None cache
     # here means no live audit.
     try:
-        from _common import resolve_config_dir
+        from _common import resolve_config_dir, source_path
         from _protocol_cache import event_actor, is_enforcement_fresh, read_cache
         from _resolve import ensure_sahjhan
     except Exception:
         return None
 
+    rel_targets = list(dict.fromkeys(
+        rel for target, place in writes if (rel := source_path(target, place, cwd)) is not None
+    ))
+    if not rel_targets:
+        return None
     if not is_enforcement_fresh(read_cache(cwd)):
         return None
 

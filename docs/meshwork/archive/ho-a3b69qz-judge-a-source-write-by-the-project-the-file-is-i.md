@@ -1,7 +1,7 @@
 ---
 id: ho-a3b69qz
 title: "Judge a source write by the project the file is in, not by the session's cwd"
-status: open
+status: done
 category: fixes
 discovered-from: ho-jtwmp6a
 verify: contains tests/test_bash_source_write_gate.py /def test_[a-z0-9_]*from_a_subdirectory/
@@ -36,3 +36,5 @@ with no failing test, a test file allowed.
 
 ## log
 - 2026-12-24T17:16Z created
+- 2026-12-24T17:37Z open→doing — claimed by claude (7d870018-9648-49d5-b8c3-2dbd151b5426)
+- 2026-12-24T17:51Z doing→done — verify exit 0 @ 50a2a5f+11
