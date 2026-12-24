@@ -513,8 +513,14 @@ def main() -> None:
     if cache is None:
         exit_ok()
 
-    # Stale enforcement: don't track stall for abandoned audits
-    if not is_enforcement_fresh(cache):
+    # A sahjhan enforcement subcommand inside a larger shell line
+    # (e.g. ``cd repo && sahjhan status | head``) re-syncs the protocol as a
+    # bare one does. #70 item 1.
+    resyncs = contains_sahjhan_cmd(cmd)
+
+    # Stale enforcement: don't track stall for abandoned audits. A line that
+    # re-syncs is what ends the staleness, so it goes on.
+    if not is_enforcement_fresh(cache) and not resyncs:
         exit_ok()
 
     if is_git_commit(cmd) and exit_code == 0:
@@ -532,14 +538,14 @@ def main() -> None:
                 ),
                 **stall_patch(cache, stall_cleared(cache, actor), actor),
             })
-        exit_ok()
+        if not resyncs:
+            exit_ok()
+        # The charge goes first so that the re-sync below can discharge it for
+        # ``git commit && sahjhan transition fix_commit``. Read again because
+        # the merge moved the version the re-sync's write is conditional on.
+        cache, _boundary, version, read_failed = read_cache_for_write(cwd)
 
-    # A sahjhan enforcement subcommand ran inside a larger shell line
-    # (e.g. ``cd repo && sahjhan status | head``). It still re-syncs the
-    # protocol, so treat it like a bare sahjhan command rather than penalize
-    # the stall counter. Checked after the git-commit branch so a
-    # ``git commit && sahjhan status`` line still registers its commit. #70 item 1.
-    if contains_sahjhan_cmd(cmd):
+    if resyncs:
         _apply_sahjhan_cmd(cwd, cache, version, cmd, actor, exit_code, read_failed)
         exit_ok()
 

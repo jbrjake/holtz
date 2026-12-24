@@ -11,9 +11,9 @@ Stop hook. Three enforcement layers:
    (no subprocess, no timeout — fixes issue #24). Freshness gate
    only blocks when enforcement is fresh (recent sahjhan activity).
 
-Before it blocks, it asks the engine whether it still takes commands on the
-run. An update to holtz ends a run made before it, and holding the turn for a
-run no command can advance would hold it for good.
+Before it blocks, or warns of a stale run, it asks the engine whether it still
+takes commands on the run. An update to holtz ends a run made before it, and
+holding the turn for a run no command can advance would hold it for good.
 
 Falls back to WARN if sahjhan config is unavailable during an
 active audit. See: holtz issue #19.
@@ -113,10 +113,10 @@ def _allow_if_the_run_is_over(cwd: str, config_dir: str, state: str) -> None:
     """Let the turn end when the run it is held for can go no further.
 
     The user ended it, which the primer reports, or the engine refuses it. The
-    engine is asked only on the way to a block, so a turn that may end costs no
-    subprocess, and only of a binary already here: a turn end is no time to
-    download one. A check that cannot run, or a refusal for any other reason,
-    leaves the block standing.
+    engine is asked only on the way to a block or the stale warning, so any
+    other turn end costs no subprocess, and only of a binary already here: a
+    turn end is no time to download one. A check that cannot run, or a refusal
+    for any other reason, leaves the block or the warning standing.
     """
     if run_was_ended(cwd):
         exit_stop_allow()
@@ -197,15 +197,21 @@ def main() -> None:
             _try_stop_daemon(cwd)
         exit_stop_allow()
 
+    # Before freshness: agents that work for half an hour without a sahjhan
+    # command leave the cache stale and the run alive.
+    _allow_while_agents_run(event, current_state)
+    _allow_if_the_run_is_over(cwd, config_dir, current_state)
+
     # Non-terminal state: check freshness
     # No daemon cleanup here: `finalized` is in _STOP_ALLOWED_STATES, so this
     # is a stale non-terminal audit, and the daemon may still hold a session
     # key for a potential resume.
     if not is_enforcement_fresh(cache):
         exit_stop_warn(
-            f"Stale Holtz audit detected (state: '{current_state}'). "
-            "No recent sahjhan activity — this appears to be an abandoned audit. "
-            "Consider cleaning up docs/holtz/.sahjhan/ if the audit is no longer needed."
+            f"Holtz audit in state '{current_state}' is stale: no sahjhan "
+            "command has run recently, so its checks are off. To carry on, run "
+            f"`sahjhan --config-dir {config_dir} status`, which turns them back "
+            "on. To end the audit, the user types holtz-stop."
         )
 
     # Active audit, non-terminal state — block. If the file-based cache
@@ -231,8 +237,6 @@ def main() -> None:
             f"sahjhan --config-dir {config_dir} transition pause "
             "(resume later with `sahjhan transition resume`)."
         )
-    _allow_while_agents_run(event, current_state)
-    _allow_if_the_run_is_over(cwd, config_dir, current_state)
     exit_stop_block(
         f"Audit is in state '{current_state}' which is not terminal. "
         "You must complete the audit protocol before stopping. "
