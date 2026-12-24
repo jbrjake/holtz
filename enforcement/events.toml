@@ -338,6 +338,21 @@ fields = [
 [[events.snapshot.producers]]
 id = "agent:cli"
 
+# SUMMARY.md renders on this event and on nothing else. The file tells a later
+# session that a run completed, so its trigger has to be a fact that is only true
+# once the run has converged. `on_transition` would write it at `run_start`.
+[events.run_converged]
+description = "The run converged"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+]
+
+[[events.run_converged.producers]]
+id = "engine:emits:confirm_convergence"
+
 [events.baseline_updated]
 description = "Architecture baseline updated post-convergence"
 attestation = "agent"

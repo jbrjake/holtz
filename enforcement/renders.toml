@@ -44,8 +44,8 @@ ledger_template = "run"
 [[renders]]
 target = "SUMMARY.md"
 template = "templates/summary.md.tera"
-trigger = "on_state"
-state = "converged"
+trigger = "on_event"
+event_types = ["run_converged"]
 ledger_template = "run"
 
 # The living documents (patterns-brief.md, LIVING-PUNCHLIST.md,

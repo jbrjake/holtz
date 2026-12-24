@@ -619,6 +619,10 @@ from = "final_sweep_clean"
 to = "converged"
 command = "confirm_convergence"
 gates = []
+# SUMMARY.md renders on this event (renders.toml).
+emits = [
+    { event = "run_converged", fields = { project = "{{project}}", run = "{{run}}", auditor = "{{auditor}}" } },
+]
 
 [[transitions]]
 from = "converged"

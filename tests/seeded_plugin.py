@@ -31,7 +31,9 @@ PLUGIN_DIRNAME = "seeded-plugin"
 
 #: The states a test may leave through a seed, and the ones it may enter.
 SEED_FROM = ("idle", "recon", "fix_loop")
-SEED_TO = ("merge_done", "fix_loop", "pattern_analysis", "final_sweep")
+SEED_TO = (
+    "merge_done", "fix_loop", "pattern_analysis", "final_sweep", "final_sweep_clean",
+)
 
 
 def make_seeded_plugin(parent: str | os.PathLike[str]) -> Path:

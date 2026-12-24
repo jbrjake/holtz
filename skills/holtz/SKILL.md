@@ -225,7 +225,7 @@ If you catch yourself thinking any of these, STOP. You are rationalizing non-com
 | "I'll update the manifest after" | The manifest is updated atomically by the CLI. You cannot update it. |
 | "Let me summarize what I just wrote..." | The file IS the summary. Restating it doubles the context cost. Reference the path. |
 | "Let me fix all the bugs and summarize at the end" | Each fix is an atomic cycle. Batching fixes loses blast radius isolation and skips TDD. The protocol broke the moment you batched. |
-| "I'll write the final summary now" | SUMMARY.md is Step 17. You're in Step 10. The convergence gate hasn't passed. |
+| "I'll write the final summary now" | `transition confirm_convergence` renders SUMMARY.md. You're in Step 10. The convergence gate hasn't passed. |
 | "These fixes are straightforward, I don't need per-fix hardening" | You said that. You wrote 9 fixes without a single new test. |
 | "The enforcement is broken, I'll reset and start fresh" | Broken state is evidence. Report and stop. |
 
@@ -272,11 +272,11 @@ digraph {
   resume_audit [label="Resume audit or\nfix loop per STATUS"]
   ask [label="Ask user:\nfresh audit or\nreview prior?"]
 
-  check -> summary
-  summary -> ask [label="yes"]
-  summary -> status [label="no"]
+  check -> status
   status -> resume_status [label="yes"]
-  status -> recon [label="no"]
+  status -> summary [label="no"]
+  summary -> ask [label="yes"]
+  summary -> recon [label="no"]
   recon -> resume_recon [label="yes"]
   recon -> punchlist [label="no"]
   punchlist -> resume_audit [label="yes"]

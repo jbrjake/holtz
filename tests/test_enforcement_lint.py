@@ -186,8 +186,8 @@ class TestH1Unsatisfiable:
             [[renders]]
             target = "SUMMARY.md"
             template = "templates/summary.md.tera"
-            trigger = "on_state"
-            state = "converged"
+            trigger = "on_event"
+            event_types = ["run_converged"]
             """,
         )
         _write(
@@ -1925,8 +1925,8 @@ class TestWritePathDiscovery:
             [[renders]]
             target = "SUMMARY.md"
             template = "templates/summary.md.tera"
-            trigger = "on_state"
-            state = "converged"
+            trigger = "on_event"
+            event_types = ["run_converged"]
             """,
         )
         _write(
