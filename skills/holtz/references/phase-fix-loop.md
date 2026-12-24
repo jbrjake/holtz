@@ -110,7 +110,7 @@ If you find yourself writing a summary table, STOP. You are not in the finalize 
 
 ### Step 11: Pattern Analysis [recurring: every 3-5 fixes during Step 10, through round 8]
 
-From round 9 on, run [Step 11b](#step-11b-stale-sweep-recurring-at-each-iteration-boundary) in place of this step — its record discharges the owed round.
+After round 8, skip this step.
 
 Use extended thinking (ultrathink) for this step — cross-finding pattern discovery and sibling search require deep reasoning.
 
@@ -184,31 +184,6 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" defer batch --severity lo
    python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/pattern_round.py --record --siblings-found M
    ```
    `patterns_found` is counted from the brief's `## PAT-NNN:` headings; an entry appended after this waits for the next round.
-
-### Step 11b: Stale Sweep [recurring: at each iteration boundary]
-
-Triage every open finding, at every severity, in one pass, before dispatching another fix.
-
-1. List every open finding:
-   ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list
-   ```
-2. Dispatch **one** subagent for the whole set, with the listing and `$CLAUDE_PLUGIN_ROOT`. It reads the code at each location, runs the finding's recorded probe where there is one, and returns *still present* or *not reproducible* with evidence. It writes no code and records no events.
-3. For each finding it could not reproduce, one at a time:
-   ```bash
-   sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event fix_start \
-     --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN
-   ```
-   Write the evidence to `docs/holtz/investigations/BH-NNN.md` ([format](investigation-format.md)), then:
-   ```bash
-   sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" defer cant-reproduce BH-NNN
-   ```
-   Record each `fix_start` after the previous deferral, not ahead of the batch — its gate is scoped to the last transition.
-4. **Record the sweep.** After step 3, alone on its own Bash line — chaining records nothing:
-   ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/stale_sweep.py --record --present BH-NNN,BH-NNN --retired BH-NNN
-   ```
-   Every id from step 1 goes in one list or the other. Run with `--show` for the ids the sweep must account for.
 
 ### Step 12: Per-Fix Hardening [recurring: after each fix in Step 10]
 

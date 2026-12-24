@@ -183,13 +183,10 @@ id = "hook:enforcement/hooks/pattern_courier.py"
 
 # A stale sweep closed, and what it covered (P0.2, D8).
 #
-# Past ~round 8 this is what discharges the owed round instead of a pattern
-# analysis — the swap the plan's ~220–470 agent-min saving rests on. The sweep
-# is the best-performing mechanism the audited run had: 68 open HIGHs triaged
-# in 14 agent-min, ~3.5 min per retirement against 23.4 for a round, writing no
-# code. It retires board; a round adds to it.
+# One is owed per run, just before the final sweep: `final_sweep_start` asks for
+# it through `stale_sweep_before_final`. It retires board, writing no code.
 #
-# Nothing recorded a sweep before this. Step 11b writes `fix_start` and a
+# It needs an event of its own. The sweep writes `fix_start` and a
 # `cant_reproduce` deferral only for the findings it *retires*, so a sweep
 # where everything still reproduces left no trace, and that deferral is
 # reachable outside a sweep anyway. An obligation cannot be discharged by a
@@ -200,8 +197,7 @@ id = "hook:enforcement/hooks/pattern_courier.py"
 # at every severity, and `stale_sweep.py` refuses unless the verdicts name
 # exactly it. `restricted` + a hash-pinned PostToolUse writer is what keeps
 # that hold — the script runs in the sandboxed shell and cannot reach the
-# daemon, and a weaker sibling event would simply become the cheaper door past
-# round 8, undoing what P5.4 bought for the round it replaces.
+# daemon.
 [events.stale_sweep_complete]
 description = "A stale sweep triaged the whole open board"
 attestation = "tool"

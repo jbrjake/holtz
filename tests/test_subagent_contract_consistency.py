@@ -320,12 +320,13 @@ def test_the_subagent_stages_its_paths_by_name() -> None:
     )
 
 
-def _step_11b_lines() -> list[str]:
-    """Step 11b's own lines: its heading through the line before the next one."""
-    lines = _fix_loop_lines()
-    starts = [i for i, line in enumerate(lines) if "### Step 11b" in line]
-    assert len(starts) == 1, f"expected one Step 11b heading, found {len(starts)}"
-    ends = [i for i, line in enumerate(lines) if line.startswith("### ") and i > starts[0]]
+def _stale_sweep_lines() -> list[str]:
+    """The stale sweep's own lines: its heading through the line before the next one."""
+    path = SKILL_DIR / "references" / "phase-convergence.md"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    starts = [i for i, line in enumerate(lines) if line == "#### Stale sweep"]
+    assert len(starts) == 1, f"expected one stale sweep heading, found {len(starts)}"
+    ends = [i for i, line in enumerate(lines) if line.startswith("###") and i > starts[0]]
     return lines[starts[0]: ends[0] if ends else len(lines)]
 
 
@@ -556,52 +557,49 @@ def test_the_stale_sweep_records_fix_start_before_deferring() -> None:
     order is the whole contract here, so it is asserted on the document's own
     lines rather than by driving the gate.
     """
-    sweep = _step_11b_lines()
+    sweep = _stale_sweep_lines()
 
     fix_start = [i for i, line in enumerate(sweep) if "event fix_start" in line]
     defer = [i for i, line in enumerate(sweep) if "defer cant-reproduce" in line]
     assert fix_start, (
-        "Step 11b defers findings without recording `fix_start` — "
+        "The stale sweep defers findings without recording `fix_start` — "
         "`defer_cant_reproduce` gates on it, so every retirement is rejected"
     )
-    assert defer, "Step 11b no longer records the retirements it finds"
+    assert defer, "The stale sweep no longer records the retirements it finds"
     assert min(fix_start) < min(defer), (
-        "Step 11b must record `fix_start` before the deferral, not after"
+        "The stale sweep must record `fix_start` before the deferral, not after"
     )
 
     investigation = [i for i, line in enumerate(sweep)
                      if "docs/holtz/investigations/" in line]
     assert investigation and min(investigation) < min(defer), (
         "`defer_cant_reproduce` also gates on a non-empty "
-        "docs/holtz/investigations/<id>.md — Step 11b must write it first"
+        "docs/holtz/investigations/<id>.md — the sweep must write it first"
     )
 
 
 def test_the_stale_sweep_triages_every_open_finding() -> None:
     """The sweep's population is every open finding, at every severity.
 
-    The mechanism P0.2 promoted to Step 11b triaged all 68 open HIGHs in one
-    14-minute pass and retired four of them — a finding goes stale because the
-    code moved under it, and the run's own diff is not the only thing that
-    moves it. Step 11b first shipped scoped to `git diff --name-only`, which
-    can only ever re-triage findings the run had already looked at, and that
-    narrowing is what this asserts is gone: the sweep is the only late-run
-    round, so anything it does not cover is covered by nothing.
+    A finding goes stale because the code moved under it, and the run's own diff
+    is not the only thing that moves it. A sweep scoped to `git diff --name-only`
+    can only ever re-triage findings the run had already looked at. There is one
+    sweep in a run, so anything it does not cover is covered by nothing.
     """
-    sweep = _step_11b_lines()
+    sweep = _stale_sweep_lines()
     text = "\n".join(sweep)
 
     assert "findings.py list" in text, (
-        "Step 11b must take its population from the mandated ledger lookup"
+        "The stale sweep must take its population from the mandated ledger lookup"
     )
     assert any(phrase in text for phrase in ("every open finding", "all open findings")), (
-        "Step 11b must state that it triages every open finding — a reader who "
+        "The stale sweep must state that it triages every open finding — a reader who "
         "cannot tell the population from the step will re-scope it"
     )
     for narrowing in ("git diff", "--name-only", "names one of", "--severity"):
         assert narrowing not in text, (
-            f"Step 11b narrows its population with {narrowing!r}. Every open "
-            f"finding is re-triaged at each sweep, all severities."
+            f"The stale sweep narrows its population with {narrowing!r}. It "
+            f"triages every open finding, all severities."
         )
 
 

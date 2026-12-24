@@ -11,7 +11,7 @@ reason: nothing a gate reads passes through the agent.
   triaged / retired  — re-derived here from the ledger and the command as
                        typed, never read from the script's report
   project / run      — from the tree and the ledger
-  phase / step       — constants: a sweep is Step 11b of the fix loop, and the
+  phase / step       — constants: the sweep is part of Step 15, and the
                        doc that teaches it is pinned against them in the suite
 
 Two signals must agree before anything is written. The host says the command
@@ -132,9 +132,9 @@ def main() -> None:
     if _evidence(bash_output(event)) is None:
         # The command the host says succeeded, without the line the script
         # prints once it has checked the board. Warned rather than passed over
-        # in silence: nothing was recorded, so the round is still owed and the
-        # next `iteration_boundary` will block with no obvious connection to
-        # this moment.
+        # in silence: nothing was recorded, so the sweep is still owed and
+        # `final_sweep_start` will block with no obvious connection to this
+        # moment.
         exit_warn(
             "stale_sweep_complete NOT recorded: the sweep command reported "
             f"success but its '{RECORD_MARKER}' evidence line is missing from "
@@ -183,7 +183,7 @@ def main() -> None:
     except (OSError, RuntimeError) as exc:
         exit_warn(
             f"stale_sweep_complete NOT recorded: the daemon refused ({exc}). "
-            "The round is still owed and iteration_boundary will block.",
+            "The sweep is still owed and final_sweep_start will block.",
             "PostToolUse",
         )
 

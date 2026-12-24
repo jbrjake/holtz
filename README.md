@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![3989 tests](https://img.shields.io/badge/tests-3989_total-brightgreen.svg)
+![3992 tests](https://img.shields.io/badge/tests-3992_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -174,7 +174,7 @@ So convergence asks what's worth closing, and then circuit breakers guard agains
 | edit pile-up | eight source edits without a commit | a warning to commit each fix on its own |
 | same item | three failed attempts at one finding | it goes to you |
 
-Pattern analysis also knows when to quit. Two rounds in a row that find no new pattern end the requirement, and after eight rounds a stale sweep can take its place: one pass over every open finding to retire ones it can't replicate anymore, without writing any code.
+Pattern analysis also knows when to quit. Two rounds in a row that find no new pattern end the requirement, and so does the eighth round. Then, once every lens is clean, one stale sweep goes over every open finding just before the final sweep, to retire ones it can't replicate anymore without writing any code.
 
 Sahjhan and the hooks enforce every row of that table except sending issues to you after failing three times, which is only an instruction in the skill. 
 

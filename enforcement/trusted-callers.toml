@@ -26,7 +26,7 @@
 "hooks/quiz_capture.py" = "sha256:79d988eafb5f054064238d7cd3329f29ad376625f9c5ccdb170b58a64a936cc8"
 "hooks/suite_courier.py" = "sha256:89ac36bed5f79ff783636b1793987f912a88cd6afe59f32b9413ec6733dc1248"
 "hooks/pattern_courier.py" = "sha256:aba4613f8209e18df60a3a7a0b21ad79b9ddf941da194b7583182128e07d9a21"
-"hooks/stale_sweep_courier.py" = "sha256:18302e52ae0dd71c139ee39b9cb470da7c4f6d9d2e3df3b86eb45ef6b0fdc3a2"
+"hooks/stale_sweep_courier.py" = "sha256:32ef8b57a4e9756ee3dbd48982781a0a91941cc1b57ff8e3c76e33920f87bc20"
 "hooks/tdd_courier.py" = "sha256:68a6d38392ca57db039f9d204ab5317c1cb12ee1a314be18f44c3e026f3a7c44"
 "hooks/theoretical_courier.py" = "sha256:e6d055b6831ac9b852ee6148824ffdc1cdd768c72b2d0ba4f924bc83e2f6f783"
 "hooks/hardening_batch_courier.py" = "sha256:e82d889f8659908f2a9aca95c80a2cd243699cc10d278f0beb83adb2be4ae5dd"

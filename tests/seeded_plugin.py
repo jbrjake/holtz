@@ -30,10 +30,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_DIRNAME = "seeded-plugin"
 
 #: The states a test may leave through a seed, and the ones it may enter.
-SEED_FROM = ("idle", "recon", "fix_loop")
+SEED_FROM = ("idle", "recon", "fix_loop", "all_perspectives_clean")
 SEED_TO = (
-    "merge_done", "fix_loop", "pattern_analysis", "final_sweep", "final_sweep_clean",
-    "finalized",
+    "merge_done", "fix_loop", "pattern_analysis", "perspective_clean",
+    "all_perspectives_clean", "final_sweep", "final_sweep_clean", "finalized",
 )
 
 

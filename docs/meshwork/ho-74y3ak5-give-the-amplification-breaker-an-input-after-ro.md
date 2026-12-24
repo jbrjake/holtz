@@ -26,3 +26,6 @@ breaker reports divergence.
 
 ## log
 - 2026-12-23T18:06Z created
+
+## comments
+- 2026-12-24T21:00Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] Since 2026-12-24 a run owes no pattern round after the eighth and stale sweeps no longer stand in for rounds (ho-2begf18), so nothing feeds the breaker after round 8 by design. Jon chose that knowing this task holds the consequence.

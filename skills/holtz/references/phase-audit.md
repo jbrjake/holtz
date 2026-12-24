@@ -73,7 +73,7 @@ Use **Agent subagents** for this step when possible — each subagent audits a b
    6. Report exactly one status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
    7. Choose the most conservative default for ambiguities — report NEEDS_CONTEXT only if genuinely impossible without human input.
 
-   **When reviewing subagent output:** verify each recorded finding by reading actual code. Subagents may have missed context or misidentified patterns. One that does not hold is deferred as not reproducible in the stale sweep (Step 11b).
+   **When reviewing subagent output:** verify each recorded finding by reading actual code. Subagents may have missed context or misidentified patterns. One that does not hold is deferred as not reproducible in the fix loop ([Can't-Reproduce Path](step-10-fix-loop.md#cant-reproduce-path)).
 4. For each batch: audit per [references/anti-patterns.md](references/anti-patterns.md), record findings via `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` IMMEDIATELY after each batch. When a finding matches a prediction, mark the prediction CONFIRMED in `step4-predictions.md`. When mutation data is available from Step 2 (mutation scan), use it as concrete evidence when scoring Rubber Stamp (#11) and Permissive Validator (#12) — a test that passes but doesn't kill mutations for the function it covers is a prime candidate for these anti-patterns.
 5. **Add semantic edges** (`tests`, `assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). Run `stats` after the step to verify edges were added.
 6. Mark unconfirmed predictions for this step as UNCONFIRMED.
@@ -100,7 +100,7 @@ Same subagent strategy, each subagent with its own block of finding IDs. Partiti
    6. Report exactly one status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
    7. Choose the most conservative default for ambiguities.
 
-   **When reviewing subagent output:** verify each recorded finding by reading actual code. One that does not hold is deferred as not reproducible in the stale sweep (Step 11b).
+   **When reviewing subagent output:** verify each recorded finding by reading actual code. One that does not hold is deferred as not reproducible in the fix loop ([Can't-Reproduce Path](step-10-fix-loop.md#cant-reproduce-path)).
 3. For each module batch: review for bugs, write punchlist items IMMEDIATELY. When a finding matches a prediction, mark the prediction CONFIRMED in `step4-predictions.md`. Tag findings with `**Lens:**` field identifying which analytical lens discovered them.
 4. **For `bug/*` items:** assess determinism and record in the punchlist item's `**Determinism:**` field. Is this bug deterministic (specific trigger), intermittent (timing/load/ordering dependent), or theoretical (identified from code analysis, not yet observed)? This determines the reproduction strategy in Step 10.
 5. **Add semantic edges** (`calls`, `assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). Run `stats` after the step to verify edges were added.

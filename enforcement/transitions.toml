@@ -248,7 +248,7 @@ to = "fix_loop"
 command = "defer_cant_reproduce"
 args = ["item_id"]
 gates = [
-    { type = "query", sql = "SELECT count(*) >= 1 FROM events WHERE type='finding' AND id='{{item_id}}'", expect = "true", intent = "finding must exist — name a filed id, or file it first with `sahjhan event finding`" },
+    { type = "query", query = "item_filed", expect = "true", intent = "finding must exist — name a filed id, or file it first with `sahjhan event finding`" },
     { type = "query", query = "item_open", expect = "true" },
     { type = "ledger_has_event_since", event = "fix_start", since = "last_transition", intent = "must have started working on this item — `sahjhan event fix_start` for it first" },
     { type = "command_succeeds", cmd = "test -f docs/holtz/investigations/{{item_id}}.md && test -s docs/holtz/investigations/{{item_id}}.md", intent = "reproduction attempts must be documented in the investigation file, `docs/holtz/investigations/<id>.md`" },
@@ -265,6 +265,24 @@ gates = [
 # otherwise. The gate evaluates before the emit, so this cannot satisfy itself.
 emits = [
     { event = "finding_deferred", fields = { id = "{{item_id}}", reason = "cant_reproduce", evidence_path = "docs/holtz/investigations/{{item_id}}.md", project = "{{project}}", run = "{{run}}", auditor = "{{auditor}}", phase = "fix_loop", step = "10" } },
+]
+
+# The same edge from where the one stale sweep runs, which is after every lens is
+# complete and before the final sweep. Without it the sweep could find a finding
+# not reproducible and have no way to retire it.
+[[transitions]]
+from = "all_perspectives_clean"
+to = "all_perspectives_clean"
+command = "defer_cant_reproduce"
+args = ["item_id"]
+gates = [
+    { type = "query", query = "item_filed", expect = "true", intent = "finding must exist — name a filed id, or file it first with `sahjhan event finding`" },
+    { type = "query", query = "item_open", expect = "true" },
+    { type = "ledger_has_event_since", event = "fix_start", since = "last_transition", intent = "must have started working on this item — `sahjhan event fix_start` for it first" },
+    { type = "command_succeeds", cmd = "test -f docs/holtz/investigations/{{item_id}}.md && test -s docs/holtz/investigations/{{item_id}}.md", intent = "reproduction attempts must be documented in the investigation file, `docs/holtz/investigations/<id>.md`" },
+]
+emits = [
+    { event = "finding_deferred", fields = { id = "{{item_id}}", reason = "cant_reproduce", evidence_path = "docs/holtz/investigations/{{item_id}}.md", project = "{{project}}", run = "{{run}}", auditor = "{{auditor}}", phase = "convergence", step = "15" } },
 ]
 
 # ── Deferral: LOW severity ──
@@ -429,11 +447,11 @@ gates = [
     # #82: the predicate itself now lives in protocol.toml [queries], shared
     # with iteration_boundary's block and the commit gate's. See that comment.
     # Blocked either because fewer than 3 findings have been resolved since the
-    # last round, or because the last two rounds added no pattern and the
-    # obligation has lapsed. The second case has no escape to print and needs
+    # last round, or because the obligation has lapsed: eight rounds have run, or
+    # the last two added no pattern. A lapse has no escape to print and needs
     # none: a round is still available without this transition — Step 11's
     # usual path stays in `fix_loop` and records with `pattern_round.py`.
-    { type = "query", query = "pattern_analysis_overdue", expect = "true", intent = "pattern analysis needs 3+ findings resolved since the last one, and is no longer owed once two consecutive rounds added no pattern — it is not owed yet: keep working findings with `fix_commit`" },
+    { type = "query", query = "pattern_analysis_overdue", expect = "true", intent = "pattern analysis needs 3+ findings resolved since the last one, and is no longer owed after eight rounds or once two consecutive rounds added no pattern — it is not owed: keep working findings with `fix_commit`" },
 ]
 
 [[transitions]]
@@ -568,7 +586,9 @@ gates = [
 from = "all_perspectives_clean"
 to = "final_sweep"
 command = "final_sweep_start"
-gates = []
+gates = [
+    { type = "query", query = "stale_sweep_before_final", expect = "true", intent = "one stale sweep of the open findings is owed before the final sweep — triage every one and record it with `stale_sweep.py --record --present <ids> --retired <ids>`" },
+]
 
 [[transitions]]
 from = "final_sweep"

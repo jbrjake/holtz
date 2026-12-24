@@ -11,7 +11,7 @@ When all 13 lenses pass clean, the convergence flow requires these transitions i
 All sahjhan commands below must include `--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"` when running as an installed plugin (see SKILL.md). The flag is shown in every example so the agent can copy-paste literally.
 
 1. From `perspective_clean`: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition all_perspectives` — gate checks all 13 lenses are marked complete. Transitions to `all_perspectives_clean`.
-2. From `all_perspectives_clean`: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition final_sweep_start` — transitions to `final_sweep`.
+2. From `all_perspectives_clean`: run the [stale sweep](#stale-sweep) if this run has not had one, then `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition final_sweep_start` — transitions to `final_sweep`.
 3. Harden the fault-injected findings, one commit per module. Run `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/hardening_batch.py --show` to list them, grouped by containing directory. For each module: make the code robust to the injected faults, commit that module's work in **one** commit whose message names every finding id in that module and no id outside it, then run `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/hardening_batch.py --record --module <dir>` as its own Bash call. Repeat until `--show` prints `{}`.
 4. Run the resweep, [Step 16](#step-16-resweep). If it filed any finding: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition sweep_dirty` to return to `fix_loop`. Fix the findings and repeat the convergence flow.
 5. From `final_sweep`: run `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/verify_suite.py --record --scope full` (the `converge` gate reads that green; per-fix `affected` greens do not satisfy it), then `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition converge` — Sahjhan checks all gates: all 13 lenses complete, the recorded full-suite green, the linter, `all_critical_resolved`, `no_open_fault_injected`, `all_user_reachable_high_closed`, `amplification_diverging` false, `quiz_exhaustions_resolved`, `deferral_record_complete`, and no unresolved protocol violations. MEDIUM and LOW findings may still be open.
@@ -20,6 +20,31 @@ All sahjhan commands below must include `--config-dir "$CLAUDE_PLUGIN_ROOT/enfor
 8. If converged: run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition confirm_convergence` — transitions from `final_sweep_clean` to `converged` and renders `docs/holtz/SUMMARY.md` from the ledger. Proceed to Step 17 in [phase-finalize.md](phase-finalize.md).
 
 After `/clear`, Claude Code's `SessionStart` records the `context_reset` event and the primer injects resume context — the user types anything and the model resumes from `sahjhan status`.
+
+#### Stale sweep
+
+Once per run, in `all_perspectives_clean`. Triage every open finding, at every severity, in one pass.
+
+1. List every open finding:
+   ```bash
+   python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list
+   ```
+2. Dispatch **one** subagent for the whole set, with the listing and `$CLAUDE_PLUGIN_ROOT`. It reads the code at each location, runs the finding's recorded probe where there is one, and returns *still present* or *not reproducible* with evidence. It writes no code and records no events.
+3. For each finding it could not reproduce, one at a time:
+   ```bash
+   sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event fix_start \
+     --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN
+   ```
+   Write the evidence to `docs/holtz/investigations/BH-NNN.md` ([format](investigation-format.md)), then:
+   ```bash
+   sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" defer cant-reproduce BH-NNN
+   ```
+   Record each `fix_start` after the previous deferral, not ahead of the batch — its gate is scoped to the last transition.
+4. **Record the sweep.** After step 3, alone on its own Bash line — chaining records nothing:
+   ```bash
+   python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/stale_sweep.py --record --present BH-NNN,BH-NNN --retired BH-NNN
+   ```
+   Every id from step 1 goes in one list or the other; with nothing open, pass `--present ""`. Run with `--show` for the ids the sweep must account for.
 
 #### Blocked by open fault-injected findings
 

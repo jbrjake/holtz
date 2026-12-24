@@ -66,6 +66,7 @@ flowchart LR
     fix_loop -->|merge_finding| fix_loop
     pattern_analysis -->|merge_finding| pattern_analysis
     fix_loop -->|defer_cant_reproduce| fix_loop
+    all_perspectives_clean -->|defer_cant_reproduce| all_perspectives_clean
     fix_loop -->|defer_low| fix_loop
     fix_loop -->|defer_medium| fix_loop
     fix_loop -->|iteration_boundary| awaiting_clear
@@ -97,27 +98,29 @@ flowchart LR
     linkStyle 10 stroke:#d1495b,stroke-width:2px
     linkStyle 11 stroke:#d1495b,stroke-width:2px
     linkStyle 12 stroke:#d1495b,stroke-width:2px
-    linkStyle 13 stroke:#2f6fb0,stroke-width:2px
-    linkStyle 14 stroke:#b0b0b0,stroke-width:2px
+    linkStyle 13 stroke:#d1495b,stroke-width:2px
+    linkStyle 14 stroke:#2f6fb0,stroke-width:2px
     linkStyle 15 stroke:#b0b0b0,stroke-width:2px
-    linkStyle 16 stroke:#d1495b,stroke-width:2px
+    linkStyle 16 stroke:#b0b0b0,stroke-width:2px
     linkStyle 17 stroke:#d1495b,stroke-width:2px
     linkStyle 18 stroke:#d1495b,stroke-width:2px
     linkStyle 19 stroke:#d1495b,stroke-width:2px
     linkStyle 20 stroke:#d1495b,stroke-width:2px
     linkStyle 21 stroke:#d1495b,stroke-width:2px
     linkStyle 22 stroke:#d1495b,stroke-width:2px
-    linkStyle 23 stroke:#b0b0b0,stroke-width:2px
-    linkStyle 24 stroke:#d1495b,stroke-width:2px
-    linkStyle 25 stroke:#b0b0b0,stroke-width:2px
+    linkStyle 23 stroke:#d1495b,stroke-width:2px
+    linkStyle 24 stroke:#c9a227,stroke-width:2px
+    linkStyle 25 stroke:#d1495b,stroke-width:2px
     linkStyle 26 stroke:#b0b0b0,stroke-width:2px
-    linkStyle 27 stroke:#d1495b,stroke-width:2px
+    linkStyle 27 stroke:#b0b0b0,stroke-width:2px
+    linkStyle 28 stroke:#d1495b,stroke-width:2px
 ```
 
 | Colour | Class | Edges |
 |---|---|---|
-| `#b0b0b0` | `ungated` | `confirm_convergence` (final_sweep_clean→converged), `final_sweep_start` (all_perspectives_clean→final_sweep), `pause` (fix_loop→awaiting_human), `resume` (awaiting_human→fix_loop), `run_start` (idle→recon), `sweep_dirty` (final_sweep→fix_loop) |
-| `#d1495b` | `agent` | `all_perspectives` (perspective_clean→all_perspectives_clean), `audit_complete` (audit→merge_ready), `converge` (final_sweep→final_sweep_clean), `defer_cant_reproduce` (fix_loop→fix_loop), `defer_low` (fix_loop→fix_loop), `defer_low` (pattern_analysis→pattern_analysis), `defer_medium` (fix_loop→fix_loop), `defer_medium` (pattern_analysis→pattern_analysis), `finalize` (converged→finalized), `fix_commit` (fix_loop→fix_loop), `fix_loop_start` (audit→awaiting_clear), `fix_loop_start` (merge_done→awaiting_clear), `iteration_boundary` (fix_loop→awaiting_clear), `lens_rotate` (perspective_clean→audit), `merge_complete` (merge_ready→merge_done), `merge_finding` (fix_loop→fix_loop), `merge_finding` (pattern_analysis→pattern_analysis), `pattern_check` (fix_loop→pattern_analysis), `pattern_done` (pattern_analysis→fix_loop), `recon_complete` (recon→audit), `set complete perspective` (fix_loop→perspective_clean) |
+| `#b0b0b0` | `ungated` | `confirm_convergence` (final_sweep_clean→converged), `pause` (fix_loop→awaiting_human), `resume` (awaiting_human→fix_loop), `run_start` (idle→recon), `sweep_dirty` (final_sweep→fix_loop) |
+| `#d1495b` | `agent` | `all_perspectives` (perspective_clean→all_perspectives_clean), `audit_complete` (audit→merge_ready), `converge` (final_sweep→final_sweep_clean), `defer_cant_reproduce` (all_perspectives_clean→all_perspectives_clean), `defer_cant_reproduce` (fix_loop→fix_loop), `defer_low` (fix_loop→fix_loop), `defer_low` (pattern_analysis→pattern_analysis), `defer_medium` (fix_loop→fix_loop), `defer_medium` (pattern_analysis→pattern_analysis), `finalize` (converged→finalized), `fix_commit` (fix_loop→fix_loop), `fix_loop_start` (audit→awaiting_clear), `fix_loop_start` (merge_done→awaiting_clear), `iteration_boundary` (fix_loop→awaiting_clear), `lens_rotate` (perspective_clean→audit), `merge_complete` (merge_ready→merge_done), `merge_finding` (fix_loop→fix_loop), `merge_finding` (pattern_analysis→pattern_analysis), `pattern_check` (fix_loop→pattern_analysis), `pattern_done` (pattern_analysis→fix_loop), `recon_complete` (recon→audit), `set complete perspective` (fix_loop→perspective_clean) |
+| `#c9a227` | `engine` | `final_sweep_start` (all_perspectives_clean→final_sweep) |
 | `#2f6fb0` | `host` | `resume` (awaiting_clear→fix_loop) |
 
 ## Gates
@@ -215,6 +218,16 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | must have started working on this item — `sahjhan event fix_start` for it first | `fix_start` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | reproduction attempts must be documented in the investigation file, `docs/holtz/investigations/<id>.md` | *direct check* | — | `direct` | n/a |
 
+### `defer_cant_reproduce` — all_perspectives_clean → all_perspectives_clean
+
+| Fact required | Evidence | Writer | Attests | Forgeable |
+|---|---|---|---|---|
+| finding must exist — name a filed id, or file it first with `sahjhan event finding` | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
+| finding must not already be resolved or deferred | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
+| must have started working on this item — `sahjhan event fix_start` for it first | `fix_start` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| reproduction attempts must be documented in the investigation file, `docs/holtz/investigations/<id>.md` | *direct check* | — | `direct` | n/a |
+
 ### `defer_low` — fix_loop → fix_loop
 
 | Fact required | Evidence | Writer | Attests | Forgeable |
@@ -241,7 +254,6 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | ↳ | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `pattern_analysis_complete` | `hook:hooks/pattern_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
-| ↳ | `stale_sweep_complete` | `hook:hooks/stale_sweep_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 | the full suite must pass on this tree before a context reset — this is what re-bases the affected scope; record it with `verify_suite.py --record --scope full` | `suite_green` | `hook:hooks/suite_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 | the last round left more than 3 findings open — fix them, or merge a duplicate into the finding it repeats with `sahjhan transition merge_finding BH-NNN BH-MMM` | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
@@ -273,11 +285,10 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 
 | Fact required | Evidence | Writer | Attests | Forgeable |
 |---|---|---|---|---|
-| pattern analysis needs 3+ findings resolved since the last one, and is no longer owed once two consecutive rounds added no pattern — it is not owed yet: keep working findings with `fix_commit` | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
+| pattern analysis needs 3+ findings resolved since the last one, and is no longer owed after eight rounds or once two consecutive rounds added no pattern — it is not owed: keep working findings with `fix_commit` | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `pattern_analysis_complete` | `hook:hooks/pattern_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
-| ↳ | `stale_sweep_complete` | `hook:hooks/stale_sweep_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 
 ### `pattern_done` — pattern_analysis → fix_loop
 
@@ -322,7 +333,6 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | ↳ | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `pattern_analysis_complete` | `hook:hooks/pattern_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
-| ↳ | `stale_sweep_complete` | `hook:hooks/stale_sweep_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 | two sweeps of this lens are required, each with a clean iteration recorded after it — start a sweep with `sahjhan event lens_sweep_started`, and record `sahjhan event iteration_complete` once no CRITICAL and no user_reachable HIGH is open under this lens | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
@@ -350,7 +360,10 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 
 ### `final_sweep_start` — all_perspectives_clean → final_sweep
 
-*Ungated — this transition asserts nothing.*
+| Fact required | Evidence | Writer | Attests | Forgeable |
+|---|---|---|---|---|
+| one stale sweep of the open findings is owed before the final sweep — triage every one and record it with `stale_sweep.py --record --present <ids> --retired <ids>` | `stale_sweep_complete` | `hook:hooks/stale_sweep_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
+| ↳ | `state_transition` | `engine:sahjhan` | `engine` | no — written by the engine, only by passing the gate |
 
 ### `converge` — final_sweep → final_sweep_clean
 

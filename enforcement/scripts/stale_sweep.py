@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Close a stale sweep, with the swept population read off the ledger.
 
-P0.2's swap (D8): past ~round 8 the owed round is satisfied by a stale sweep
-instead of pattern analysis. Nothing recorded a sweep before this. Step 11b
-emits ``fix_start`` and ``defer cant-reproduce`` only for the findings it
-*retires*, so a sweep where everything still reproduces left no trace at all,
-and that deferral is reachable outside a sweep anyway. An obligation cannot be
-discharged by a fact the ledger does not hold.
+One stale sweep is owed per run, just before the final sweep, and
+``final_sweep_start`` waits for it. The sweep emits ``fix_start`` and ``defer
+cant-reproduce`` only for the findings it *retires*, so a sweep where everything
+still reproduces leaves no other trace, and that deferral is reachable outside a
+sweep anyway. An obligation cannot be discharged by a fact the ledger does not
+hold.
 
 What makes the claim cost something is coverage. D21 settled the population —
-**every open finding, at every severity, at each sweep** — so a sweep is only a
-sweep if it produced a verdict for all of them. This script derives that
+**every open finding, at every severity** — so a sweep is only a sweep if it
+produced a verdict for all of them. This script derives that
 population from the ledger and refuses unless the verdicts name exactly it:
 nothing missing, nothing invented. Claiming a sweep now means triaging the
 board.
@@ -27,22 +27,20 @@ Two parts of the population that are easy to get wrong:
   `cant_reproduce` during this sweep is no longer open by the time ``--record``
   runs. Counting only what is open now would fail a sweep for the findings it
   successfully retired, which is exactly backwards.
-* **Deferred is not swept.** A finding retired by an *earlier* sweep, or
-  deferred LOW by the breaker's escape, is off the board and out of the
-  population. Only `cant_reproduce` deferrals since the last sweep rejoin it.
+* **Deferred is not swept.** A finding the fix loop deferred, for any reason, is
+  off the board and out of the population. Only `cant_reproduce` deferrals made
+  since this sweep could begin rejoin it.
 
-**"Since the last sweep" is as precisely as the ledger can say "this sweep."**
-A `cant_reproduce` deferral records the same `phase` and `step` whether Step
-11b made it or a Step 10 fix did, and no event marks a sweep *beginning* — so
-a retirement made between two sweeps is one this sweep is asked to state a
-verdict for. That is the wider of the two readings and the safe one: the
-narrower would have to guess which deferrals were the sweep's, and guessing
-wrong drops a finding off the board with nobody accounting for it.
+**A sweep can begin once every lens is complete**, so its window opens at the
+`all_perspectives` transition, or at the previous sweep if one was recorded since.
+No event marks a sweep *beginning*, and nothing else defers a finding as
+`cant_reproduce` in the state that transition enters, so the window holds the
+sweep's own retirements and no others.
 
 The window is deliberately **not** the one `defer_cant_reproduce`'s own
 `fix_start` gate uses. That gate asks "has this actor started work on this
-item", and `since = "last_transition"` is the right span for it — Step 11b even
-teaches recording each `fix_start` after the previous deferral because of it.
+item", and `since = "last_transition"` is the right span for it — the sweep's steps teach
+recording each `fix_start` after the previous deferral because of it.
 Reusing it here made "this sweep" mean "since anybody's last transition",
 which the sweep's own deferral transitions then moved out from under it.
 
@@ -74,22 +72,20 @@ from _recorded_command import (  # noqa: E402
 # would fail silently if they ever disagreed about the word.
 RECORD_MARKER = "STALE-SWEEP:"
 
-# Where a sweep happens: `phase-fix-loop.md`, Step 11b. Constants for the same
+# Where a sweep happens: `phase-convergence.md`, Step 15. Constants for the same
 # reason `pattern_round.py` carries ROUND_STEP — the courier writes an event the
 # agent no longer can, and a writer of restricted events reads nothing out of a
 # tree the agent can edit. Pinned against the document by
 # `test_the_stamp_names_the_step_that_teaches_the_sweep`.
-SWEEP_PHASE = "fix_loop"
-SWEEP_STEP = "11"
+SWEEP_PHASE = "convergence"
+SWEEP_STEP = "15"
 
-# Where this sweep starts. A sweep's own first recorded event is whatever
-# landed after the previous sweep closed, so the floor is that sweep's
-# `stale_sweep_complete` — the only event that marks a sweep having happened,
-# and the only one no other actor writes.
+# Where this sweep starts: at the `all_perspectives` transition that lets it run,
+# or at the previous sweep's `stale_sweep_complete` if that is later.
 #
-# It used to be `MAX(seq)` over *any* `state_transition`, which is a run-global
-# watermark and not this sweep's anything. Two ways that lost the sweep's own
-# work, both measured against the pinned binary:
+# Not `MAX(seq)` over *any* `state_transition`, which is a run-global watermark
+# and not this sweep's anything. Two ways that loses the sweep's own work, both
+# measured against the pinned binary:
 #
 # * **The sweep moves it itself.** `defer cant-reproduce` is a transition, and
 #   the engine writes its `state_transition` *below* the `finding_deferred` it
@@ -100,14 +96,15 @@ SWEEP_STEP = "11"
 #   mid-sweep stepped it past every retirement already recorded.
 #
 # Both end the same way — `check` reports "verdicts name findings this sweep
-# does not cover", the courier writes nothing, and the round stays owed.
+# does not cover", the courier writes nothing, and the sweep stays owed.
 #
 # A seq floor rather than a `LIMIT` over an ordered subquery: sahjhan applies an
 # outer `WHERE` before a derived table's `LIMIT`, so that form answers "any
 # event anywhere" and agrees with this one on exactly the consecutive cases.
 SWEEP_WINDOW_FLOOR = (
     "COALESCE((SELECT MAX(s.seq) FROM events s "
-    "WHERE s.type='stale_sweep_complete'), 0)"
+    "WHERE s.type='stale_sweep_complete' "
+    "OR (s.type='state_transition' AND s.command='all_perspectives')), 0)"
 )
 
 
@@ -277,7 +274,7 @@ def mode_record(cwd: str, present: list[str], retired: list[str]) -> int:
     if result is None:
         print(
             f"FAIL: this is not a sweep of the whole board — {problem}\n"
-            "  Nothing was recorded, so the round is still owed.",
+            "  Nothing was recorded, so the sweep is still owed.",
             file=sys.stderr,
         )
         return 1

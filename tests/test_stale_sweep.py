@@ -1,29 +1,25 @@
-"""P0.2's swap: `stale_sweep.py` + `stale_sweep_courier.py` (D8).
+"""`stale_sweep.py` + `stale_sweep_courier.py`, and when a sweep is owed.
 
-Past ~round 8 the owed round is satisfied by a stale sweep instead of pattern
-analysis. Nothing recorded a sweep before this — Step 11b writes `fix_start`
-and a `cant_reproduce` deferral only for the findings it *retires*, so a sweep
-where everything still reproduces left no trace, and an obligation cannot be
-discharged by a fact the ledger does not hold.
+RULED (Jon, 2026-12-24): one stale sweep in a run, just before the final sweep.
+A sweep writes `fix_start` and a `cant_reproduce` deferral only for the findings
+it *retires*, so one where everything still reproduces leaves no other trace, and
+an obligation cannot be discharged by a fact the ledger does not hold.
 
 The question these tests are organised around is the one that decides whether
-the swap is worth anything: *can a sweep be claimed without triaging the
+the event is worth anything: *can a sweep be claimed without triaging the
 board?* Coverage is the cost. D21 settled the population as every open finding
 at every severity, so the script derives it from the ledger and the courier
 derives it again — the script lives in a tree the agent can edit; the ledger
 does not.
-
-The gate half is the other risk. A conjunct that merely withdrew the obligation
-past round 8 would withdraw it permanently, because the only thing that resets
-the counter is a round and no round would be owed. It is spelled as one floor
-over two event types so the obligation keeps cycling.
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -101,10 +97,11 @@ def _binary():
 class _Board:
     """A git repo with a real ledger, and findings on it."""
 
-    def __init__(self, root, plugin_parent):
+    def __init__(self, root, plugin_parent, prepare=lambda config_dir: None):
         self.binary = _binary()
         self.root = root
         self.config_dir = str(make_seeded_plugin(plugin_parent) / "enforcement")
+        prepare(self.config_dir)  # before `init` seals the config
         subprocess.run(["git", "init", "-q", root], check=True, capture_output=True)
         subprocess.run(
             [self.binary, "--config-dir", self.config_dir, "init"],
@@ -135,12 +132,12 @@ class _Board:
         self.sah("event", "finding_deferred", "--field", f"id={finding_id}",
                  "--field", "reason=cant_reproduce", *_COMMON)
 
-    def enter_fix_loop(self):
+    def enter_sweep(self):
         """The state a sweep runs in, so real transitions are accepted."""
-        self.sah(*seed("fix_loop"))
+        self.sah(*seed("all_perspectives_clean"))
 
     def retire(self, finding_id):
-        """Retire a finding the way Step 11b does — through the transition.
+        """Retire a finding the way the sweep does — through the transition.
 
         `defer_cant_reproduce` is a *transition*, so the engine writes a
         `state_transition` of its own alongside the `finding_deferred` it
@@ -285,7 +282,7 @@ class TestTheWindowIsTheSweepNotTheRun:
         """
         board.file("BH-002")
         board.file("BH-003")
-        board.enter_fix_loop()
+        board.enter_sweep()
         board.retire("BH-002")
         board.retire("BH-003")
 
@@ -426,8 +423,8 @@ class TestProvenance:
             "stale_sweep_courier.py", _event(board.root), cwd=board.root,
         )
         fields = _recorded(mock_daemon)
-        assert fields["phase"] == stale_sweep.SWEEP_PHASE == "fix_loop"
-        assert fields["step"] == stale_sweep.SWEEP_STEP == "11"
+        assert fields["phase"] == stale_sweep.SWEEP_PHASE == "convergence"
+        assert fields["step"] == stale_sweep.SWEEP_STEP == "15"
 
 
 @pytest.mark.hook_e2e
@@ -574,7 +571,7 @@ class TestTheCourierIsTrusted:
         assert "stale_sweep_courier.py" in registered
 
 
-# ── The swap itself ──────────────────────────────────────────────────────────
+# ── Driven through the script and its courier ──────────────────────────────────────────────────────────
 
 
 from test_amplification_breaker import _Run  # noqa: E402
@@ -645,67 +642,158 @@ def _owe_a_round(run, findings):
 
 @pytest.mark.slow
 @pytest.mark.integration
-class TestTheSweepDischargesTheRoundPastEight:
-    """Past ~round 8 the owed round is satisfied by a sweep instead."""
+class TestNoRoundIsOwedAfterTheEighth:
+    """RULED (Jon, 2026-12-24): after round 8 a run owes nothing more."""
 
     def _rounds(self, run, n):
         run.file("BH-001")
         for _ in range(n):
             run.round()
 
-    def test_a_sweep_before_round_eight_discharges_nothing(self, run):
-        """Non-vacuity, and the half that keeps the swap a *swap*: a sweep is
-        worth running early and still costs nothing here, but a run seven
-        rounds in still owes a real pattern round."""
+    def test_a_round_is_owed_after_the_seventh_and_none_after_the_eighth(self, run):
         self._rounds(run, 7)
         _owe_a_round(run, ["BH-101", "BH-102", "BH-103"])
         assert run.answer("pattern_analysis_overdue") == "true"
+        boundary = [ln for ln in run.gate_check("iteration_boundary").splitlines()
+                    if "pattern_analysis_overdue" in ln]
+        assert len(boundary) == 1 and boundary[0].strip().startswith("✗"), boundary
 
-        run.sweep()
-        assert run.answer("pattern_analysis_overdue") == "true", (
-            "a sweep discharged the round before round 8 — the swap is "
-            "supposed to start there"
-        )
+        run.round()
+        for owed in (["BH-201", "BH-202", "BH-203"], ["BH-301", "BH-302", "BH-303"]):
+            _owe_a_round(run, owed)
+            assert run.answer("pattern_analysis_overdue") == "false"
+        boundary = [ln for ln in run.gate_check("iteration_boundary").splitlines()
+                    if "pattern_analysis_overdue" in ln]
+        assert len(boundary) == 1 and boundary[0].strip().startswith("✓"), boundary
 
-    def test_a_sweep_at_round_eight_discharges_the_round(self, run):
-        self._rounds(run, 8)
+    def test_a_stale_sweep_discharges_no_round(self, run):
+        self._rounds(run, 7)
         _owe_a_round(run, ["BH-101", "BH-102", "BH-103"])
+        run.sweep()
         assert run.answer("pattern_analysis_overdue") == "true"
 
+
+# ── One sweep, just before the final sweep ───────────────────────────────────
+
+
+def _config(name: str) -> dict:
+    with open(os.path.join(CONFIG_DIR, name), "rb") as fh:
+        return tomllib.load(fh)
+
+
+def _doc(name: str) -> str:
+    with open(os.path.join(REPO_ROOT, "skills", "holtz", "references", name),
+              encoding="utf-8") as fh:
+        return fh.read()
+
+
+SWEPT = "stale_sweep_before_final"
+
+
+def test_the_taught_cadence_matches_the_gate():
+    """One place teaches a stale sweep, one gate asks for it, and they agree."""
+    gated = [
+        t["command"] for t in _config("transitions.toml")["transitions"]
+        if any(g.get("query") == SWEPT for g in t.get("gates", []))
+    ]
+    assert gated == ["final_sweep_start"]
+    queries = _config("protocol.toml")["queries"]
+    assert [n for n, q in queries.items() if "stale_sweep_complete" in q["sql"]] == [SWEPT]
+
+    references = os.path.join(REPO_ROOT, "skills", "holtz", "references")
+    teaching = [n for n in sorted(os.listdir(references))
+                if n.endswith(".md") and "stale_sweep.py --record" in _doc(n)]
+    assert teaching == ["phase-convergence.md"]
+    step_15 = _doc("phase-convergence.md")
+    routed = next(ln for ln in step_15.splitlines() if "transition final_sweep_start" in ln)
+    assert routed.index("(#stale-sweep)") < routed.index("transition final_sweep_start")
+    assert "Once per run, in `all_perspectives_clean`" in step_15
+
+    last = re.search(r"type='pattern_analysis_complete'\) < (\d+)",
+                     queries["pattern_analysis_overdue"]["sql"])
+    assert last, "pattern_analysis_overdue no longer stops at a round"
+    assert f"After round {last.group(1)}, skip this step." in _doc("phase-fix-loop.md")
+
+
+@pytest.mark.slow
+@pytest.mark.integration
+class TestTheFinalSweepWaitsForOneStaleSweep:
+
+    def test_it_is_refused_until_the_board_is_swept_and_then_never_again(self, run):
+        run.file("BH-001", severity="LOW")
+        run.enter("all_perspectives_clean")
+        refused = run.sah("transition", "final_sweep_start", check=False)
+        assert refused.returncode != 0
+        assert "stale_sweep.py --record" in refused.stdout + refused.stderr
+
         run.sweep()
-        assert run.answer("pattern_analysis_overdue") == "false", (
-            "past round 8 the owed round is satisfied by a stale sweep, and "
-            "this one was not"
-        )
+        run.sah("transition", "final_sweep_start")
 
-    def test_the_obligation_comes_back(self, run):
-        """The property a bare relief conjunct would destroy.
+        run.sah("transition", "sweep_dirty")
+        run.file("BH-002", severity="LOW")
+        run.enter("all_perspectives_clean")
+        run.sah("transition", "final_sweep_start")
 
-        "Past round 8 no round is owed" would withdraw the obligation
-        *permanently* — nothing raises it again, because the only thing that
-        resets the counter is a round and none would ever be owed. Widening the
-        floor to both event types keeps it cycling on the same 3-resolved rule.
-        """
-        self._rounds(run, 8)
-        _owe_a_round(run, ["BH-101", "BH-102", "BH-103"])
+    def test_an_empty_board_is_swept_too(self, run):
+        run.file("BH-001")
+        run.resolve("BH-001")
+        run.enter("all_perspectives_clean")
         run.sweep()
-        assert run.answer("pattern_analysis_overdue") == "false"
+        assert _sweeps_recorded(run) == 1
+        run.sah("transition", "final_sweep_start")
 
-        _owe_a_round(run, ["BH-201", "BH-202", "BH-203"])
-        assert run.answer("pattern_analysis_overdue") == "true", (
-            "three more fixes after a sweep and nothing is owed — the "
-            "obligation stopped cycling"
-        )
 
-    def test_the_boundary_opens_on_the_sweep(self, run):
-        """The swap where it is felt: `iteration_boundary` blocks on the owed
-        round, and past round 8 a sweep is what opens it."""
-        self._rounds(run, 8)
-        _owe_a_round(run, ["BH-101", "BH-102", "BH-103"])
-        out = run.gate_check("iteration_boundary")
-        assert "✗" in out and "pattern_analysis_overdue" in out
+class TestTheSweepBeginsWhenEveryLensIsComplete:
+    """Both windows open at the `all_perspectives` transition, run here for real."""
 
-        run.sweep()
-        after = [ln for ln in run.gate_check("iteration_boundary").splitlines()
-                 if "pattern_analysis_overdue" in ln]
-        assert len(after) == 1 and after[0].strip().startswith("✓"), after
+    @pytest.fixture
+    def lenses_done(self, tmp_path, tmp_path_factory):
+        from test_lens_scoped_completion import _drop_gates  # noqa: PLC0415
+
+        def ungated(config_dir):
+            path = os.path.join(config_dir, "transitions.toml")
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(_drop_gates(text, "all_perspectives", "set_covered"))
+
+        return _Board(str(tmp_path), tmp_path_factory.mktemp("plugin"), prepare=ungated)
+
+    def _complete_the_lenses(self, board):
+        board.sah(*seed("perspective_clean"))
+        board.sah("transition", "all_perspectives")
+
+    def test_what_the_fix_loop_deferred_is_not_the_sweeps_to_answer_for(self, lenses_done):
+        for finding_id in ("BH-001", "BH-002", "BH-003"):
+            lenses_done.file(finding_id)
+        lenses_done.defer_cant_reproduce("BH-002")
+        self._complete_the_lenses(lenses_done)
+        lenses_done.retire("BH-003")
+
+        result, problem = stale_sweep.check(lenses_done.root, ["BH-001"], ["BH-003"])
+        assert problem == ""
+        assert result.population == ["BH-001", "BH-003"]
+
+    def test_a_sweep_from_the_fix_loop_does_not_open_the_final_one(self, lenses_done):
+        """`stale_sweep_complete` is a courier's to write, so an event the agent
+        may write stands in for it; the window is what is under test."""
+        sql = _config("protocol.toml")["queries"][SWEPT]["sql"]
+        assert sql.count("stale_sweep_complete") == 1
+        sql = sql.replace("stale_sweep_complete", "fix_start")
+
+        def swept() -> str:
+            out = lenses_done.sah("query", sql, "--format", "json").stdout
+            return str(list(json.loads(out)[0].values())[0])
+
+        def record():
+            lenses_done.sah("event", "fix_start", "--field", "finding_id=BH-001",
+                            "--field", "project=t", "--field", "run=1",
+                            "--field", "auditor=holtz")
+
+        record()
+        self._complete_the_lenses(lenses_done)
+        assert swept() == "false"
+        record()
+        assert swept() == "true"
+        self._complete_the_lenses(lenses_done)
+        assert swept() == "true", "coming back round owes no second sweep"
