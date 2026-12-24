@@ -439,6 +439,25 @@ class TestTheGateSurvivesRealAuthentication:
         decision = out.get("hookSpecificOutput", {}).get("permissionDecision")
         assert decision == "deny", out
 
+    @pytest.mark.hook_e2e
+    @pytest.mark.parametrize("holder", ["agent_a", ""], ids=["a subagent", "the orchestrator"])
+    def test_only_an_actor_with_its_subagent_own_evidence_may_write(self, two_actors, holder):
+        """A failing test opens shell writes for the actor that recorded it, as
+        it does Edit and Write, and for nobody else."""
+        two_actors.record("BH-001", "test_one")
+        two_actors.courier(holder, "BH-001", "test_one")
+
+        decisions = {}
+        for actor in ("agent_a", "agent_b", ""):
+            event = self._write_event(two_actors.project_root)
+            if actor:
+                event["agent_id"] = actor
+            out = two_actors.hook("_sahjhan_bootstrap.py", event)
+            decisions[actor] = out.get("hookSpecificOutput", {}).get("permissionDecision")
+        assert decisions == {
+            actor: "allow" if actor == holder else "deny" for actor in ("agent_a", "agent_b", "")
+        }
+
     def test_the_daemon_actually_authenticates_this_caller(self, two_actors):
         """The mechanism, asserted separately from the decision it produces.
 

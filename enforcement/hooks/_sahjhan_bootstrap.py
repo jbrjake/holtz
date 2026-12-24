@@ -19,6 +19,7 @@ import re
 import shlex
 import subprocess
 import sys
+from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -1479,8 +1480,13 @@ def _bash_write_targets(command: str) -> list[str]:
     return [t for t in targets if t and "$" not in t and "`" not in t]
 
 
-def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
+def _bash_source_write_tdd_block(
+    command: str, cwd: str, event: dict[str, Any] | None = None,
+) -> str | None:
     """Route bash writes to ordinary in-repo *source* through the TDD gate (#71).
+
+    ``event`` is the hook event, whose actor the gate judges: a failing test
+    opens writes for the agent that recorded it and for no other.
 
     Returns a block reason if a bash command writes source without a preceding
     failing test recorded, else None. Docs and out-of-repo targets are exempt
@@ -1514,7 +1520,7 @@ def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
     # here means no live audit.
     try:
         from _common import resolve_config_dir
-        from _protocol_cache import is_enforcement_fresh, read_cache
+        from _protocol_cache import event_actor, is_enforcement_fresh, read_cache
         from _resolve import ensure_sahjhan
     except Exception:
         return None
@@ -1533,7 +1539,8 @@ def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
 
     for rel in rel_targets:
         cmd = [binary, "--config-dir", config_dir, "--json",
-               "hook", "eval", "--event", "PreToolUse", "--tool", "Write", "--file", rel]
+               "hook", "eval", "--event", "PreToolUse",
+               "--agent-id", event_actor(event or {}), "--tool", "Write", "--file", rel]
         try:
             result = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=5, cwd=cwd,
@@ -1624,7 +1631,7 @@ def main() -> None:
             return
         # #71: ordinary-source writes via bash go through the same TDD gate as
         # Write/Edit (protected/managed paths already handled above).
-        tdd_block = _bash_source_write_tdd_block(command, cwd)
+        tdd_block = _bash_source_write_tdd_block(command, cwd, event)
         if tdd_block:
             _block(tdd_block)
             return
