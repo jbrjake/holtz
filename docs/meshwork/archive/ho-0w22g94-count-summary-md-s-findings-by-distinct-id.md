@@ -7,7 +7,7 @@ parent: ho-mprnsxf
 docs:
   - skills/holtz/references/phase-finalize.md#step-20-finalize
 verify: "all(exists tests/test_summary_render.py, contains tests/test_summary_render.py /def test_[a-z0-9_]*distinct_id/)"
-status: open
+status: done
 created: 2026-12-23T15:55Z
 ---
 `enforcement/templates/summary.md.tera` applies `unique_by(attribute="fields.id")`
@@ -29,3 +29,8 @@ open count and the severity table.
 
 ## log
 - 2026-12-23T15:55Z created
+- 2026-12-24T01:53Z open→doing — claimed by claude (f2ede077-1ebe-481a-b054-b895568764e4)
+- 2026-12-24T01:53Z doing→done — verify exit 0 @ da9acae+4
+
+## comments
+- 2026-12-24T01:53Z [claude (f2ede077-1ebe-481a-b054-b895568764e4)] Fixed, with a second miscount in the same place: open was found - resolved - deferred, which subtracts twice for a finding deferred and then fixed. Both now follow status.md.tera. Rendered from a copy of the real tqdm run ledger: 461 found, 302 resolved, 14 deferred, 145 open, the same as a separate count of the ledger rows.

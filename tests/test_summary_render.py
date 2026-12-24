@@ -60,6 +60,18 @@ class _Audit:
             "--field", "reachability=user_reachable", "--field", f"description={description}",
         )
 
+    def defer(self, finding_id: str) -> None:
+        self.sah(
+            "event", "finding_deferred", *_CONTEXT, "--field", "phase=fix_loop",
+            "--field", "step=10", "--field", f"id={finding_id}",
+            "--field", "reason=low_priority",
+        )
+
+    def converged_summary(self) -> str:
+        self.sah(*seed("final_sweep_clean"))
+        self.sah("transition", "confirm_convergence")
+        return self.summary.read_text(encoding="utf-8")
+
     def resolve(self, finding_id: str) -> None:
         self.sah(
             "event", "finding_resolved", *_CONTEXT, "--field", "phase=fix_loop",
@@ -95,6 +107,66 @@ class TestWhenItIsWritten:
         assert "**Project:** tqdm" in text
         assert "**Run:** 1" in text
         assert "**State:** Converged" in text
+
+
+def _table(text: str, heading: str) -> dict[str, list[str]]:
+    """The table under ``## heading``: first cell to the rest, body rows only."""
+    section = text.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+    rows = [ln.strip() for ln in section.splitlines() if ln.strip().startswith("|")]
+    assert len(rows) >= 2, f"no table under {heading!r}:\n{section}"
+    body = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[2:]]
+    keyed = {row[0]: row[1:] for row in body}
+    assert len(keyed) == len(body), f"a row of {heading!r} is repeated: {body}"
+    return keyed
+
+
+@pytest.mark.slow
+@pytest.mark.integration
+class TestTheCounts:
+    """One bucket per finding id, resolved before deferred: STATUS.md's rule."""
+
+    def test_a_refiled_finding_is_counted_once_by_distinct_id(self, audit: _Audit) -> None:
+        """Filing under an existing id corrects the finding, so the latest
+        filing is the one counted, in every table."""
+        audit.file("BH-001", severity="HIGH")
+        audit.file("BH-001", severity="LOW")
+        audit.file("BH-002", severity="HIGH")
+        audit.file("BJ-001", severity="HIGH", description="first")
+        audit.file("BJ-001", severity="HIGH", description="corrected")
+        audit.resolve("BH-002")
+
+        text = audit.converged_summary()
+
+        results = _table(text, "Results")
+        assert results["Total findings"] == ["3"]
+        assert results["Resolved"] == ["1"]
+        assert results["Open at convergence"] == ["2"]
+        assert _table(text, "Findings by Severity") == {
+            "HIGH": ["2", "1", "0"], "LOW": ["1", "0", "0"],
+        }
+        assert _table(text, "Findings by Perspective") == {"component": ["3", "1", "0"]}
+        assert _table(text, "Justine Findings") == {
+            "BJ-001": ["HIGH", "component", "corrected"],
+        }
+
+    def test_a_finding_deferred_and_then_fixed_is_resolved_only(self, audit: _Audit) -> None:
+        """`fix_commit` does not ask whether the finding was deferred, so an id
+        can be in both sets."""
+        audit.file("BH-001", severity="LOW")
+        audit.file("BH-002", severity="LOW")
+        audit.file("BH-003", severity="LOW")
+        audit.defer("BH-001")
+        audit.resolve("BH-001")
+        audit.defer("BH-002")
+
+        text = audit.converged_summary()
+
+        results = _table(text, "Results")
+        assert {k: results[k] for k in ("Resolved", "Deferred", "Open at convergence")} == {
+            "Resolved": ["1"], "Deferred": ["1"], "Open at convergence": ["1"],
+        }
+        assert _table(text, "Findings by Severity") == {"LOW": ["3", "1", "1"]}
+        assert _table(text, "Findings by Perspective") == {"component": ["3", "1", "1"]}
 
 
 @pytest.mark.contract
