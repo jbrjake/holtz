@@ -159,7 +159,7 @@ Everything deferred goes into `docs/holtz/DEFERRED.md` with its reason, so endin
 
 On top of the table, the suite and linter have to pass, and the run can't still be filing new findings faster than it closes them.
 
-The loop works through the analytical lenses one at a time. A lens is clean when its own criticals and reachable highs are done, the suite and linter pass, and the subagent that swept it passes a quiz proving it actually read the code. Once every lens is clean, Holtz does a hardening pass and then runs one last sweep with all the lenses at once, over everything the run changed plus whatever sits two hops away in the impact graph. If that turns anything up, it's back to the fix loop.
+The loop works through the analytical lenses one at a time. A lens is clean when its own criticals and reachable highs are done, the suite and linter pass, and the subagent that swept it passes a quiz proving it actually read the code. Once every lens is clean, Holtz does a hardening pass and then runs one last sweep with all the lenses at once, over everything the run changed plus whatever sits two hops away in the impact graph. If that turns up a critical or a reachable high, it's back to the fix loop.
 
 This is all validated through `sahjhan transition converge` against the declared protocol, not a judgment the agent makes.
 
