@@ -10,6 +10,7 @@ docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f1-completing-a-lens-runs-none-of-its-gates
 status: open
 created: 2026-12-23T18:06Z
+needs: [ho-027dsm5]
 handoff: | # 2026-12-23T18:40Z claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
   First of the 34 defects the run 2 transcripts turned up, and the worst
   one: a
@@ -101,3 +102,4 @@ clean lens to the next lens, and from the 13th to `all_perspectives`.
 
 ## comments
 - 2026-12-23T18:40Z [claude (e77145ab-711c-48e1-8f47-f93993ef61ca)] Owner, 2026-12-23, in session. Asked whether to fix lens completion in holtz now (teach the gated command and block both ungated ways of marking a lens complete) or wait for sahjhan, verbatim: "yes, let's belt-and-suspenders it and fix here and in sahjhan. don't work through anything now though, just get all the tasks filed and wrap up". So both: this task goes ahead without waiting on the ask ho-esqb98f, and the ask stands.
+- 2026-12-24T01:31Z [claude (f2ede077-1ebe-481a-b054-b895568764e4)] Owner, 2026-12-23, in session. Told that sahjhan 0.29.1 gates `set complete perspective X` itself, so refusing it in the guard would block a correct command, chose "Guard the raw event only (Recommended)" over "Refuse both, as ruled". The option read: move the pin first; the skill keeps teaching `set complete perspective`, which now runs the gates; the guard refuses the hand-written `event set_member_complete`, which the engine refuses too; a real-binary test proves the taught command is refused when the gates are not met. This replaces the guard half of the earlier 2026-12-23 ruling.

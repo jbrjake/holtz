@@ -2,7 +2,7 @@
 id: ho-2g0agqs
 title: Write SUMMARY.md when the run converges
 category: fixes
-seq: 82
+seq: 10
 parent: ho-mprnsxf
 docs:
   - skills/holtz/references/phase-finalize.md#step-20-finalize
@@ -45,3 +45,8 @@ and shipped config, and finds the file there and absent before.
 
 ## log
 - 2026-12-23T15:55Z created
+- 2026-12-24T01:31Z open→doing — claimed by claude (f2ede077-1ebe-481a-b054-b895568764e4)
+- 2026-12-24T01:33Z doing→open
+
+## comments
+- 2026-12-24T01:31Z [claude (f2ede077-1ebe-481a-b054-b895568764e4)] Owner, 2026-12-23, in session, chose from three options (at convergence / at finalize / the agent runs a render): "At convergence (Recommended)". The option read: confirm_convergence emits an event and the render fires on it, so the agent has no step to forget; a run that converges but is never finalized still gets its summary; Steps 17-20 come after it, so the resume diagram in SKILL.md is also fixed to check for an active run before it checks for SUMMARY.md.
