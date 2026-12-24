@@ -22,6 +22,15 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def _start_a_run(tmp_path):
+    """Leave `idle`: a dead daemon costs an audit only once a run has begun."""
+    subprocess.run(
+        [SAHJHAN, "--config-dir", CONFIG_DIR, "transition", "run_start"],
+        capture_output=True, text=True, timeout=5, cwd=str(tmp_path),
+        check=True,
+    )
+
+
 def _init_sahjhan(tmp_path):
     """Initialize sahjhan working directory so status commands succeed."""
     subprocess.run(
@@ -58,6 +67,7 @@ class TestPrimerTerminatedAudit:
     def test_no_restart_attempt_on_socket_failure(self, tmp_path):
         """Socket failure does not attempt daemon restart."""
         _init_sahjhan(tmp_path)
+        _start_a_run(tmp_path)
         sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
         (sahjhan_dir / "daemon-init-pid").write_text("99999999\n")
 

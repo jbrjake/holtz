@@ -40,6 +40,15 @@ RESET_SOURCES = ["clear", "compact", "startup"]
 NON_RESET_SOURCES = ["resume", "fork"]
 
 
+def _start_a_run(tmp_path):
+    """Leave `idle`: a dead daemon costs an audit only once a run has begun."""
+    subprocess.run(
+        [SAHJHAN, "--config-dir", CONFIG_DIR, "transition", "run_start"],
+        capture_output=True, text=True, timeout=5, cwd=str(tmp_path),
+        check=True,
+    )
+
+
 def _init_sahjhan(tmp_path):
     """Initialize a sahjhan working dir so `status` reports a live run."""
     subprocess.run(
@@ -205,6 +214,7 @@ class TestFailureSurfaces:
     def test_dead_daemon_writes_terminated_marker(self, tmp_path):
         """Dead init PID → terminated marker + termination message, no restart."""
         _init_sahjhan(tmp_path)
+        _start_a_run(tmp_path)
         sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
         (sahjhan_dir / "daemon-init-pid").write_text("99999999\n")
 
@@ -220,6 +230,7 @@ class TestFailureSurfaces:
     def test_output_is_session_start_shaped(self, tmp_path):
         """SessionStart cannot block — output must never carry a decision."""
         _init_sahjhan(tmp_path)
+        _start_a_run(tmp_path)
         sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
         (sahjhan_dir / "daemon-init-pid").write_text("99999999\n")
 

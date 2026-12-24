@@ -38,3 +38,6 @@ present, and asserts the ruled outcome.
 
 ## log
 - 2026-12-08T04:19Z created
+
+## comments
+- 2026-12-24T15:20Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] After ho-kwfxx7s the primer no longer writes terminated on an idle or finished audit, which was the tqdm case. What is left: holtz-start on an audit whose daemon died mid-run, and projects that already carry the marker. The question for the owner stands for those.

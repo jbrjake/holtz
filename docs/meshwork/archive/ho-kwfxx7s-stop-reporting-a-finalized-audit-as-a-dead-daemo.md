@@ -7,7 +7,7 @@ parent: ho-mprnsxf
 relates: [ho-qen8mje, ho-fjtbqef]
 docs: [docs/ARCHITECTURE.md#enforcement-hooks, skills/holtz/references/phase-finalize.md#step-20-finalize]
 verify: contains tests/test_daemon_lifecycle.py /def test_[a-z0-9_]*finalized/
-status: open
+status: done
 created: 2026-12-23T15:55Z
 ---
 `protocol_tracker.py:396` stops the daemon when the state is `finalized`.
@@ -41,3 +41,8 @@ dies mid-run must still be reported.
 
 ## log
 - 2026-12-23T15:55Z created
+- 2026-12-24T15:08Z open→doing — claimed by claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)
+- 2026-12-24T15:20Z doing→done — verify exit 0 @ f3d408e+23
+
+## comments
+- 2026-12-24T15:20Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] All four hooks ask _common.lost_run_pid. A dead daemon in idle or finalized cost no run and is not marked; one that dies mid-run still is. A project already carrying a false terminated marker still needs holtz-stop once.

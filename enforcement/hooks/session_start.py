@@ -43,12 +43,12 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
-    _is_process_alive,
-    _read_init_pid,
     _write_terminated_marker,
     audit_data_dir,
     exit_ok,
     exit_warn,
+    lost_run_pid,
+    nothing_under_way,
     read_event,
     record_authed_event,
     resolve_config_dir,
@@ -181,10 +181,12 @@ def main() -> None:
     except (OSError, subprocess.TimeoutExpired, RuntimeError):
         # Don't restart the daemon — a new one has a new key and the old
         # ledger is sealed. Distinguish death from a live-but-rejecting daemon.
-        init_pid = _read_init_pid(cwd)
-        if init_pid is not None and not _is_process_alive(init_pid):
+        init_pid = lost_run_pid(cwd)
+        if init_pid is not None:
             _write_terminated_marker(cwd, init_pid, detected_by="session_start")
             exit_warn(_TERMINATED_MSG, "SessionStart")
+        if nothing_under_way(cwd):
+            exit_ok()  # no run whose gate this event would open
         exit_warn(_AUTH_FAILURE_MSG, "SessionStart")
 
     exit_ok()

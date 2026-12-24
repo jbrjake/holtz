@@ -47,13 +47,15 @@ exit_stop_warn: Callable[[str], NoReturn] = _mod.exit_stop_warn
 exit_stop_block: Callable[[str], NoReturn] = _mod.exit_stop_block
 mask_fenced_blocks: Callable[[str], str] = _mod.mask_fenced_blocks
 
-# Two sets because "allowed to stop [the turn]" ≠ "safe to kill daemon".
+# Two sets because "allowed to stop [the turn]" ≠ "no run needs the daemon".
 # awaiting_clear allows stop (the turn is done) but the daemon must
 # survive — it holds the HMAC session key for the resuming session.
 # When adding states, decide: does the audit resume after this? If yes,
 # put it in STOP_ALLOWED only. If the audit is over, put it in both.
-# Shared by stop_hook.py (stop gating + daemon cleanup) and
-# _sahjhan_bootstrap.py (graduated `sahjhan daemon stop` policy, #57).
+# DAEMON_CLEANUP says the agent may run `sahjhan daemon stop`
+# (_sahjhan_bootstrap.py, #57) and that a dead daemon cost no run
+# (`nothing_under_way`). Whether a hook should stop a live one is
+# `daemon_is_done`, which asks more than the state.
 # awaiting_human (#69): a reversible pause so the agent can yield to answer a
 # user question mid-audit. Stop is allowed, but — like awaiting_clear — the
 # daemon must survive so `sahjhan transition resume` continues the run.
@@ -666,6 +668,47 @@ def _is_process_alive(pid: int) -> bool:
         return True  # EPERM → process exists, we just can't signal it
     except (OSError, ProcessLookupError):
         return False
+
+
+def nothing_under_way(cwd: str) -> bool:
+    """Whether there is neither a live daemon nor a run that needs one.
+
+    An audit is `idle` until `run_start` and has nothing left to record once it
+    is `finalized`, so a daemon that is gone in either state took nothing with
+    it. A state that cannot be read counts as a run under way.
+    """
+    pid = _read_init_pid(cwd)
+    if pid is not None and _is_process_alive(pid):
+        return False
+    return read_status_cache_state(cwd) in DAEMON_CLEANUP_STATES
+
+
+def lost_run_pid(cwd: str) -> int | None:
+    """The PID of a daemon that died holding a run's session key, or None."""
+    pid = _read_init_pid(cwd)
+    if pid is None or _is_process_alive(pid) or nothing_under_way(cwd):
+        return None
+    return pid
+
+
+def daemon_is_done(cwd: str, state: str) -> bool:
+    """Whether the daemon served a run that is now finished, so may be stopped.
+
+    The state alone does not say. No transition enters `idle`, so an idle
+    audit is one the user armed and has not started. And a daemon started after
+    the run finished is armed for the next audit. sahjhan writes
+    status-cache.json on `init` and on each transition, so its time is when the
+    run finished; `holtz-start` writes `daemon-init-pid` when it arms.
+    """
+    if state != "finalized":
+        return False
+    data_dir = audit_data_dir(cwd)
+    try:
+        armed = os.path.getmtime(os.path.join(data_dir, "daemon-init-pid"))
+        finished = os.path.getmtime(os.path.join(data_dir, "status-cache.json"))
+    except OSError:
+        return True
+    return armed <= finished
 
 
 def _write_terminated_marker(

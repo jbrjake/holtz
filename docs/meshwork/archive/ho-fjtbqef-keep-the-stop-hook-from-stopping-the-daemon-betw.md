@@ -6,7 +6,7 @@ parent: "ho-9sszgx6"
 seq: 50
 verify: contains tests/test_stop_hook.py /def test_[a-z0-9_]*between_holtz_start_and_run_start/
 docs: [skills/holtz/references/phase-recon.md#run-initialization, docs/ARCHITECTURE.md#enforcement-hooks]
-status: open
+status: done
 created: 2026-12-08T04:19Z
 relates: [ho-0188cpz]
 ---
@@ -44,3 +44,8 @@ the daemon alive afterwards.
 
 ## log
 - 2026-12-08T04:19Z created
+- 2026-12-24T15:08Z open→doing — claimed by claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)
+- 2026-12-24T15:20Z doing→done — verify exit 0 @ f3d408e+22
+
+## comments
+- 2026-12-24T15:20Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] The transitions settle the open question: none enters idle, so no idle turn end cleans up. protocol_tracker.py stopped the daemon too, on the state alone: in a project with a finished audit the skill's first sahjhan status killed the daemon holtz-start had just raised, so a second audit could not start. Both hooks now ask _common.daemon_is_done: finalized, and armed before the run finished. test_idle_still_kills_daemon pinned the old rule and is now the finalized case.

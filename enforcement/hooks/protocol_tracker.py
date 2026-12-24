@@ -19,6 +19,7 @@ from _common import (  # noqa: E402
     DaemonError,
     bash_exit_code,
     bash_output,
+    daemon_is_done,
     exit_ok,
     read_event,
     resolve_config_dir,
@@ -393,7 +394,7 @@ def _apply_sahjhan_cmd(
     # tearing the daemon down a second time is not a thing to decide twice.
     # `refreshed` is empty exactly when the engine could not be asked, which is
     # when the previous value stands.
-    if refreshed.get("state", cache.get("state")) == "finalized":
+    if daemon_is_done(cwd, refreshed.get("state", cache.get("state", ""))):
         _stop_daemon(cwd)
     stamp = datetime.now(timezone.utc).isoformat()  # noqa: UP017
     # The ledger's answer, also asked for once — see _registered_resolutions.

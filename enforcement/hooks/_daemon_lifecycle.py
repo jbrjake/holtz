@@ -23,12 +23,11 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
-    _is_process_alive,
-    _read_init_pid,
     _write_terminated_marker,
     audit_data_dir,
     exit_block,
     exit_ok,
+    lost_run_pid,
     read_event,
 )
 from _shell_norm import shell_segments  # noqa: E402
@@ -105,16 +104,12 @@ def main() -> None:
         )
 
     # Check init PID
-    init_pid = _read_init_pid(cwd)
+    init_pid = lost_run_pid(cwd)
     if init_pid is None:
-        # No init PID tracked — legacy audit or pre-init.
+        # Alive, never tracked, or gone with no run under way.
         exit_ok("PreToolUse")
 
-    # Init PID exists — is it still alive?
-    if _is_process_alive(init_pid):
-        exit_ok("PreToolUse")
-
-    # Init PID is dead. Audit is over.
+    # The daemon died holding the run's key. Audit is over.
     _write_terminated_marker(cwd, init_pid, detected_by="_daemon_lifecycle")
     if _is_recovery_command(event):
         exit_ok("PreToolUse")

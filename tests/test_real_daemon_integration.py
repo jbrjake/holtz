@@ -161,6 +161,12 @@ class TestDaemonLifecycleWithRealDaemon:
 
     def test_detects_daemon_death(self, real_daemon):
         """Lifecycle hook detects daemon death and writes terminated marker."""
+        # A dead daemon costs an audit only once a run has begun.
+        subprocess.run(
+            [real_daemon["binary"], "--config-dir", real_daemon["config_dir"],
+             "transition", "run_start"],
+            cwd=real_daemon["project_root"], check=True, capture_output=True,
+        )
         # Kill the daemon and reap the zombie (macOS zombies still respond
         # to os.kill(pid, 0) until reaped by waitpid/Popen.wait)
         os.kill(real_daemon["pid"], signal.SIGKILL)

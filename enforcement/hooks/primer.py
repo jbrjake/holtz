@@ -32,12 +32,12 @@ from _common import (  # noqa: E402
     DaemonError,
     _daemon_request,
     _get_daemon_socket_path,
-    _is_process_alive,
-    _read_init_pid,
     _write_terminated_marker,
     audit_data_dir,
     exit_ok,
     exit_warn,
+    lost_run_pid,
+    nothing_under_way,
     read_event,
     read_status_cache_state,
     resolve_config_dir,
@@ -190,8 +190,8 @@ def main() -> None:
     # Death is checked directly rather than inferred from a failed write, so a
     # daemon that dies between turns is caught on the next prompt whether or
     # not anything happened to need the socket.
-    init_pid = _read_init_pid(cwd)
-    if init_pid is not None and not _is_process_alive(init_pid):
+    init_pid = lost_run_pid(cwd)
+    if init_pid is not None:
         _write_terminated_marker(cwd, init_pid, detected_by="primer")
         exit_warn(TERMINATED_MESSAGE, "UserPromptSubmit")
     healthy, boundary_refusal = _enforcement_status(cwd)
@@ -247,6 +247,12 @@ def main() -> None:
     is_terminal = status.get("terminal", False)
 
     if is_terminal or not current_state:
+        exit_ok()
+
+    # An audit armed once and never started, its daemon gone: nothing to
+    # resume and nothing failed. `holtz-start` arms it again. A daemon that
+    # answers, if only to refuse, still has something to say below.
+    if enforcement_failed and nothing_under_way(cwd):
         exit_ok()
 
     run_number = status.get("run_number", "0")

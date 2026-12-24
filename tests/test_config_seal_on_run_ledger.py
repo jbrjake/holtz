@@ -9,7 +9,7 @@ protocol no command can advance (ho-m0q2r0j).
 
 The daemon and the hooks here run on the seeded plugin, which stands for holtz
 after the update. The run is made under ``older``, a copy of that plugin's
-config that differs by one transition.
+config that differs by one line.
 """
 from __future__ import annotations
 
@@ -58,9 +58,7 @@ class _Project:
     def run_in(self, state: str) -> None:
         """Make run 1 under the older config and leave it in ``state``."""
         self.ok(self.older, "ledger", "create", "--from", "run", "1", "--activate")
-        if state == "finalized":
-            self.ok(self.older, "transition", "seed_finalized")
-        elif state != "idle":
+        if state != "idle":
             self.ok(self.older, *seed(state))
 
     def hook(self, name: str, event: dict) -> dict:
@@ -101,10 +99,7 @@ def project(seeded_daemon, tmp_path) -> _Project:
     older = tmp_path / "older" / "enforcement"
     shutil.copytree(seeded_daemon["config_dir"], older)
     with open(older / "transitions.toml", "a", encoding="utf-8") as fh:
-        fh.write(
-            '\n[[transitions]]\nfrom = "idle"\nto = "finalized"\n'
-            'command = "seed_finalized"\ngates = []\n'
-        )
+        fh.write("\n# The rules holtz shipped before the update.\n")
     return _Project(seeded_daemon, older)
 
 

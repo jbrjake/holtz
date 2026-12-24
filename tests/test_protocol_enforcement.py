@@ -1528,8 +1528,8 @@ class TestStopHookDaemonCleanupGating:
             assert exc_info.value.code == 0
         mock_stop.assert_not_called()
 
-    def test_idle_still_kills_daemon(self, tmp_path, mock_daemon):
-        """idle: stop allowed AND daemon killed (no audit to resume)."""
+    def test_finalized_still_kills_daemon(self, tmp_path, mock_daemon):
+        """finalized: stop allowed AND daemon killed (no audit to resume)."""
         from datetime import datetime, timezone
         from unittest.mock import patch
 
@@ -1538,7 +1538,7 @@ class TestStopHookDaemonCleanupGating:
         from _protocol_cache import empty_cache, write_cache
 
         cache = empty_cache()
-        cache["state"] = "idle"
+        cache["state"] = "finalized"
         cache["last_sahjhan_cmd"] = datetime.now(timezone.utc).isoformat()  # noqa: UP017
         write_cache(str(tmp_path), cache)
 
@@ -1548,7 +1548,6 @@ class TestStopHookDaemonCleanupGating:
             patch.object(stop_hook, "read_event", return_value={"cwd": str(tmp_path)}),
             patch.object(stop_hook, "_has_active_audit", return_value=True),
             patch.object(stop_hook, "_read_init_pid", return_value=os.getpid()),
-            patch.object(stop_hook, "_is_process_alive", return_value=True),
         ):
             with pytest.raises(SystemExit) as exc_info:
                 stop_hook.main()

@@ -2373,6 +2373,7 @@ class TestTheStopHookLetsBackgroundAgentsFinish:
         (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
         (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
         assert self._stop(tmp_path, []).get("decision") == "block"
+        assert not (tmp_path / "bin").exists(), "a turn end downloaded the engine"
 
     def test_the_block_names_holtz_stop_as_the_escape(self, tmp_path, mock_daemon):
         TestStopHook._setup_active_audit(tmp_path, "recon")

@@ -10,22 +10,16 @@ docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f9-a-full-green-can-hide-a-failing-test
 status: open
 created: 2026-12-23T18:06Z
-handoff: | # 2026-12-24T02:14Z claude (f2ede077-1ebe-481a-b054-b895568764e4)
-  Next of the holes that let a run look finished when it is not. Not
-  started; the
-  body and postmortem F-section it links are the brief.
-  
-  The tree it starts from: sahjhan 0.29.1 is pinned, completing a lens
-  runs its
-  gates, and the Bash guard sees through `timeout`, `command`, `env -u`
-  and the
-  rest (`_RUNNERS` in `_sahjhan_bootstrap.py`). The courier for a suite
-  run is
-  `suite_courier.py`; the script is `verify_suite.py`.
+handoff: | # 2026-12-24T15:20Z claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)
+  Not started; the body and the postmortem section it links are the brief.
+  The
+  courier for a suite run is `suite_courier.py`; the script is
+  `verify_suite.py`.
   
   To put a test's run in the fix loop, use the `seeded_daemon` fixture and
-  `tests/seeded_plugin.py`. `sahjhan event state_transition` no longer
-  works.
+  `tests/seeded_plugin.py`. sahjhan 0.29.2 holds a run to the config it
+  was made
+  under.
   
   Use the repo's venv (`scripts/venv-run.sh`); a bare `python3` may be
   another
@@ -53,3 +47,4 @@ Done when a test sets `PYTEST_ADDOPTS` to skip a failing test and finds no plain
 ## log
 - 2026-12-23T18:06Z created
 - 2026-12-24T02:14Z handoff by claude (f2ede077-1ebe-481a-b054-b895568764e4)
+- 2026-12-24T15:20Z handoff by claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)

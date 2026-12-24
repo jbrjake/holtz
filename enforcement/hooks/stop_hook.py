@@ -28,17 +28,15 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
-    DAEMON_CLEANUP_STATES as _DAEMON_CLEANUP_STATES,
-)
-from _common import (  # noqa: E402
     SEAL_BROKEN,
-    _is_process_alive,
     _read_init_pid,
     _write_terminated_marker,
     audit_data_dir,
+    daemon_is_done,
     exit_stop_allow,
     exit_stop_block,
     exit_stop_warn,
+    lost_run_pid,
     read_event,
     read_status_cache_state,
     resolve_config_dir,
@@ -48,7 +46,7 @@ from _common import (
     STOP_ALLOWED_STATES as _STOP_ALLOWED_STATES,
 )
 from _protocol_cache import is_enforcement_fresh, read_cache  # noqa: E402
-from _resolve import ensure_sahjhan  # noqa: E402
+from _resolve import ensure_sahjhan, sahjhan_binary  # noqa: E402
 
 
 def _try_stop_daemon(cwd: str) -> None:
@@ -113,11 +111,12 @@ def _allow_if_the_engine_refuses_the_run(cwd: str, config_dir: str, state: str) 
     """Let the turn end when no command can advance the run it is held for.
 
     Asked only on the way to a block, so a turn that may end costs no
-    subprocess. A check that cannot run, or a refusal for any other reason,
+    subprocess, and only of a binary already here: a turn end is no time to
+    download one. A check that cannot run, or a refusal for any other reason,
     leaves the block standing.
     """
-    binary = ensure_sahjhan()
-    if binary is None:
+    binary = sahjhan_binary()
+    if not os.path.isfile(binary):
         return
     try:
         result = subprocess.run(
@@ -148,11 +147,11 @@ def main() -> None:
     # Daemon liveness check: if the daemon is dead, the audit is
     # unrecoverable (session key lost). Allow stop and write marker
     # so future checks fast-path. Fixes issue #45 (stop loop escape).
-    init_pid = _read_init_pid(cwd)
-    if init_pid is not None and not _is_process_alive(init_pid):
-        _write_terminated_marker(cwd, init_pid, detected_by="stop_hook")
+    lost_pid = lost_run_pid(cwd)
+    if lost_pid is not None:
+        _write_terminated_marker(cwd, lost_pid, detected_by="stop_hook")
         exit_stop_allow()
-    if init_pid is None:
+    if _read_init_pid(cwd) is None:
         # No daemon PID file → daemon was never started or already cleaned.
         # No session key to protect → allow stop.
         exit_stop_allow()
@@ -166,7 +165,7 @@ def main() -> None:
         file_state = read_status_cache_state(cwd)
         if file_state is not None:
             if file_state in _STOP_ALLOWED_STATES:
-                if file_state in _DAEMON_CLEANUP_STATES:
+                if daemon_is_done(cwd, file_state):
                     _try_stop_daemon(cwd)
                 exit_stop_allow()
             # Non-terminal state confirmed by file — block with guidance
@@ -189,16 +188,14 @@ def main() -> None:
 
     # Terminal or idle — allow stop
     if current_state in _STOP_ALLOWED_STATES:
-        if current_state in _DAEMON_CLEANUP_STATES:
+        if daemon_is_done(cwd, current_state):
             _try_stop_daemon(cwd)
         exit_stop_allow()
 
     # Non-terminal state: check freshness
-    # Note: _DAEMON_CLEANUP_STATES is a subset of _STOP_ALLOWED_STATES,
-    # so if we reach here (state not in _STOP_ALLOWED_STATES), the state
-    # is never in _DAEMON_CLEANUP_STATES. No daemon cleanup needed —
-    # this is a stale non-terminal audit, and the daemon may still hold
-    # a session key for a potential resume.
+    # No daemon cleanup here: `finalized` is in _STOP_ALLOWED_STATES, so this
+    # is a stale non-terminal audit, and the daemon may still hold a session
+    # key for a potential resume.
     if not is_enforcement_fresh(cache):
         exit_stop_warn(
             f"Stale Holtz audit detected (state: '{current_state}'). "

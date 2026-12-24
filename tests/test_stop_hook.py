@@ -2,12 +2,17 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
+
+import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "hooks"))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
+from hook_runner import run_hook  # noqa: E402
+from seeded_plugin import seed  # noqa: E402
 from test_sahjhan_integration import run_enforcement_hook  # noqa: E402
 
 
@@ -237,3 +242,62 @@ class TestStopHookAwaitingHuman:
         from _common import DAEMON_CLEANUP_STATES, STOP_ALLOWED_STATES
         assert "awaiting_human" in STOP_ALLOWED_STATES
         assert "awaiting_human" not in DAEMON_CLEANUP_STATES
+
+
+def _after(daemon: dict, hook: str) -> int | None:
+    """Run ``hook`` as the turn's last event; the daemon's exit code, or None.
+
+    The tracker sees the skill's first command, `sahjhan status`; the Stop hook
+    sees the turn end. Those are the two hooks that stop a finished daemon.
+    """
+    root = daemon["project_root"]
+    command = [daemon["binary"], "--config-dir", daemon["config_dir"], "status"]
+    status = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=30)
+    run_hook(
+        os.path.join(daemon["hooks_dir"], hook),
+        {
+            "cwd": root, "session_id": "s", "stop_hook_active": False,
+            "hook_event_name": "Stop" if hook == "stop_hook.py" else "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": f'sahjhan --config-dir "{daemon["config_dir"]}" status'},
+            "tool_response": {"stdout": status.stdout, "stderr": status.stderr},
+        },
+        cwd=root, timeout=30,
+        env={**os.environ, "CLAUDE_PLUGIN_ROOT": daemon["plugin_root"]},
+    )
+    try:
+        return daemon["proc"].wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+@pytest.mark.slow
+@pytest.mark.hook_e2e
+@pytest.mark.parametrize("hook", ["stop_hook.py", "protocol_tracker.py"])
+class TestWhichDaemonIsDone:
+    """A daemon is done when the run it served is finished, and not before."""
+
+    @staticmethod
+    def _finish_a_run(daemon: dict) -> None:
+        for args in (("ledger", "create", "--from", "run", "1", "--activate"),
+                     seed("finalized")):
+            subprocess.run(
+                [daemon["binary"], "--config-dir", daemon["config_dir"], *args],
+                cwd=daemon["project_root"], check=True, capture_output=True,
+            )
+
+    def test_it_survives_between_holtz_start_and_run_start(self, seeded_daemon, hook):
+        """No run has started: `idle` is where an armed audit waits."""
+        assert _after(seeded_daemon, hook) is None
+
+    def test_one_armed_after_the_run_finished_survives(self, seeded_daemon, hook):
+        """The second audit in a project, before its own run starts."""
+        self._finish_a_run(seeded_daemon)
+        # What `holtz-start` leaves: the PID file, written now.
+        os.utime(os.path.join(seeded_daemon["sahjhan_dir"], "daemon-init-pid"))
+        assert _after(seeded_daemon, hook) is None
+
+    def test_the_one_that_served_the_finished_run_is_stopped(self, seeded_daemon, hook):
+        """The control: the audit is over, and so is its daemon."""
+        self._finish_a_run(seeded_daemon)
+        assert _after(seeded_daemon, hook) is not None
