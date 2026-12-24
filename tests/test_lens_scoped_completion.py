@@ -383,6 +383,46 @@ class TestTheBlockPrintsAnEscape:
         assert _answer(run, LENS_CRITICAL, LENS) == "true"
 
 
+# ── The command that completes a lens is the one that asks the gates ──────────
+
+
+def _completions(run) -> list[str]:
+    rows = json.loads(run.sah(
+        "query", "SELECT member FROM events WHERE type='set_member_complete'",
+        "--format", "json").stdout or "[]")
+    return [row["member"] for row in rows]
+
+
+class TestCompletingALensRunsItsGates:
+    """tqdm run 2 completed all 13 lenses with a command that evaluated no
+    gate (postmortem F1). `set complete` takes the transition that carries them,
+    and the row cannot be written by hand."""
+
+    def test_set_complete_refuses_a_lens_outside_the_fix_loop(self, run):
+        """A run in recon has swept nothing."""
+        run.sah("ledger", "create", "--from", "run", "2", "--activate")
+        run.sah("transition", "run_start")
+
+        refused = run.sah("set", "complete", "perspective", LENS, check=False)
+
+        said = refused.stdout + refused.stderr
+        assert refused.returncode != 0, f"a lens was completed from recon:\n{said}"
+        assert "from state 'recon'" in said, (
+            f"refused, but not because of where the run is:\n{said}"
+        )
+        assert _completions(run) == []
+
+    def test_the_completion_row_cannot_be_written_by_hand(self, run):
+        refused = run.sah(
+            "event", "set_member_complete", "--field", "set=perspective",
+            "--field", f"member={LENS}", "--field", "project=t", "--field", "run=1",
+            "--field", "auditor=holtz", "--field", "phase=fix_loop",
+            "--field", "step=14", check=False,
+        )
+        assert refused.returncode != 0, refused.stdout + refused.stderr
+        assert _completions(run) == []
+
+
 # ── Non-vacuity ──────────────────────────────────────────────────────────────
 
 

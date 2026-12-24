@@ -9,7 +9,7 @@ seq: 1
 verify: contains tests/test_lens_scoped_completion.py /def test_[a-z0-9_]*set_complete_refuses/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f1-completing-a-lens-runs-none-of-its-gates
-status: open
+status: done
 created: 2026-12-23T18:06Z
 ---
 From holtz (sahjhan 0.29.0). `src/main.rs:317` documents `set complete` as
@@ -31,3 +31,4 @@ sahjhan's to choose. The test: holtz's config, state `recon`, no other events;
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-24T01:59Z open→done — verify exit 0 @ 6aebbf5+7

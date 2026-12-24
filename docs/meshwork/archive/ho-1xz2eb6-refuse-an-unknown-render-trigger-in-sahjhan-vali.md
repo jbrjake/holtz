@@ -8,7 +8,7 @@ parent: ho-mprnsxf
 docs:
   - skills/holtz/references/phase-finalize.md#step-20-finalize
 verify: "all(exists tests/test_unknown_render_trigger.py, contains tests/test_unknown_render_trigger.py /def test_[a-z0-9_]*validate_refuses/)"
-status: open
+status: done
 created: 2026-12-23T15:55Z
 ---
 From holtz (sahjhan 0.29.0). A `[[renders]]` entry whose `trigger` is neither
@@ -39,3 +39,4 @@ has. That task lands before the pin moves.
 
 ## log
 - 2026-12-23T15:55Z created
+- 2026-12-24T01:59Z open→done — verify exit 0 @ 6aebbf5+5
