@@ -16,10 +16,12 @@ Usage: python3 impact_graph.py <command> [args]
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import math
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from datetime import date
@@ -372,6 +374,39 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _find_graph(arg: str) -> Path:
+    """The graph ``--graph`` names, from a linked worktree too.
+
+    A fixer runs in its own worktree, which has no ``docs/holtz`` when the
+    project does not track it. The audit's graph is in the main checkout.
+    """
+    path = Path(arg)
+    if path.is_absolute() or path.exists():
+        return path
+    try:
+        common = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return path
+    audited = Path(common.stdout.strip()).parent / path
+    return audited if common.returncode == 0 and audited.exists() else path
+
+
+def _no_such_node(g: ImpactGraph, node_id: str) -> str:
+    """Why a query about ``node_id`` has no answer, with the ids it may mean."""
+    if not g.path.exists():
+        return f"no graph at {g.path.absolute()}. Name the audited checkout's with --graph."
+    near = sorted(n for n, node in g.nodes.items() if node["file"] == node_id)
+    near = near or difflib.get_close_matches(node_id, g.nodes, n=5, cutoff=0.5)
+    listed = f" Nearest: {', '.join(near[:10])}." if near else ""
+    return (
+        f"no node '{node_id}' in {g.path}, so its blast radius is unknown, not empty."
+        f"{listed} Query the node that holds the change, or add it with add_node."
+    )
+
+
 def main() -> None:
     parser = _build_parser()
     args = parser.parse_args()
@@ -380,7 +415,7 @@ def main() -> None:
         parser.print_help()
         sys.exit(1)
 
-    g = ImpactGraph(args.graph)
+    g = ImpactGraph(_find_graph(args.graph))
     g.load()
 
     if args.command == "add_node":
@@ -403,6 +438,9 @@ def main() -> None:
         print(json.dumps(neighbors, indent=2))
 
     elif args.command == "blast_radius":
+        if args.id not in g.nodes:
+            print(json.dumps({"error": _no_such_node(g, args.id)}), file=sys.stderr)
+            sys.exit(1)
         types = args.types.split(",") if args.types else None
         radius = g.blast_radius(args.id, depth=args.depth, types=types)
         print(json.dumps(radius, indent=2))

@@ -129,12 +129,13 @@ The protocol is defined across several TOML files in `enforcement/`:
 Example gate from `transitions.toml` (the fix_commit transition):
 
 ```toml
-{ type = "ledger_has_event_since", event = "blast_radius",
-  since = "last_transition",
-  intent = "blast radius must be checked after each fix" }
+{ type = "query", query = "item_has_blast_radius", expect = "true",
+  intent = "this finding needs its own blast radius check since its last `fix_start`" }
 ```
 
-Translation: you cannot commit a fix unless you ran blast radius analysis first. This gate exists because Run 19 had zero blast radius queries across an entire audit.
+`item_has_blast_radius` is a named query in `protocol.toml`: it looks for a `blast_radius` event that names the finding and is newer than its last `fix_start`.
+
+Translation: you cannot commit a fix unless you ran blast radius analysis for that finding first. This gate exists because Run 19 had zero blast radius queries across an entire audit.
 
 ### Suite evidence
 
@@ -193,7 +194,7 @@ Python scripts in `skills/holtz/scripts/`. stdlib only, no external dependencies
 | `boundary_check.py` | Recon's first command: reports whether this shell can reach the daemon socket. Probes the fact rather than an env var — `CLAUDE_CODE_SANDBOXED` is an input Claude Code reads, not one it sets inside sandboxed commands. | `test_boundary_check.py` |
 | `quiz_stage.py` | Stages one lens-quiz question during recon by printing a marker `quiz_capture.py` collects; never touches the vault itself. | `test_quiz_stage.py` |
 | `validate_punchlist.py` | Validates punchlist format, fields, severity. Supports `--filter-status`, `--resolved-before`, `--render` for filtered reads during convergence. | `test_validate_punchlist.py` |
-| `impact_graph.py` | Knowledge graph for code entity relationships. 10 operations: add/prune nodes+edges, blast_radius (bidirectional BFS), risk_hotspots, drift_check. | `test_impact_graph.py` (81 tests) |
+| `impact_graph.py` | Knowledge graph for code entity relationships. 10 operations: add/prune nodes+edges, blast_radius (bidirectional BFS), risk_hotspots, drift_check. | `test_impact_graph.py` (85 tests) |
 | `convergence_check.py` | Parses punchlist status counts, detects test runner output, tracks convergence. | `test_convergence_check.py` |
 | `parse_lens_registry.py` | Extracts lens definitions from `lens-registry.md`. Classifies per-file vs cross-file scope. | `test_parse_lens_registry.py` |
 | `pattern_brief_compact.py` | Compresses pattern library into compact briefs for subagent consumption. Three formats: oneliner, twoliner, structured. | `test_pattern_brief_compact.py` |

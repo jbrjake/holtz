@@ -1164,6 +1164,61 @@ def test_cli_blast_radius_with_type_filter(tmp_path, capsys):
     assert json.loads(out) == []
 
 
+def test_cli_blast_radius_of_an_unknown_node_is_an_error(tmp_path, capsys):
+    """``[]`` would say the change affects nothing. Nobody knows that."""
+    gp = tmp_path / "g.json"
+    _seed_graph(gp)
+    code, out, err = _run_cli(["--graph", str(gp), "blast_radius", "b.py"], capsys)
+    assert code == 1
+    assert out == ""
+    assert "no node 'b.py'" in err
+    assert "Nearest: b.py::fn_b." in err, "a file's own nodes are what was meant"
+
+
+def test_cli_blast_radius_of_a_node_with_no_edges_is_empty(tmp_path, capsys):
+    gp = tmp_path / "g.json"
+    _seed_graph(gp)
+    _run_cli(["--graph", str(gp), "add_node", "d.py::alone", "function", "d.py"], capsys)
+    code, out, _ = _run_cli(["--graph", str(gp), "blast_radius", "d.py::alone"], capsys)
+    assert code == 0
+    assert json.loads(out) == []
+
+
+def test_cli_blast_radius_with_no_graph_says_so(tmp_path, capsys):
+    code, out, err = _run_cli(
+        ["--graph", str(tmp_path / "none.json"), "blast_radius", "a.py::fn_a"], capsys,
+    )
+    assert code == 1
+    assert out == ""
+    assert "no graph at" in err and "none.json" in err
+
+
+def test_cli_reads_the_audited_checkouts_graph_from_a_fixers_worktree(tmp_path):
+    """The fix loop teaches a relative ``--graph``, run in the fixer's worktree."""
+    from git_env import scrubbed_env
+
+    root, worktree = tmp_path / "project", tmp_path / "fixer"
+    root.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=scrubbed_env())
+
+    git("init", "-q", "-b", "main")
+    git("-c", "user.email=t@example.com", "-c", "user.name=T",
+        "commit", "-q", "--allow-empty", "-m", "init")
+    git("worktree", "add", "-q", "--detach", str(worktree))
+    _seed_graph(root / "docs" / "holtz" / "impact-graph.json")
+
+    script = str(Path(__file__).parent.parent / "skills" / "holtz" / "scripts" / "impact_graph.py")
+    result = subprocess.run(
+        [sys.executable, script, "--graph", "docs/holtz/impact-graph.json",
+         "blast_radius", "a.py::fn_a", "--depth", "2"],
+        cwd=worktree, capture_output=True, text=True, env=scrubbed_env(),
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == ["b.py::fn_b", "c.py::fn_c"]
+
+
 def test_cli_risk_hotspots(tmp_path, capsys):
     """CLI risk_hotspots returns ranked nodes."""
     gp = tmp_path / "g.json"

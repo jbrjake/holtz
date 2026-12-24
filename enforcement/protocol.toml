@@ -201,6 +201,20 @@ intent = "finding must exist and its latest filing must be user_reachable"
 sql = "SELECT count(*) >= 1 FROM events WHERE type='tdd_evidence' AND finding_id='{{item_id}}' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE type='finding_resolved' AND id='{{item_id}}'), 0)"
 intent = "finding must have a failing test recorded since it was last resolved"
 
+# The two records a fixer makes after its fix. Each has to name the finding:
+# fixers work side by side, and a sibling's record says nothing about this fix.
+# The window opens at the finding's last `fix_start`, so a discarded attempt does
+# not vouch for the next one, or at its last resolution, so a second fix that
+# skips `fix_start` is asked too. A sibling's commit moves neither. Both events
+# are the agent's to record, so recording one is always the way through.
+[queries.item_has_blast_radius]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='blast_radius' AND finding_id='{{item_id}}' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE (type='fix_start' AND finding_id='{{item_id}}') OR (type='finding_resolved' AND id='{{item_id}}')), 0)"
+intent = "finding must have a blast radius check recorded since its last fix_start"
+
+[queries.item_has_hardening_complete]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='hardening_complete' AND finding_id='{{item_id}}' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE (type='fix_start' AND finding_id='{{item_id}}') OR (type='finding_resolved' AND id='{{item_id}}')), 0)"
+intent = "finding must have its hardening recorded since its last fix_start"
+
 # count(DISTINCT id), not count(*): this is a policy on findings, and the
 # ledger holds rows. A MEDIUM re-filed under its own id is a correction, not a
 # second finding — counting rows inflated the denominator and let a deferral

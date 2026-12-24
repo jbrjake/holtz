@@ -177,8 +177,12 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | ↳ | `tdd_evidence` | `hook:hooks/tdd_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 | commit must reference the punchlist item — amend it so the message names the finding id (`git commit --amend`) | *direct check* | — | `direct` | n/a |
 | test suite must pass after fix — record it with `verify_suite.py --record --scope affected` | `suite_green` | `hook:hooks/suite_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
-| blast radius must be checked after each fix — `sahjhan event blast_radius` | `blast_radius` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
-| edge cases must be hardened after each fix — `sahjhan event hardening_complete` | `hardening_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| this finding needs its own blast radius check since its last `fix_start` — record it with `sahjhan event blast_radius`, naming this finding_id | `blast_radius` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `fix_start` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| this finding's edge cases must be hardened since its last `fix_start` — record it with `sahjhan event hardening_complete`, naming this finding_id | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `fix_start` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `hardening_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | circuit breaker: max 15 fixes per iteration (scoped since the last iteration_boundary /clear, so the cap resets each context reset instead of capping the whole run) — this iteration is spent: end it with `iteration_boundary`, whose own refusal names anything it still needs first, then have the user `/clear` | `state_transition` | `engine:sahjhan` | `engine` | no — written by the engine, only by passing the gate |
 
 ### `merge_finding` — fix_loop → fix_loop

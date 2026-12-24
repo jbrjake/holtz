@@ -161,8 +161,8 @@ gates = [
     # a separate issue (#48): #46's ask covered gates only.
     { type = "command_succeeds", cmd = "git log -1 --format=%B | grep -q '{{item_id}}'", anchor = "caller", intent = "commit must reference the punchlist item — amend it so the message names the finding id (`git commit --amend`)" },
     { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/verify_suite.py" --check --scope affected', anchor = "caller", timeout = 60, evidence = "suite_green", intent = "test suite must pass after fix — record it with `verify_suite.py --record --scope affected`" },
-    { type = "ledger_has_event_since", event = "blast_radius", since = "last_transition", intent = "blast radius must be checked after each fix — `sahjhan event blast_radius`" },
-    { type = "ledger_has_event_since", event = "hardening_complete", since = "last_transition", intent = "edge cases must be hardened after each fix — `sahjhan event hardening_complete`" },
+    { type = "query", query = "item_has_blast_radius", expect = "true", intent = "this finding needs its own blast radius check since its last `fix_start` — record it with `sahjhan event blast_radius`, naming this finding_id" },
+    { type = "query", query = "item_has_hardening_complete", expect = "true", intent = "this finding's edge cases must be hardened since its last `fix_start` — record it with `sahjhan event hardening_complete`, naming this finding_id" },
     { type = "query", sql = "SELECT count(*) < 15 FROM events WHERE type='state_transition' AND command='fix_commit' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE type='state_transition' AND command='iteration_boundary'), 0)", expect = "true", intent = "circuit breaker: max 15 fixes per iteration (scoped since the last iteration_boundary /clear, so the cap resets each context reset instead of capping the whole run) — this iteration is spent: end it with `iteration_boundary`, whose own refusal names anything it still needs first, then have the user `/clear`" },
 ]
 # fix_commit AUTO-EMITS finding_resolved (sahjhan >= 0.18.0). Recording the
