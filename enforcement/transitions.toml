@@ -378,7 +378,7 @@ gates = [
     #
     # The escape is reachable from here without new edges: `defer_low` and
     # `defer_medium` are both declared `fix_loop -> fix_loop`.
-    { type = "any_of", intent = "amplification: more findings filed than resolved for 3 consecutive rounds — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
+    { type = "any_of", intent = "amplification: more findings filed than retired for 3 consecutive rounds, or for 3 /clear windows once rounds have stopped — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
         { type = "query", query = "amplification_diverging", expect = "false" },
         { type = "all_of", gates = [
             { type = "query", query = "open_low_count", expect = "0" },
@@ -475,7 +475,7 @@ gates = [
     # escape cannot clear it is #77's deadlock. Spending a budget cannot be
     # refused. `medium_deferral_budget` is reused with the opposite expectation
     # rather than restated, so the cap and this cannot disagree.
-    { type = "any_of", intent = "amplification: more findings filed than resolved for 3 consecutive rounds — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
+    { type = "any_of", intent = "amplification: more findings filed than retired for 3 consecutive rounds, or for 3 /clear windows once rounds have stopped — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
         { type = "query", query = "amplification_diverging", expect = "false" },
         { type = "all_of", gates = [
             { type = "query", query = "open_low_count", expect = "0" },
@@ -622,7 +622,7 @@ gates = [
     # before the resweep and `transition converge` in `phase-convergence.md`.
     { type = "query", query = "no_open_fault_injected", expect = "true", intent = "every fault_injected finding must be hardened or deferred — run Step 15's `hardening_batch.py --record --module <dir>`, one commit per module" },
     { type = "query", query = "all_user_reachable_high_closed", expect = "true", intent = "every user-reachable HIGH must be resolved or deferred — run `sweep_dirty` and work them" },
-    { type = "query", query = "amplification_diverging", expect = "false", intent = "the run is still filing faster than it retires over the last 3 rounds — run `sweep_dirty`, then `sahjhan defer batch --severity low,medium` and work a round, so the next round retires more than it files" },
+    { type = "query", query = "amplification_diverging", expect = "false", intent = "the run is still filing faster than it retires, over the last 3 rounds or, once rounds have stopped, the last 3 /clear windows — run `sweep_dirty`, then `sahjhan defer batch --severity low,medium`, and fix findings until this round or window has retired more than it filed" },
     { type = "query", query = "deferral_record_complete", expect = "true", intent = "every deferral must name a finding this run filed — file it with `sahjhan event finding`, or re-file under the id the deferral means" },
     { type = "no_violations", intent = "no unresolved protocol violations — a violation is permanent, so this run cannot pass here; stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },
     { type = "query", query = "quiz_exhaustions_resolved", expect = "true", intent = "no unresolved quiz exhaustions — only the user can accept an exhausted lens: ask them to run `! sahjhan event quiz_exhausted_resolved` as phase-convergence.md shows, or to start a fresh run" },

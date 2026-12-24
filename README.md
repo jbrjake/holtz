@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![4000 tests](https://img.shields.io/badge/tests-4000_total-brightgreen.svg)
+![4007 tests](https://img.shields.io/badge/tests-4007_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -167,7 +167,7 @@ So convergence asks what's worth closing, and then circuit breakers guard agains
 
 | breaker | trips when | what happens |
 |---|---|---|
-| amplification | three pattern rounds in a row end with more findings filed than closed | the next fix waits until every open low is deferred and the medium budget is spent, in one `sahjhan defer batch` |
+| amplification | three pattern rounds in a row end with more findings filed than closed, or three stretches between `/clear`s once pattern rounds have stopped | the next fix waits until every open low is deferred and the medium budget is spent, in one `sahjhan defer batch` |
 | round cap | a pattern round leaves more than three of its new findings open, or opens more than it closes | Holtz fixes them, or merges duplicates into the findings they repeat, before moving on |
 | fix cap | fifteen fixes since the last `/clear` | the iteration ends, you `/clear`, and the run picks back up with fresh context |
 | stall | an agent runs sixteen shell commands without committing or touching the protocol (`sleep` counts double) | its shell is blocked until it does |

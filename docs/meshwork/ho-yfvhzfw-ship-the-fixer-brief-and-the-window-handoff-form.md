@@ -25,3 +25,6 @@ something the ledger renders.
 
 ## log
 - 2026-12-23T18:06Z created
+
+## comments
+- 2026-12-24T22:19Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] RULED (Jon, 2026-12-24, in session). Asked whether the handoff between windows is written by the agent or rendered from the ledger, with the suggestion of rendering it plus one short free-text field for decisions. His word: 'rendered.'

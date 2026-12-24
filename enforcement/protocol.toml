@@ -377,9 +377,25 @@ intent = "no open LOW findings remain"
 # therefore does not move this predicate. `defer batch` reaches `converge`'s
 # conjunct through the next round it lets the run complete, not by acting on
 # the rounds already recorded.
+#
+# **Once pattern rounds stop, `/clear` windows take their place**, RULED (Jon,
+# 2026-12-24). Rounds stop after the eighth, or after two in a row that add no
+# pattern, and with no new round the measure above would keep its last answer for
+# good: blind if that was false, and a `converge` nothing could clear if it was
+# true. So the CASE hands over on the condition that ends the obligation in
+# `pattern_analysis_overdue`.
+#
+# A window runs from one `/clear` to the next, so it opens at a transition into
+# `awaiting_clear`. It diverges when more findings were first filed in it than
+# first retired, and three in a row trip the breaker. `x` is each finding's first
+# filing and first retirement, so a correction is not a filing. A window with
+# neither does not exist here: it cannot join a streak or break one, which is what
+# stops a run reaching `converge` by clearing into an empty window.
+#
+# `ROW_NUMBER` picks the last three, and not a LIMIT, for the reason given above.
 [queries.amplification_diverging]
-sql = "SELECT count(*) >= 3 FROM (SELECT r.seq FROM events r JOIN events f ON f.seq <= r.seq AND f.seq > COALESCE((SELECT MIN(s.seq) FROM events s WHERE s.type='state_transition' AND s.to='fix_loop'), 0) WHERE r.type='pattern_analysis_complete' AND r.seq >= COALESCE((SELECT MAX(a.seq) FROM events a WHERE a.type='pattern_analysis_complete' AND a.seq < (SELECT MAX(b.seq) FROM events b WHERE b.type='pattern_analysis_complete' AND b.seq < (SELECT MAX(c.seq) FROM events c WHERE c.type='pattern_analysis_complete'))), 0) GROUP BY r.seq HAVING count(DISTINCT CASE WHEN f.type='finding' THEN f.id END) > count(DISTINCT CASE WHEN f.type IN ('finding_resolved','finding_deferred') THEN f.id END))"
-intent = "more findings filed than retired (resolved or deferred) since fix_loop_start, for three consecutive rounds"
+sql = "SELECT CASE WHEN ((SELECT count(*) FROM events WHERE type='pattern_analysis_complete') >= 8 OR (SELECT count(*) FROM events e WHERE e.type='pattern_analysis_complete' AND CAST(e.patterns_found AS INTEGER) = 0 AND e.seq >= COALESCE((SELECT MAX(p.seq) FROM events p WHERE p.type='pattern_analysis_complete' AND p.seq < (SELECT MAX(q.seq) FROM events q WHERE q.type='pattern_analysis_complete')), 0)) >= 2) THEN (SELECT count(*) = 3 FROM (SELECT w.filed, w.retired, ROW_NUMBER() OVER (ORDER BY w.opened DESC) AS n FROM (SELECT p.opened, SUM(p.f) AS filed, SUM(p.r) AS retired FROM (SELECT x.id, x.f, x.r, COALESCE(MAX(b.seq), 0) AS opened FROM (SELECT a.id, 1 AS f, 0 AS r, MIN(a.seq) AS seq FROM events a WHERE a.type='finding' GROUP BY a.id UNION ALL SELECT c.id, 0 AS f, 1 AS r, MIN(c.seq) AS seq FROM events c WHERE c.type IN ('finding_resolved','finding_deferred') GROUP BY c.id) x LEFT JOIN events b ON b.type='state_transition' AND b.to='awaiting_clear' AND b.seq < x.seq WHERE x.seq > COALESCE((SELECT MIN(s.seq) FROM events s WHERE s.type='state_transition' AND s.to='fix_loop'), 0) GROUP BY x.id, x.f, x.r) p GROUP BY p.opened) w) z WHERE z.n <= 3 AND z.filed > z.retired) ELSE (SELECT count(*) >= 3 FROM (SELECT r.seq FROM events r JOIN events f ON f.seq <= r.seq AND f.seq > COALESCE((SELECT MIN(s.seq) FROM events s WHERE s.type='state_transition' AND s.to='fix_loop'), 0) WHERE r.type='pattern_analysis_complete' AND r.seq >= COALESCE((SELECT MAX(a.seq) FROM events a WHERE a.type='pattern_analysis_complete' AND a.seq < (SELECT MAX(b.seq) FROM events b WHERE b.type='pattern_analysis_complete' AND b.seq < (SELECT MAX(c.seq) FROM events c WHERE c.type='pattern_analysis_complete'))), 0) GROUP BY r.seq HAVING count(DISTINCT CASE WHEN f.type='finding' THEN f.id END) > count(DISTINCT CASE WHEN f.type IN ('finding_resolved','finding_deferred') THEN f.id END))) END"
+intent = "more findings filed than retired (resolved or deferred): since fix_loop_start for three consecutive rounds, or once rounds have stopped, in each of the last three /clear windows"
 
 [queries.medium_deferral_budget]
 sql = "SELECT (SELECT count(DISTINCT id) FROM events WHERE type='finding_deferred' AND reason='medium_budget') < (SELECT count(DISTINCT f.id) FROM events f WHERE f.type='finding' AND f.severity='MEDIUM' AND f.seq = (SELECT MAX(g.seq) FROM events g WHERE g.type='finding' AND g.id = f.id)) / 2"

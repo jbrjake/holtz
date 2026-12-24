@@ -8,7 +8,7 @@ relates: [ho-2begf18, ho-924z5nk]
 verify: contains tests/test_amplification_breaker.py /def test_[a-z0-9_]*after_round_eight/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f7-the-amplification-breaker-stopped-reading-anything-after-round-8
-status: open
+status: done
 created: 2026-12-23T18:06Z
 ---
 `amplification_diverging` reads the last three `pattern_analysis_complete` rows.
@@ -26,6 +26,9 @@ breaker reports divergence.
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-24T22:20Z open→doing — claimed by claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)
+- 2026-12-24T22:35Z doing→done — verify exit 0 @ 666f2c7+9
 
 ## comments
 - 2026-12-24T21:00Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] Since 2026-12-24 a run owes no pattern round after the eighth and stale sweeps no longer stand in for rounds (ho-2begf18), so nothing feeds the breaker after round 8 by design. Jon chose that knowing this task holds the consequence.
+- 2026-12-24T22:19Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] RULED (Jon, 2026-12-24, in session). Asked what should feed the amplification breaker after round 8, with the suggestion of comparing findings filed with findings closed in each /clear window (run 2 had nine windows in a row file more than they closed, 156 against 78, and the breaker never fired). His word: 'agreed.'
