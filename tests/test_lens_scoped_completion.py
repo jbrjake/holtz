@@ -88,24 +88,13 @@ def _answer(run, name, perspective=None):
     return str(list(json.loads(out)[0].values())[0])
 
 
-def _gate_check(run, command, *args, config_dir=None):
-    """`gate check` against an arbitrary config dir, on this run's ledger.
-
-    `_Run.gate_check` is pinned to the shipped `enforcement/`; `TestNonVacuity`
-    needs the same ledger read by a mutated copy of it, which is the only way
-    to prove the assertions below discriminate.
-    """
-    result = subprocess.run(
-        [run.d["binary"], "--config-dir", config_dir or run.d["config_dir"],
-         "gate", "check", command, *args],
-        cwd=run.root, capture_output=True, text=True, timeout=60,
-    )
-    return result.stdout
+def _gate_check(run, command, *args):
+    """`gate check` on the active run, under the config it was made with."""
+    return run.sah("gate", "check", command, *args, check=False).stdout
 
 
-def _lens_gate(run, perspective=LENS, config_dir=None):
-    return _gate_check(run, COMPLETION, f"current_perspective={perspective}",
-                       config_dir=config_dir)
+def _lens_gate(run, perspective=LENS):
+    return _gate_check(run, COMPLETION, f"current_perspective={perspective}")
 
 
 def _enter(run, state):
@@ -606,9 +595,10 @@ class TestNonVacuity:
     """
 
     @staticmethod
-    def _config_with_the_run_wide_gate(tmp_path):
+    def _run_with_the_run_wide_gate(run, tmp_path):
+        """A second run, made under the derived config it is then read by."""
         derived = str(tmp_path / "run-wide-config")
-        shutil.copytree(CONFIG_DIR, derived)
+        shutil.copytree(run.d["config_dir"], derived)
         path = os.path.join(derived, "transitions.toml")
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
@@ -621,33 +611,38 @@ class TestNonVacuity:
         )
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
-        return derived
+        return _Run({**run.d, "config_dir": derived}, run_number=2)
 
     def test_the_run_wide_gate_blocks_on_another_lenss_medium(self, run, tmp_path):
         """V3's scenario, under the gate this unit removes."""
-        run.file("BH-001", severity="MEDIUM", perspective=OTHER)
-
-        derived = self._config_with_the_run_wide_gate(tmp_path)
-        out = _lens_gate(run, config_dir=derived)
-        assert _blocked_on(out, "all_findings_closed"), (
-            "restoring the run-wide gate did not block on another lens's open "
-            f"MEDIUM — V3 is not discriminating:\n{out}"
-        )
+        filing = {"severity": "MEDIUM", "perspective": OTHER}
+        run.file("BH-001", **filing)
         assert not _blocked_on(_lens_gate(run), LENS_CRITICAL), (
             "the shipped config blocks too, so the derived one proves nothing"
         )
 
+        restored = self._run_with_the_run_wide_gate(run, tmp_path)
+        restored.file("BH-001", **filing)
+        out = _lens_gate(restored)
+        assert _blocked_on(out, "all_findings_closed"), (
+            "restoring the run-wide gate did not block on another lens's open "
+            f"MEDIUM — V3 is not discriminating:\n{out}"
+        )
+
     def test_the_run_wide_gate_blocks_on_a_fault_injected_high(self, run, tmp_path):
         """V5's scenario, under the gate this unit removes."""
-        run.file("BH-001", severity="HIGH", reachability="fault_injected",
-                 perspective=LENS)
-
-        derived = self._config_with_the_run_wide_gate(tmp_path)
-        out = _lens_gate(run, config_dir=derived)
-        assert _blocked_on(out, "all_findings_closed"), out
+        filing = {
+            "severity": "HIGH", "reachability": "fault_injected", "perspective": LENS,
+        }
+        run.file("BH-001", **filing)
         assert not _blocked_on(_lens_gate(run), LENS_HIGH), (
             "the shipped config blocks too, so the derived one proves nothing"
         )
+
+        restored = self._run_with_the_run_wide_gate(run, tmp_path)
+        restored.file("BH-001", **filing)
+        out = _lens_gate(restored)
+        assert _blocked_on(out, "all_findings_closed"), out
 
 
 # ── The run-wide query is gone from this transition ──────────────────────────

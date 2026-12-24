@@ -11,11 +11,11 @@
 # CI gate: the pre-commit hook verifies this manifest is up to date.
 
 [callers]
-"hooks/_common.py" = "sha256:fb2339111bad697259cca982927ab8ae8a0f7ab16f1bb9e866bfd65700663310"
+"hooks/_common.py" = "sha256:8ce07a58f9fd48b521a5edf3d6f23a265c1ec8e7a3af1c58b010d9a97cf377a5"
 "hooks/_sahjhan_bootstrap.py" = "sha256:619d53808fe91dbdc7105f87d604eff6c45388def73b5c5f76e22abe1554c083"
 "hooks/lens_quiz.py" = "sha256:ca2d84e87cb598f3f0880d706b4ad719da71a885bbf565b8011c36eb49b45e89"
-"hooks/stop_hook.py" = "sha256:eb80516517b2756673f523141594c58f1037ef0f86272fc07d763d24785e1340"
-"hooks/primer.py" = "sha256:ad48327a5ea98ad434789ead5cc6844986b9b16d611a38d66f1268d74cc5f893"
+"hooks/stop_hook.py" = "sha256:ed090881345dfe0e75cfe3d5e4c211295bf1e414a8084a5eb48d072defb2f890"
+"hooks/primer.py" = "sha256:774ae64ee2888da0437942ea579249be0eaaab2a08f831019b1adf507bccd5a7"
 "hooks/sandbox_control.py" = "sha256:247c6d948a525a710bf7a1fc6aff022fc0256d293d0653a4f18e864d01ca8787"
 "hooks/session_start.py" = "sha256:9e45141f5e20d5885dd7aed5fe986dee7a3784d71c8c0badbbc8b0071cef6ca9"
 "hooks/pre_tool_hook.py" = "sha256:fbddc738dfd0d0a100ecf30616716843e1ba14634622df623d4d6404ba4d8288"

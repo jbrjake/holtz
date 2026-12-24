@@ -1,7 +1,7 @@
 ---
 id: ho-2ahqnhv
 title: Seal a ledger made by ledger create to its config
-status: open
+status: done
 category: asks
 parent: ho-07tawnn
 discovered-from: ho-t3xyg02
@@ -42,6 +42,8 @@ seal should be told apart from one written before seals existed.
 
 ## log
 - 2026-12-24T01:35Z created
+- 2026-12-24T14:54Z open→done — verify exit 0 @ 3f7fe1b+13
 
 ## comments
 - 2026-12-24T02:14Z [claude (f2ede077-1ebe-481a-b054-b895568764e4)] For holtz when the answer arrives. test_lens_scoped_completion TestNonVacuity reads a run ledger under a second config and stops working once run ledgers are sealed; it needs a ledger made under that config. The Bash guard now refuses a call on another config (ho-qexs1wn), but it reads command lines only: a Python script that calls sahjhan is out of its sight, so the seal is still wanted.
+- 2026-12-24T14:54Z [claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)] Adopted with the pin (ho-11bxrtg). tests/test_config_seal_on_run_ledger.py holds the ask's three commands on holtz's own config: the second config exits 2 and the ledger's bytes do not change. Both engine tests fail on 0.29.1.

@@ -60,6 +60,29 @@ mask_fenced_blocks: Callable[[str], str] = _mod.mask_fenced_blocks
 STOP_ALLOWED_STATES = {"idle", "finalized", "awaiting_clear", "awaiting_human", ""}
 DAEMON_CLEANUP_STATES = {"idle", "finalized", ""}
 
+#: How sahjhan refuses a ledger whose config is not the one it was sealed to.
+#: Every command but `query` and `ledger create` exits 2 with it.
+SEAL_BROKEN = "config integrity violation"
+
+
+def run_is_over(state: str, config_dir: str) -> str:
+    """What to say about an unfinished run the engine refuses, and the way on.
+
+    A run is sealed to the config it was made under, so an update to holtz that
+    changes `enforcement/` ends it. Resealing needs the session key, which no
+    hook hands out, so the only way on is a new run.
+    """
+    return (
+        f"This run is over. It stopped in state '{state}', and holtz's "
+        "enforcement config has changed since it was created, as an update to "
+        "holtz does, so sahjhan refuses it. Its ledger stays in "
+        "docs/holtz/runs/. To audit again, archive its documents as SKILL.md's "
+        "resume list says, then start the next run: "
+        f"`sahjhan --config-dir {config_dir} ledger create --from run N "
+        f"--activate`, then `sahjhan --config-dir {config_dir} transition "
+        "run_start`."
+    )
+
 
 def _enforcement_root() -> str:
     """Return the root directory containing enforcement/.
@@ -223,7 +246,15 @@ def exit_enforcement_error(
         # would otherwise wave through exactly the situation it exists for.
         if boundary:
             exit_boundary_missing(boundary, hook_type)
-        if is_enforcement_fresh(cache):
+        # A run refused for its config has no rules left to run. A finished one
+        # had nothing to hold this call for; an unfinished one is over, and
+        # the engine's own message offers only a reseal, so add the way on.
+        finished = False
+        if SEAL_BROKEN in reason:
+            state = read_status_cache_state(cwd)
+            finished = state in DAEMON_CLEANUP_STATES
+            reason += "\n\n" + run_is_over(state or "unknown", resolve_config_dir(cwd)[0])
+        if is_enforcement_fresh(cache) and not finished:
             if hook_type == "PreToolUse":
                 exit_block(f"ENFORCEMENT DEGRADED: {reason}")
             else:
@@ -364,6 +395,26 @@ def audit_data_dir(cwd: str) -> str:
     The socket was already anchored (D40). The probe next to it was not.
     """
     return os.path.join(project_anchor(cwd), "docs", "holtz", ".sahjhan")
+
+
+def read_status_cache_state(cwd: str) -> str | None:
+    """The active run's state, read from sahjhan's status-cache.json.
+
+    Sahjhan writes this file after every init and transition (since v0.8.0).
+    It is what a hook has left when the engine or the daemon will not answer:
+    the daemon is alive but the enforcement cache is unreachable (sahjhan
+    #26), or the engine refuses the run. None when the file is unreadable.
+    """
+    cache_path = os.path.join(audit_data_dir(cwd), "status-cache.json")
+    try:
+        with open(cache_path, encoding="utf-8") as f:
+            data = json.load(f)
+        # Sahjhan's status-cache.json writes the protocol state under
+        # ``current_state``. Older docs/tests assumed a bare ``state`` key;
+        # keep that as a fallback in case the on-disk layout evolves.
+        return data.get("current_state") or data.get("state") or ""
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def audit_active(cwd: str) -> bool:

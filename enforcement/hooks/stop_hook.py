@@ -11,13 +11,16 @@ Stop hook. Three enforcement layers:
    (no subprocess, no timeout — fixes issue #24). Freshness gate
    only blocks when enforcement is fresh (recent sahjhan activity).
 
+Before it blocks, it asks the engine whether it still takes commands on the
+run. An update to holtz ends a run made before it, and holding the turn for a
+run no command can advance would hold it for good.
+
 Falls back to WARN if sahjhan config is unavailable during an
 active audit. See: holtz issue #19.
 """
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import subprocess
 import sys
@@ -27,10 +30,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from _common import (  # noqa: E402
     DAEMON_CLEANUP_STATES as _DAEMON_CLEANUP_STATES,
 )
-from _common import (
-    STOP_ALLOWED_STATES as _STOP_ALLOWED_STATES,
-)
-from _common import (
+from _common import (  # noqa: E402
+    SEAL_BROKEN,
     _is_process_alive,
     _read_init_pid,
     _write_terminated_marker,
@@ -39,7 +40,12 @@ from _common import (
     exit_stop_block,
     exit_stop_warn,
     read_event,
+    read_status_cache_state,
     resolve_config_dir,
+    run_is_over,
+)
+from _common import (
+    STOP_ALLOWED_STATES as _STOP_ALLOWED_STATES,
 )
 from _protocol_cache import is_enforcement_fresh, read_cache  # noqa: E402
 from _resolve import ensure_sahjhan  # noqa: E402
@@ -103,23 +109,25 @@ def _has_active_audit(cwd: str) -> bool:
     return os.path.isdir(audit_data_dir(cwd))
 
 
-def _read_status_cache_state(cwd: str) -> str | None:
-    """Read state from sahjhan's status-cache.json (file-based fallback).
+def _allow_if_the_engine_refuses_the_run(cwd: str, config_dir: str, state: str) -> None:
+    """Let the turn end when no command can advance the run it is held for.
 
-    Sahjhan writes this file after every init and transition (since v0.8.0).
-    Used as a fallback when the daemon is alive but the enforcement cache
-    is unreachable (e.g., macOS auth failure — sahjhan #26).
+    Asked only on the way to a block, so a turn that may end costs no
+    subprocess. A check that cannot run, or a refusal for any other reason,
+    leaves the block standing.
     """
-    cache_path = os.path.join(audit_data_dir(cwd), "status-cache.json")
+    binary = ensure_sahjhan()
+    if binary is None:
+        return
     try:
-        with open(cache_path, encoding="utf-8") as f:
-            data = json.load(f)
-        # Sahjhan's status-cache.json writes the protocol state under
-        # ``current_state``. Older docs/tests assumed a bare ``state`` key;
-        # keep that as a fallback in case the on-disk layout evolves.
-        return data.get("current_state") or data.get("state") or ""
-    except (OSError, ValueError, KeyError):
-        return None
+        result = subprocess.run(
+            [binary, "--config-dir", config_dir, "status", "--no-gates"],
+            capture_output=True, text=True, timeout=5, cwd=cwd,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return
+    if result.returncode != 0 and SEAL_BROKEN in result.stderr:
+        exit_stop_warn(run_is_over(state, config_dir))
 
 
 def main() -> None:
@@ -155,7 +163,7 @@ def main() -> None:
     if cache is None:
         # Daemon is alive but enforcement cache is unreachable (e.g., auth
         # failure — sahjhan #26). Fall back to status-cache.json file.
-        file_state = _read_status_cache_state(cwd)
+        file_state = read_status_cache_state(cwd)
         if file_state is not None:
             if file_state in _STOP_ALLOWED_STATES:
                 if file_state in _DAEMON_CLEANUP_STATES:
@@ -163,6 +171,7 @@ def main() -> None:
                 exit_stop_allow()
             # Non-terminal state confirmed by file — block with guidance
             _allow_while_agents_run(event, file_state)
+            _allow_if_the_engine_refuses_the_run(cwd, config_dir, file_state)
             exit_stop_block(
                 f"Audit is in state '{file_state}' (from status-cache.json fallback). "
                 "You must complete the audit protocol before stopping. "
@@ -202,7 +211,7 @@ def main() -> None:
     # signature (stale daemon state on a pre-0.14.0 sahjhan binary), and
     # diagnosing it from message-format differences alone is brutal.
     mismatch_note = ""
-    file_state = _read_status_cache_state(cwd)
+    file_state = read_status_cache_state(cwd)
     if file_state is not None and file_state != current_state:
         mismatch_note = (
             f" NOTE: status-cache.json says '{file_state}' while the daemon "
@@ -221,6 +230,7 @@ def main() -> None:
             "(resume later with `sahjhan transition resume`)."
         )
     _allow_while_agents_run(event, current_state)
+    _allow_if_the_engine_refuses_the_run(cwd, config_dir, current_state)
     exit_stop_block(
         f"Audit is in state '{current_state}' which is not terminal. "
         "You must complete the audit protocol before stopping. "

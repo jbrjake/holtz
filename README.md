@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![3699 tests](https://img.shields.io/badge/tests-3699_total-brightgreen.svg)
+![3711 tests](https://img.shields.io/badge/tests-3711_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -50,6 +50,8 @@ That's the whole interface. What it does is start the daemon holding the audit's
 It has to be you who types it. The agent can't submit prompts, and Claude Code won't let it edit its own sandbox settings — which is the point. "Turn the confinement off" is the one thing an agent under audit most wants, so there is deliberately no agent-reachable switch, and reaching convergence doesn't lift it either. Between the two words, every session in that project is sandboxed, so `holtz-stop` is how you get your project back.
 
 If you forget, nothing silently proceeds unprotected: the daemon refuses to serve without the boundary, the hooks fail closed on that refusal, and the first step of recon tells you the one word to type.
+
+Finish an audit before you update Holtz. A run is held to the rules it started under, so an update that changes them ends any audit in progress. The next prompt says so, and the next audit starts clean.
 
 ## What Holtz audits
 

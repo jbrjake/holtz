@@ -27,6 +27,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
     BOUNDARY_MESSAGE,
+    DAEMON_CLEANUP_STATES,
+    SEAL_BROKEN,
     DaemonError,
     _daemon_request,
     _get_daemon_socket_path,
@@ -37,7 +39,9 @@ from _common import (  # noqa: E402
     exit_ok,
     exit_warn,
     read_event,
+    read_status_cache_state,
     resolve_config_dir,
+    run_is_over,
 )
 from _protocol_cache import BOUNDARY_REFUSED, format_state_line, parse_status_text  # noqa: E402
 from _protocol_cache import read_cache as read_enforcement_cache
@@ -135,6 +139,27 @@ def _enforcement_status(cwd: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _refused_run(cwd: str, config_dir: str, healthy: bool) -> str:
+    """What to say about a run whose config changed under it, or "" for nothing.
+
+    Nothing is broken and nothing is unknown: an update to holtz ended the
+    run. A finished one, or one that never started, is as silent here as it is
+    on its own config. For the rest, what the next run needs first depends on
+    whether a daemon serves these hooks: one the older plugin started refuses
+    them, and only the user's two words replace it.
+    """
+    state = read_status_cache_state(cwd)
+    if state in DAEMON_CLEANUP_STATES:
+        return ""
+    message = "SAHJHAN RUN ENDED: " + run_is_over(state or "unknown", config_dir)
+    if healthy:
+        return message + " Do that when the user asks for an audit."
+    return message + (
+        " Before that, the user types `holtz-stop`, then `holtz-start`, "
+        "each alone on its line. Tell them so if they ask for an audit."
+    )
+
+
 def main() -> None:
     event = read_event()
     cwd = event.get("cwd", os.getcwd())
@@ -205,6 +230,11 @@ def main() -> None:
         ), "UserPromptSubmit")
 
     if result.returncode != 0:
+        if SEAL_BROKEN in result.stderr:
+            notice = _refused_run(cwd, config_dir, healthy)
+            if notice:
+                exit_warn(notice, "UserPromptSubmit")
+            exit_ok()
         exit_warn(_degraded(
             f"`sahjhan status` exited {result.returncode}. Protocol state is "
             "unknown — the ledger or the config may be unreadable.",
