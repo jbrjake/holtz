@@ -8,8 +8,10 @@ relates: [ho-skmgw1p]
 verify: contains tests/test_verify_suite.py /def test_[a-z0-9_]*addopts/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f9-a-full-green-can-hide-a-failing-test
-status: open
+status: blocked
 created: 2026-12-23T18:06Z
+blocked-reason: a question for the director
+director-question: "PYTEST_ADDOPTS can narrow a suite run so that a failing test goes unseen and the run still records as a full green. Refuse the variable and have recon record any deselect, as it does for the lint command and the interpreter? Or allow it and record how many tests were deselected and which?"
 handoff: | # 2026-12-24T15:20Z claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)
   Not started; the body and the postmortem section it links are the brief.
   The
@@ -48,3 +50,4 @@ Done when a test sets `PYTEST_ADDOPTS` to skip a failing test and finds no plain
 - 2026-12-23T18:06Z created
 - 2026-12-24T02:14Z handoff by claude (f2ede077-1ebe-481a-b054-b895568764e4)
 - 2026-12-24T15:20Z handoff by claude (35c7172b-0ecd-4a5e-abcc-67544e0f2ea5)
+- 2026-12-24T18:04Z open→blocked — a question for the director: PYTEST_ADDOPTS can narrow a suite run so that a failing test goes unseen and the run still records as a full green. Refuse the variable and have recon record any deselect, as it does for the lint command and the interpreter? Or allow it and record how many tests were deselected and which?

@@ -19,6 +19,8 @@ Write all output to docs/holtz/justine/ and use docs/holtz/justine/impact-graph.
 
 After dispatching, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event justine_dispatched --field project=holtz --field run=N --field auditor=holtz --field mode=full` (or `--field mode=skipped` for targeted audits).
 
+Then run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition recon_complete` to advance protocol state. The gate refuses once an audit finding is recorded, so run it before recording any.
+
 Continue immediately with Step 6. Justine runs in parallel — that is the point. Check for her results before entering Step 9.
 
 **When reviewing Justine's findings during the merge:** Verify her findings by reading actual code and running actual tests. Justine may have flagged false positives (by design — she prefers false positives over missed bugs). Confirm each finding before it enters the merged worklist. If a finding cannot be reproduced, classify it as Justine-only with a note, not as an Agreement.
@@ -39,7 +41,7 @@ If any is missing, STOP and complete Steps 0-4 first. Run `ls docs/holtz/impact-
 4. **Prioritize predicted areas first** — process claims matching HIGH-confidence predictions before others, then MEDIUM, then LOW, then unpredicted areas. No audit work is skipped; predictions change the order, not the scope.
 5. **For each claim** (or batch of 3-5 related claims): check if a real test exists, record findings via `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` IMMEDIATELY, then move to next batch. When a finding matches a prediction, mark the prediction CONFIRMED in `step4-predictions.md`.
 6. **Add semantic edges** (`assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). After the step, run `stats` — if edge count did not increase and you processed 5+ claims, STOP and re-examine for missed relationships.
-7. Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition recon_complete` to advance protocol state. Mark unconfirmed predictions as UNCONFIRMED in `step4-predictions.md`.
+7. Mark unconfirmed predictions as UNCONFIRMED in `step4-predictions.md`.
 
 ### Lens Assignment for Steps 7-8
 

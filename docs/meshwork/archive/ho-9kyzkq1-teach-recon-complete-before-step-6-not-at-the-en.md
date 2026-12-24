@@ -7,7 +7,7 @@ seq: 21
 verify: contains tests/test_taught_gate_lists.py /def test_[a-z0-9_]*recon_complete_precedes/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f20-one-file-teaches-recon_complete-after-the-findings-it-forbids
-status: open
+status: done
 created: 2026-12-23T18:06Z
 ---
 `phase-audit.md` Step 6 files audit findings in item 5 and runs `transition
@@ -20,3 +20,5 @@ the first audit finding is filed.
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-24T18:00Z open→doing — claimed by claude (7d870018-9648-49d5-b8c3-2dbd151b5426)
+- 2026-12-24T18:00Z doing→done — verify exit 0 @ 5b50bc8+4

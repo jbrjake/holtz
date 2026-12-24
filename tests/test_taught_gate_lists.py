@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 TRANSITIONS = REPO_ROOT / "enforcement" / "transitions.toml"
 EVENTS = REPO_ROOT / "enforcement" / "events.toml"
 CONVERGENCE_DOC = REPO_ROOT / "skills" / "holtz" / "references" / "phase-convergence.md"
+AUDIT_DOC = REPO_ROOT / "skills" / "holtz" / "references" / "phase-audit.md"
 SKILL = REPO_ROOT / "skills" / "holtz" / "SKILL.md"
 
 #: The line SKILL.md's reachability routing hangs off. Extraction is anchored
@@ -165,6 +166,20 @@ def _step_14() -> str:
     text = FIX_LOOP_DOC.read_text(encoding="utf-8")
     assert "### Step 14" in text, "phase-fix-loop.md has no Step 14"
     return text.split("### Step 14", 1)[1]
+
+
+def test_recon_complete_precedes_the_first_audit_finding() -> None:
+    """Its gate needs Justine dispatched and refuses once an audit finding
+    exists, and a finding cannot be withdrawn."""
+    text = AUDIT_DOC.read_text(encoding="utf-8")
+    assert text.count("transition recon_complete") == 1
+    dispatched = text.index("event justine_dispatched")
+    advance = text.index("transition recon_complete")
+    finding = text.index("event finding")
+    assert dispatched < advance < finding, (
+        f"phase-audit.md dispatches Justine at {dispatched}, leaves recon at {advance} "
+        f"and records its first finding at {finding}"
+    )
 
 
 def test_step_14_records_the_iteration_between_the_sweep_and_lens_completion() -> None:
