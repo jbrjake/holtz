@@ -287,7 +287,7 @@ To see one lens's board: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/fin
 
 This is **not** a licence to ask whether to continue. Continuing is the default (see SKILL.md's Autonomy section) — `pause` is for a question the user actually asked, not for converting a blocked gate into "how would you like me to proceed?"
 
-**Test / lint for non-standard targets.** `verify_suite.py` runs the suite as `<python> -m pytest -x --ff --tb=short -q`, and picks `<python>` itself: an in-tree venv (`.venv/` or `venv/` with a `pyvenv.cfg` — uv, virtualenv, in-project poetry), else `$HOLTZ_PYTHON`, else `python3`. The perspective-completion and `converge` gates run the linter directly, resolved via the `PATH` of the shell you invoke them from. If the target's interpreter lives outside the tree (conda, poetry's cache), or its linter needs a wrapper, export these **once at run start**:
+**Test / lint for non-standard targets.** `verify_suite.py` runs the suite as `<python> -m pytest -x --ff --tb=short -q`, without the tests recon recorded as `test_excluded`, and picks `<python>` itself: an in-tree venv (`.venv/` or `venv/` with a `pyvenv.cfg` — uv, virtualenv, in-project poetry), else `$HOLTZ_PYTHON`, else `python3`. The perspective-completion and `converge` gates run the linter directly, resolved via the `PATH` of the shell you invoke them from. If the target's interpreter lives outside the tree (conda, poetry's cache), or its linter needs a wrapper, export these **once at run start**:
 
 ```bash
 export HOLTZ_PYTHON=/path/to/env/bin/python   # a real interpreter, not a shim script

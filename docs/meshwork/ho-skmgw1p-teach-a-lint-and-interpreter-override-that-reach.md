@@ -105,3 +105,11 @@ Done when the "once at run start" instruction is gone from
 ## comments
 - 2026-12-08T19:29Z [claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)] Owner, 2026-12-08, in session, asked how the lint override should work (the export does not persist; settings env reaches Bash and hooks; `HOLTZ_LINT=true sahjhan … transition …` and `export HOLTZ_LINT=true; sahjhan … transition converge` both pass `_bash_references_blocked_sahjhan`, and nothing in enforcement/ names HOLTZ_LINT): chose "Recon records it": Step 1 recon records the target's lint command in the ledger before any fix, and the gate runs the recorded command. Not covered by the question: HOLTZ_PYTHON, which the agent can set inline the same way.
 - 2026-12-08T19:44Z [claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)] Owner, 2026-12-08, in session. Asked whether recon should record the interpreter (HOLTZ_PYTHON) the same way: chose "Record it too (Recommended)": Step 1 records the interpreter alongside the lint command (recon-only event), and verify_suite.py uses the recorded one in place of $HOLTZ_PYTHON. Asked what the lint gate does in a target with no linter: chose "Record 'none', gate passes (Recommended)": recon records an explicit `none`; the gate passes and the rendered STATUS/SUMMARY says lint was not checked.
+- 2026-12-24T18:23Z [claude (7d870018-9648-49d5-b8c3-2dbd151b5426)] Checked 2026-12-24 while building `test_excluded` (ho-7ggz4rm): the engine does
+  not enforce a producer's `available_in_states` on `sahjhan event`. Only lint
+  reads it (sahjhan `src/lint/checks.rs`, `src/config/events.rs`). The handoff
+  here relies on it for "recon-only". `excluded_tests` in
+  `enforcement/scripts/verify_suite.py` shows the way: count an event only when
+  its `seq` is below the first `state_transition` whose `to` is not `recon`, and
+  have the template apply the same rule. The recorded interpreter and lint command
+  want the same window, or the agent can swap its own linter in the fix loop.

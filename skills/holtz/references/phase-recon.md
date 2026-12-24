@@ -95,6 +95,14 @@ Dispatch a subagent to run in parallel:
 
 Output: `docs/holtz/recon/step1-toolchain.md`
 
+**A test that cannot run in this environment** (it needs a network, or a semaphore the sandbox denies): record it now, one command per test. Suite runs leave it out, and STATUS.md lists it.
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_excluded --field project=holtz --field run=N --field auditor=holtz --field test_id="tests/test_pool.py::test_workers" --field reason="needs a semaphore the sandbox denies"
+```
+
+This works only during recon. After it, skip the test in the project's own files.
+
 ### Step 2: Code Signals (Subagent)
 
 Dispatch a subagent to run in parallel:

@@ -24,6 +24,8 @@ import os
 import re
 import subprocess
 import sys
+import types
+from pathlib import Path
 
 import pytest
 
@@ -33,6 +35,8 @@ VERIFY_SUITE = os.path.join(REPO_ROOT, "enforcement", "scripts", "verify_suite.p
 sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "scripts"))
 import verify_suite  # noqa: E402, I001
 
+sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+from seeded_plugin import seed  # noqa: E402
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -857,6 +861,16 @@ class TestCliContract:
         assert result.returncode == 1, "the real suite ran, and it is red"
         assert "$HOLTZ_PYTEST is ignored" in result.stderr
 
+    def test_addopts_cannot_skip_a_failing_test(self, repo):
+        """`PYTEST_ADDOPTS="-k test_ok"` made a plain `scope=full` green."""
+        _write(repo, "tests/test_app.py",
+               "def test_ok():\n    pass\n\n\ndef test_red():\n    assert False\n")
+        env = {**_REAL_PYTHON, "PYTEST_ADDOPTS": "-k test_ok"}
+        result = _run_verify(repo, "--record", "--scope", "full", env=env)
+        assert result.returncode == 1, result.stdout
+        assert "$PYTEST_ADDOPTS is ignored" in result.stderr
+        assert "test_excluded" in result.stderr, "the note names the way through"
+
     def test_the_evidence_names_the_interpreter_that_ran(self, repo):
         _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
         result = _run_verify(repo, "--record", env=_REAL_PYTHON)
@@ -866,6 +880,100 @@ class TestCliContract:
         evidence = json.loads(marker[len(verify_suite.RECORD_MARKER):])
         assert evidence["python"] == sys.executable
         assert evidence["test_count"] == "1"
+
+
+@pytest.mark.slow
+@pytest.mark.integration
+class TestExcludedTests:
+    """A test that cannot run where the audit runs is excluded in recon, on the
+    ledger, or not at all."""
+
+    BROKEN = "tests/test_suite.py::test_broken[a b]"
+
+    @pytest.fixture
+    def audit(self, seeded_daemon):
+        """A run in recon, over a suite with one test that fails."""
+        root = seeded_daemon["project_root"]
+        _init_repo(root)
+        _write(root, "tests/test_suite.py",
+               "import pytest\n\n\ndef test_ok():\n    pass\n\n\n"
+               "@pytest.mark.parametrize('x', ['a b'])\ndef test_broken(x):\n    assert False\n")
+
+        def sah(*args, check=True):
+            result = subprocess.run(
+                [seeded_daemon["binary"], "--config-dir", seeded_daemon["config_dir"], *args],
+                cwd=root, capture_output=True, text=True, timeout=30,
+            )
+            assert result.returncode == 0 or not check, f"{args}\n{result.stdout}{result.stderr}"
+            return result
+
+        def exclude(test_id, check=True):
+            return sah("event", "test_excluded", "--field", "project=t", "--field", "run=1",
+                       "--field", "auditor=holtz", "--field", f"test_id={test_id}",
+                       "--field", "reason=needs a semaphore", check=check)
+
+        def record(scope="full"):
+            return subprocess.run(
+                [sys.executable, os.path.join(seeded_daemon["scripts_dir"], "verify_suite.py"),
+                 "--record", "--scope", scope],
+                cwd=root, capture_output=True, text=True, timeout=120,
+                env={**os.environ, **_REAL_PYTHON,
+                     "CLAUDE_PLUGIN_ROOT": seeded_daemon["plugin_root"]},
+            )
+
+        sah("ledger", "create", "--from", "run", "1", "--activate")
+        sah("transition", "run_start")
+        return types.SimpleNamespace(sah=sah, exclude=exclude, record=record, root=root)
+
+    def test_one_recorded_in_recon_is_left_out_and_named(self, audit):
+        assert audit.record().returncode == 1, "the suite is red until it is excluded"
+        audit.exclude(self.BROKEN)
+        audit.sah(*seed("fix_loop"))
+        for scope in ("full", "affected"):
+            result = audit.record(scope)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert f"not run, as recon recorded: {self.BROKEN}" in result.stderr
+            marker = next(line for line in result.stdout.splitlines()
+                          if line.startswith(verify_suite.RECORD_MARKER))
+            evidence = json.loads(marker[len(verify_suite.RECORD_MARKER):])
+            assert evidence["test_count"] == "1"
+            assert f"--deselect='{self.BROKEN}'" in evidence["command"]
+
+    def test_one_recorded_after_recon_still_runs(self, audit):
+        audit.sah(*seed("fix_loop"))
+        audit.exclude(self.BROKEN)
+        result = audit.record()
+        assert result.returncode == 1, result.stdout
+        assert f"recorded after recon and ignored: {self.BROKEN}" in result.stderr
+
+    @pytest.mark.parametrize("healthy", [True, False])
+    def test_a_test_whose_name_starts_with_an_excluded_one_still_runs(self, audit, healthy):
+        """pytest reads a deselected id as a prefix."""
+        _write(audit.root, "tests/test_suite.py",
+               "import pytest\n\n\ndef test_ok():\n    pass\n\n\n"
+               "@pytest.mark.parametrize('x', [1, 2])\ndef test_pool(x):\n    assert False\n\n\n"
+               f"def test_pool_size():\n    assert {healthy}\n")
+        _write(audit.root, "pytest.ini", "[pytest]\naddopts = -q\n")
+        audit.exclude("tests/test_renamed_since.py::test_pool")
+        audit.exclude("tests/test_suite.py::test_pool")
+        result = audit.record()
+        assert result.returncode == (0 if healthy else 1), result.stdout + result.stderr
+        assert "-q tests/test_suite.py::test_pool_size\n" in result.stderr, "it runs on its own"
+        assert (verify_suite.RECORD_MARKER in result.stdout) is healthy
+
+    @pytest.mark.parametrize("test_id", ["tests/", "tests/test_suite.py", "tests/test_suite.py::"])
+    def test_an_exclusion_names_a_test_and_not_a_file(self, audit, test_id):
+        assert audit.exclude(test_id, check=False).returncode != 0
+
+    def test_status_lists_the_tests_that_do_not_run(self, audit):
+        audit.exclude(self.BROKEN)
+        audit.sah(*seed("fix_loop"))
+        audit.exclude("tests/test_suite.py::test_ok")
+        audit.sah("render")
+        for name in ("STATUS.md", "SUMMARY.md"):
+            text = Path(audit.root, "docs", "holtz", name).read_text(encoding="utf-8")
+            assert f"`{self.BROKEN}`: needs a semaphore" in text, name
+            assert "test_ok" not in text, name
 
 
 # ── real_daemon: what only the engine can decide ─────────────────────────────

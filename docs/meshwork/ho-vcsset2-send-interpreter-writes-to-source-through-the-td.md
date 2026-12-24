@@ -8,10 +8,9 @@ relates: [ho-6meqbzf]
 verify: contains tests/test_bash_source_write_gate.py /def test_[a-z0-9_]*interpreter_heredoc/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f3-the-shell-write-tdd-gate-judges-the-wrong-actor-and-misses-most-writes
-status: blocked
+status: open
 created: 2026-12-23T18:06Z
-blocked-reason: a question for the director
-director-question: "Source written from inside an interpreter (a python heredoc, perl -pi, patch) skips the failing-test gate. Stop it at the write by reading the interpreter's code, at fix_commit by requiring that finding's failing-test evidence, or both?"
+blocked-reason:
 ---
 `_bash_write_targets` sees redirects, `tee` and `sed -i`. It returns `[]` for a
 `python3 - <<EOF` heredoc that opens a source file for writing, for `perl -pi`
@@ -31,3 +30,7 @@ and finds it stopped, at the write or at `fix_commit`.
 ## log
 - 2026-12-23T18:06Z created
 - 2026-12-24T18:04Z open→blocked — a question for the director: Source written from inside an interpreter (a python heredoc, perl -pi, patch) skips the failing-test gate. Stop it at the write by reading the interpreter's code, at fix_commit by requiring that finding's failing-test evidence, or both?
+- 2026-12-24T18:14Z blocked→open — director answered
+
+## comments
+- 2026-12-24T18:14Z [claude (7d870018-9648-49d5-b8c3-2dbd151b5426)] director, asked "Source written from inside an interpreter (a python heredoc, perl -pi, patch) skips the failing-test gate. Stop it at the write by reading the interpreter's code, at fix_commit by requiring that finding's failing-test evidence, or both?": "sure, no strong opinions. (To: require that finding's failing-test evidence at fix_commit, which needs no parsing.)"

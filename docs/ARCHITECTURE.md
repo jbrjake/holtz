@@ -140,7 +140,7 @@ Translation: you cannot commit a fix unless you ran blast radius analysis first.
 
 Four gates need "the test suite passes" to be true. Running the suite to find out is the obvious implementation and the expensive one — the fix loop used to run it three times per finding, ~4.7 hours across a 90-fix audit.
 
-Instead, `enforcement/scripts/verify_suite.py` runs the suite **once** and records a restricted `suite_green` event carrying a hash of the working tree. The gates recompute that hash and read the ledger, so they are predicates rather than second executions.
+Instead, `enforcement/scripts/verify_suite.py` runs the suite **once** and records a restricted `suite_green` event carrying a hash of the working tree. It ignores `$PYTEST_ADDOPTS`, and leaves out only the tests recorded as `test_excluded` before the run left recon, which STATUS.md and SUMMARY.md list. The gates recompute that hash and read the ledger, so they are predicates rather than second executions.
 
 Two mechanisms, and the difference between them is the safety argument:
 

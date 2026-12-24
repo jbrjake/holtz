@@ -709,6 +709,31 @@ fields = [
 [[events.suite_green.producers]]
 id = "hook:enforcement/hooks/suite_courier.py"
 
+# A test the audit's environment cannot run, such as one that needs a semaphore
+# the sandbox denies. `verify_suite.py` deselects it from every suite run and
+# STATUS.md and SUMMARY.md list it.
+#
+# Only what is recorded before the run leaves recon counts, so that a fix cannot
+# hide a test it broke. `available_in_states` declares that window for lint; the
+# engine does not enforce it on `sahjhan event`, so `verify_suite.py` reads it off
+# the ledger. A test found after recon is skipped in the project's own files,
+# where the diff shows it.
+[events.test_excluded]
+description = "A test that cannot run in this environment is left out of the suite"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    # A pytest node id that names a test or a class, never a whole file.
+    { name = "test_id", type = "string", pattern = "^[^\\n]+\\.py::[^\\n]+$" },
+    { name = "reason", type = "string", pattern = "^[^\\n]*\\S[^\\n]*$" },
+]
+
+[[events.test_excluded.producers]]
+id = "agent:cli"
+available_in_states = ["recon"]
+
 [events.fix_start]
 description = "Starting work on a punchlist item"
 attestation = "agent"

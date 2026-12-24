@@ -30,4 +30,4 @@
 "hooks/tdd_courier.py" = "sha256:68a6d38392ca57db039f9d204ab5317c1cb12ee1a314be18f44c3e026f3a7c44"
 "hooks/theoretical_courier.py" = "sha256:e6d055b6831ac9b852ee6148824ffdc1cdd768c72b2d0ba4f924bc83e2f6f783"
 "hooks/hardening_batch_courier.py" = "sha256:93fab0d0105d3d847048300271f2b7c5e308a79156ddee5da2e6c59b7043f0af"
-"scripts/verify_suite.py" = "sha256:18d497a69da4aa7b1fe27fd2a7e2b7f11a1588536216bf2ee90b0cec94741b58"
+"scripts/verify_suite.py" = "sha256:ba6e55fa9238edbd25a1cd73d0a4cf5a90d55aa46543da285c26a22b2f75834b"

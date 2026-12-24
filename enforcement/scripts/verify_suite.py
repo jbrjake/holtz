@@ -72,6 +72,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -109,8 +110,10 @@ def _audit_data_dir(cwd: str) -> str:
 # itself is both a duplicate default and a suite run this design exists to
 # remove (asserted by test_suite_gates_delegate_to_verify_suite).
 #
-# Only the interpreter in front of it varies (`suite_python`), so no setting
-# can make the suite something other than pytest with these flags (D-v).
+# Only the interpreter in front of it varies (`suite_python`), and the tests
+# recon recorded as unable to run here are deselected after it
+# (`excluded_tests`). No setting can make the suite something other than pytest
+# with these flags (D-v).
 PYTEST_ARGS = "-m pytest -x --ff --tb=short -q"
 DEFAULT_PYTEST = f"python3 {PYTEST_ARGS}"
 
@@ -165,6 +168,11 @@ SELECTION_FAILURE_EXITS = (4, 5)
 # writes anything. Named here, imported there — the two ends of a channel that
 # would fail silently if they ever disagreed about the word.
 RECORD_MARKER = "SUITE-GREEN:"
+
+_HOW_TO_EXCLUDE = (
+    "A test that cannot run here is recorded with `sahjhan event test_excluded` "
+    "during recon, or skipped in the project's own files after it."
+)
 
 _PASSED_RE = re.compile(r"(\d+) passed")
 _TREE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -368,9 +376,34 @@ def suite_python(root: str, cwd: str) -> str:
     return os.environ.get("HOLTZ_PYTHON") or "python3"
 
 
-def suite_command(root: str, cwd: str) -> str:
+def excluded_tests(cwd: str) -> tuple[list[str], list[str]]:
+    """``(left out, ignored)``: the tests recorded as unable to run here.
+
+    Only what was recorded before the run left recon is left out. A ledger that
+    cannot be read leaves out nothing, which can only run more tests.
+    """
+    binary, config_dir, _problem = sahjhan_target(cwd)
+    if binary is None or config_dir is None:
+        return [], []
+    rows, _problem = query_ledger(
+        binary,
+        config_dir,
+        cwd,
+        "SELECT test_id, seq < COALESCE((SELECT MIN(seq) FROM events "
+        "WHERE type='state_transition' AND \"to\" <> 'recon'), seq + 1) AS in_recon "
+        "FROM events WHERE type='test_excluded' ORDER BY seq",
+    )
+    kept: dict[bool, dict[str, None]] = {True: {}, False: {}}
+    for row in rows or []:
+        kept[str(row.get("in_recon")).lower() == "true"][str(row.get("test_id"))] = None
+    return list(kept[True]), [t for t in kept[False] if t not in kept[True]]
+
+
+def suite_command(root: str, cwd: str, excluded: Sequence[str] = ()) -> str:
     """The suite command this run will execute (or did)."""
-    return f"{shlex.quote(suite_python(root, cwd))} {PYTEST_ARGS}"
+    return f"{shlex.quote(suite_python(root, cwd))} {PYTEST_ARGS}" + "".join(
+        f" --deselect={shlex.quote(test_id)}" for test_id in excluded
+    )
 
 
 def accepted_scopes(requested: str) -> tuple[str, ...]:
@@ -665,7 +698,9 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
     return present, ""
 
 
-def _suite_invocation(cwd: str, root: str, scope: str) -> tuple[str, str]:
+def _suite_invocation(
+    cwd: str, root: str, scope: str, excluded: Sequence[str] = (),
+) -> tuple[str, str]:
     """The command to run and the scope it will actually prove.
 
     The returned scope is what gets recorded, so it is always what ran: a
@@ -673,7 +708,7 @@ def _suite_invocation(cwd: str, root: str, scope: str) -> tuple[str, str]:
     ``full``. Recording the request rather than the result would understate a
     full run, and ``full`` satisfies an ``affected`` check anyway.
     """
-    base = suite_command(root, cwd)
+    base = suite_command(root, cwd, excluded)
     if scope != "affected":
         return base, "full"
 
@@ -692,10 +727,40 @@ def _suite_invocation(cwd: str, root: str, scope: str) -> tuple[str, str]:
 # ── Modes ────────────────────────────────────────────────────────────────────
 
 
+def _suite_env() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
+
+
+def _swallowed_tests(python: str, excluded: Sequence[str], cwd: str) -> list[str]:
+    """The tests ``--deselect`` drops that nobody recorded.
+
+    pytest reads a deselected id as a prefix, so leaving out ``test_pool``
+    leaves out ``test_pool_size`` too. ``test_pool[1]`` is the same test.
+    """
+    open_ids = [test_id for test_id in excluded if not test_id.endswith("]")]
+    named = dict.fromkeys(test_id.split("::", 1)[0] for test_id in open_ids)
+    files = [path for path in named if os.path.isfile(os.path.join(cwd, path))]
+    if not files:
+        return []
+    # `--verbosity=-1` prints one id a line whatever `-q` or `-v` the project's
+    # own `addopts` carries.
+    listed = subprocess.run(
+        [python, "-m", "pytest", "--collect-only", "--verbosity=-1", *files],
+        cwd=cwd, env=_suite_env(), capture_output=True, text=True,
+    ).stdout.splitlines()
+
+    def recorded(line: str) -> bool:
+        return any(line == t or line.startswith((f"{t}[", f"{t}::")) for t in excluded)
+
+    return [line for line in listed if line.startswith(tuple(open_ids)) and not recorded(line)]
+
+
 def _run_suite(command: str, cwd: str) -> subprocess.CompletedProcess:
     """Run the suite command, echoing its output as it is a user's evidence."""
     print(f"verify_suite: running {command}", file=sys.stderr)
-    proc = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True)
+    proc = subprocess.run(
+        command, shell=True, cwd=cwd, env=_suite_env(), capture_output=True, text=True,
+    )
     sys.stdout.write(proc.stdout)
     sys.stderr.write(proc.stderr)
     return proc
@@ -725,9 +790,23 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
             "for an environment outside the tree.",
             file=sys.stderr,
         )
+    if os.environ.get("PYTEST_ADDOPTS"):
+        print(
+            "verify_suite: $PYTEST_ADDOPTS is ignored — the suite runs as the "
+            f"project's own files configure it. {_HOW_TO_EXCLUDE}",
+            file=sys.stderr,
+        )
+    excluded, late = excluded_tests(cwd)
+    for test_id in excluded:
+        print(f"verify_suite: not run, as recon recorded: {test_id}", file=sys.stderr)
+    for test_id in late:
+        print(
+            f"verify_suite: recorded after recon and ignored: {test_id}. {_HOW_TO_EXCLUDE}",
+            file=sys.stderr,
+        )
 
     python = suite_python(root, cwd)
-    command, scope = _suite_invocation(cwd, root, scope)
+    command, scope = _suite_invocation(cwd, root, scope, excluded)
     proc = _run_suite(command, cwd)
 
     if scope == "affected" and proc.returncode in SELECTION_FAILURE_EXITS:
@@ -740,8 +819,14 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
             f"(exit {proc.returncode}) — widening to the full suite",
             file=sys.stderr,
         )
-        command, scope = suite_command(root, cwd), "full"
+        command, scope = suite_command(root, cwd, excluded), "full"
         proc = _run_suite(command, cwd)
+
+    passed = _PASSED_RE.search(proc.stdout)
+    if proc.returncode == 0 and (swallowed := _swallowed_tests(python, excluded, cwd)):
+        proc = _run_suite(
+            " ".join([suite_command(root, cwd), *map(shlex.quote, swallowed)]), cwd,
+        )
 
     if proc.returncode != 0:
         print(
@@ -758,7 +843,6 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
         return proc.returncode
 
     evidence = {"command": command, "scope_ran": scope, "python": python}
-    passed = _PASSED_RE.search(proc.stdout)
     if passed:
         evidence["test_count"] = passed.group(1)
 

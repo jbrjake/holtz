@@ -41,6 +41,20 @@
 | Fix iterations | {{ fix_iterations }} |
 | Protocol violations | {{ violations }} |
 
+{# Tests verify_suite.py left out: recorded before the run left recon. #}
+{%- set_global in_recon = true -%}
+{% set_global excluded = [] -%}
+{% for e in events -%}
+{% if e.event_type == "state_transition" %}{% if e.fields.to != "recon" %}{% set_global in_recon = false %}{% endif %}
+{%- elif e.event_type == "test_excluded" %}{% if in_recon %}{% set_global excluded = excluded | concat(with=e) %}{% endif %}{% endif -%}
+{% endfor -%}
+{% if excluded | length > 0 %}
+## Tests Not Run
+
+{% for e in excluded -%}
+- `{{ e.fields.test_id }}`: {{ e.fields.reason }}
+{% endfor %}
+{% endif -%}
 ## Findings by Severity
 
 {# ── Count findings per severity ── #}
