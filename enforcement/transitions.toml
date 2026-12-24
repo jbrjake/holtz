@@ -142,6 +142,7 @@ gates = [
     # `theoretical` auto-deferral now clears `all_critical_resolved`. A probe
     # that establishes a path re-files the finding and this gate opens.
     { type = "query", query = "item_is_user_reachable", expect = "true", intent = "only user_reachable findings are fix-loop eligible — harden a fault_injected one with Step 15's batch, or re-file it with a path a probe established" },
+    { type = "query", query = "item_has_failing_test", expect = "true", intent = "this finding needs a failing test of its own — record it with `sahjhan event test_failed_before_fix`, naming this finding_id, alone on its Bash line" },
     # `anchor = "caller"` on both tree-reading gates (sahjhan >= 0.25.0).
     #
     # The orchestrator's path is unchanged and this is a no-op for it: it runs

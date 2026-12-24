@@ -1031,10 +1031,25 @@ def _record_suite_green(real_daemon):
     assert "NOT recorded" not in courier.stdout, courier.stdout
 
 
-def _satisfy_fix_commit_gates(real_daemon, finding_id="BH-001"):
-    """Record the per-fix TDD events fix_commit requires (blast_radius +
-    hardening_complete since the last transition), plus the suite_green its
-    suite gate reads."""
+def _satisfy_fix_commit_gates(real_daemon, finding_id="BH-001", failing_test=True):
+    """Record the per-fix TDD events fix_commit requires (the finding's failing
+    test, then blast_radius + hardening_complete since the last transition), plus
+    the suite_green its suite gate reads. ``failing_test=False`` leaves out the
+    first, for the test of its gate."""
+    if failing_test:
+        record = [
+            "event", "test_failed_before_fix", "--field", f"finding_id={finding_id}",
+            "--field", "test_name=test_x", "--field", "project=holtz", "--field", "run=1",
+            "--field", "auditor=holtz",
+        ]
+        _run_sahjhan(real_daemon, *record)
+        out = _invoke_hook("tdd_courier.py", {
+            "tool_name": "Bash",
+            "tool_input": {"command": "sahjhan " + " ".join(record)},
+            "tool_response": {"exit_code": 0, "stdout": "", "stderr": ""},
+            "cwd": real_daemon["project_root"],
+        }, real_daemon)
+        assert "NOT recorded" not in json.dumps(out), out
     _run_sahjhan(
         real_daemon, "event", "blast_radius",
         "--field", "project=holtz", "--field", "run=1", "--field", "auditor=holtz",

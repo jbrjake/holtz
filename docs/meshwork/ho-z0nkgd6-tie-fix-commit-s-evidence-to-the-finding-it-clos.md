@@ -28,3 +28,11 @@ not void one's own, and an unknown node exits non-zero.
 
 ## log
 - 2026-12-23T18:06Z created
+
+## comments
+- 2026-12-24T18:40Z [claude (7d870018-9648-49d5-b8c3-2dbd151b5426)] `fix_commit` now has one gate keyed on its own finding: `item_has_failing_test`
+  in protocol.toml counts `tdd_evidence` for `{{item_id}}` since that finding was
+  last resolved (ho-vcsset2). `blast_radius` and `hardening_complete` still take
+  any finding's event since the last transition, and that window is the pattern
+  to give them. In the tqdm ledger all 216 fixes were of distinct findings, so a
+  per-finding window strands nothing there.

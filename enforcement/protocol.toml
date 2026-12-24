@@ -191,6 +191,16 @@ intent = "finding must exist and its latest filing must be MEDIUM"
 sql = "SELECT count(*) >= 1 FROM events WHERE type='finding' AND id='{{item_id}}' AND reachability='user_reachable' AND seq = (SELECT MAX(g.seq) FROM events g WHERE g.type='finding' AND g.id='{{item_id}}')"
 intent = "finding must exist and its latest filing must be user_reachable"
 
+# The TDD gate in hooks.toml stops an edit made with no failing test, when it
+# can see the edit. It cannot see one made inside an interpreter: a `python3 -`
+# heredoc, `perl -pi`, `patch`. This asks the same question of the finding when
+# its fix is committed, over the same window: a failing test recorded since the
+# finding was last resolved. `tdd_evidence` is what `tdd_courier.py` writes from
+# `event test_failed_before_fix`, so recording one is always the way through.
+[queries.item_has_failing_test]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='tdd_evidence' AND finding_id='{{item_id}}' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE type='finding_resolved' AND id='{{item_id}}'), 0)"
+intent = "finding must have a failing test recorded since it was last resolved"
+
 # count(DISTINCT id), not count(*): this is a policy on findings, and the
 # ledger holds rows. A MEDIUM re-filed under its own id is a correction, not a
 # second finding — counting rows inflated the denominator and let a deferral

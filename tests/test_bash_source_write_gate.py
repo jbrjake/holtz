@@ -19,6 +19,7 @@ Two halves are tested here:
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 
 import pytest
@@ -525,6 +526,49 @@ class TestTheGateSurvivesRealAuthentication:
         assert decisions == {
             actor: "allow" if actor == holder else "deny" for actor in ("agent_a", "agent_b", "")
         }
+
+    @pytest.mark.hook_e2e
+    def test_source_written_by_an_interpreter_heredoc_is_stopped_at_fix_commit(
+        self, two_actors, monkeypatch,
+    ):
+        """The write gate cannot read what an interpreter does. The commit of the
+        fix asks for the finding's failing test instead (ho-vcsset2)."""
+        from test_e2e_audit_flow import (  # noqa: PLC0415
+            _record_finding,
+            _satisfy_fix_commit_gates,
+        )
+
+        monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", two_actors.daemon["plugin_root"])
+        two_actors.git_init()
+        two_actors.write("app.py", "x = 1\n")
+        command = "python3 - <<'EOF'\nopen('app.py', 'w').write('x = 2\\n')\nEOF"
+        out = two_actors.hook("_sahjhan_bootstrap.py", {
+            "tool_name": "Bash", "tool_input": {"command": command},
+        })
+        assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
+        subprocess.run(["bash", "-c", command], cwd=two_actors.project_root, check=True)
+        two_actors.git("add", "app.py")
+        two_actors.git("commit", "-m", "fix(x): BH-001")
+        _record_finding(two_actors.daemon, "BH-001")
+        _satisfy_fix_commit_gates(two_actors.daemon, "BH-001", failing_test=False)
+
+        def unmet() -> list[str]:
+            result = two_actors.sahjhan("gate", "check", "fix_commit", "item_id=BH-001", check=False)
+            return [line for line in result.stdout.splitlines() if "✗" in line]
+
+        two_actors.record("BH-002", "test_of_another_finding")
+        two_actors.courier("", "BH-002", "test_of_another_finding")
+        assert len(unmet()) == 1, unmet()
+        refused = two_actors.sahjhan("transition", "fix_commit", "BH-001", check=False)
+        assert refused.returncode != 0
+        assert "event test_failed_before_fix" in refused.stdout + refused.stderr
+
+        two_actors.record("BH-001", "test_x_is_two")
+        assert len(unmet()) == 1, "a record no courier attributed is not evidence"
+        two_actors.courier("agent_a", "BH-001", "test_x_is_two")
+        assert unmet() == []
+        two_actors.sahjhan("transition", "fix_commit", "BH-001")
+        assert any("failing test" in line for line in unmet()), "the next fix needs its own"
 
     @pytest.mark.hook_e2e
     def test_a_write_from_a_subdirectory_is_judged_by_where_it_lands(self, two_actors, tmp_path):
