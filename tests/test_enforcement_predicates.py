@@ -468,6 +468,31 @@ class TestFixCommitReadsTheFindingsOwnEvidence:
         self._evidence(two_actors, "BH-001")
         assert self._unmet(two_actors, "BH-001") == []
 
+    def test_one_commit_closes_a_group(self, two_actors, monkeypatch):
+        """A redesign names every finding it closes, and `fix_commit` runs once for
+        each. Each still needs evidence of its own."""
+        from test_e2e_audit_flow import (  # noqa: PLC0415
+            _finding_resolved_events,
+            _record_finding,
+            _satisfy_fix_commit_gates,
+        )
+
+        monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", two_actors.daemon["plugin_root"])
+        two_actors.git_init()
+        two_actors.write("app.py", "x = 1\n")
+        two_actors.git("add", "app.py")
+        two_actors.git("commit", "-m", "fix(x): replace the cache", "-m", "BH-001 BH-002")
+        for finding in ("BH-001", "BH-002", "BH-003"):
+            _record_finding(two_actors.daemon, finding)
+        _satisfy_fix_commit_gates(two_actors.daemon, "BH-001")
+        assert two_actors.sahjhan("transition", "fix_commit", "BH-002", check=False).returncode
+        _satisfy_fix_commit_gates(two_actors.daemon, "BH-002")
+        for finding in ("BH-001", "BH-002"):
+            two_actors.sahjhan("transition", "fix_commit", finding)
+        closed = _finding_resolved_events(two_actors.daemon)
+        assert {row["id"] for row in closed} == {"BH-001", "BH-002"}
+        assert len({row["commit_hash"] for row in closed}) == 1
+
     def test_a_second_fix_of_a_finding_needs_its_own(self, two_actors):
         """With no `fix_start` between them, the resolution closes the window."""
         self._evidence(two_actors, "BH-001")

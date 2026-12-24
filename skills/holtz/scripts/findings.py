@@ -5,6 +5,7 @@
     findings.py list --all       every finding, with status
     findings.py list --severity CRITICAL HIGH
     findings.py show BH-001      one finding's full record
+    findings.py by-cause         fix commits that caused two or more open findings
     findings.py audited-files    every file any run's findings have named
 
 The punchlist is a rendered *view*; this reads the thing it is a view of, so
@@ -168,6 +169,37 @@ def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
     return sorted(paths)
 
 
+#: How a filing names the fix that introduced its defect: `punchlist-format.md`.
+_CAUSED_BY = re.compile(r"\bcaused by `?([0-9a-f]{7,40})\b", re.IGNORECASE)
+
+
+def _by_cause(
+    findings: list[dict], resolutions: list[dict]
+) -> list[tuple[str, list[str], list[dict]]]:
+    """``(commit, ids it closed, findings it caused)`` for each fix to redesign.
+
+    A fix is one of this run's: a commit that closed a finding. It is listed when
+    two or more open findings say it caused them, and only `user_reachable` ones
+    count, because `fix_commit` refuses the rest. A description that mentions a
+    commit for another reason does not count either.
+    """
+    closed: dict[str, list[str]] = {}
+    for event in resolutions:
+        if _field(event, "merged_into") in ("", "None", "NULL"):
+            closed.setdefault(_field(event, "commit_hash"), []).append(_field(event, "id"))
+    closed.pop("", None)
+
+    caused: dict[str, list[dict]] = {}
+    for finding in findings:
+        if finding["status"] != "OPEN" or finding["reachability"] != "user_reachable":
+            continue
+        named = {h.lower() for h in _CAUSED_BY.findall(finding["description"])}
+        for commit in closed:
+            if any(commit.startswith(h) or h.startswith(commit) for h in named):
+                caused.setdefault(commit, []).append(finding)
+    return [(commit, closed[commit], group) for commit, group in caused.items() if len(group) > 1]
+
+
 def _one_line(finding: dict, width: int = 90) -> str:
     summary = " ".join(finding["description"].split())
     if len(summary) > width:
@@ -205,6 +237,9 @@ def main() -> None:
     show = sub.add_parser("show", help="one finding's full record")
     show.add_argument("finding_id")
 
+    sub.add_parser("by-cause",
+                   help="fix commits that caused two or more open findings")
+
     sub.add_parser("audited-files",
                    help="every file any run's findings have named, one per line")
 
@@ -236,6 +271,15 @@ def main() -> None:
                 return
         print(f"ERROR: no finding {args.finding_id}", file=sys.stderr)
         sys.exit(1)
+
+    if args.command == "by-cause":
+        groups = _by_cause(findings, _query(binary, config_dir, cwd, "finding_resolved"))
+        for commit, ids, group in groups:
+            print(f"{commit} (closed {', '.join(ids)}) caused {len(group)} open findings:")
+            for finding in group:
+                print(f"  {_one_line(finding)}")
+        print(f"\n{len(groups)} fix commit(s) to redesign")
+        return
 
     if not args.all:
         findings = [f for f in findings if f["status"] == "OPEN"]

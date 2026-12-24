@@ -53,6 +53,13 @@ in `docs/holtz/DEFERRED.md` with reason `theoretical`. Grade at filing time: the
 id stays deferred once it is. If a probe later establishes a path, file the
 defect as a new finding at `user_reachable`.
 
+## Caused by a fix
+
+When a fix this run committed introduced the defect, end the `description` with
+`caused by <hash>`, naming that commit. Find it with
+`git blame -L <line>,<line> -- <file>`. Do not write `caused by` for a commit that
+only touched the code or exposed the defect.
+
 ## Categories
 `bug/logic` `bug/state` `bug/error-handling` `bug/security` `bug/type`
 `test/missing` `test/bogus` `test/mock-abuse` `test/fragile` `test/shallow` `test/integration-gap`

@@ -60,17 +60,17 @@ def ledger(tmp_path):
         assert result.returncode == 0, f"{args}\n{result.stdout}\n{result.stderr}"
 
     def file_finding(finding_id, description="a finding", severity="HIGH",
-                     location="src/x.py:10"):
+                     location="src/x.py:10", reachability="user_reachable"):
         sah("event", "finding", "--field", f"id={finding_id}",
             "--field", f"severity={severity}", "--field", "category=correctness",
             "--field", f"location={location}", "--field", "perspective=integration",
-            "--field", "reachability=user_reachable",
+            "--field", f"reachability={reachability}",
             "--field", f"description={description}",
             *_COMMON)
 
-    def resolve(finding_id):
+    def resolve(finding_id, commit_hash="abc1234", *extra):
         sah("event", "finding_resolved", "--field", f"id={finding_id}",
-            "--field", "commit_hash=abc1234", *_COMMON)
+            "--field", f"commit_hash={commit_hash}", *extra, *_COMMON)
 
     def defer(finding_id):
         sah("event", "finding_deferred", "--field", f"id={finding_id}",
@@ -288,6 +288,63 @@ class TestFindingsShow:
         result = run("show", "BH-999")
         assert result.returncode != 0
         assert "BH-999" in result.stderr
+
+
+class TestFindingsByCause:
+    """RULED (Jon, 2026-12-24): two open findings that trace to the same fix commit
+    go to one fixer, who redesigns that change."""
+
+    def test_two_open_findings_one_fix_caused_are_a_group(self, ledger):
+        file_finding, resolve, _defer, run, _ = ledger
+        file_finding("BH-001")
+        resolve("BH-001", "abc1234")
+        file_finding("BH-002", "the cache is never cleared, caused by abc1234")
+        assert "0 fix commit(s)" in run("by-cause").stdout, "one is a patch"
+        file_finding("BH-003", "and it races on close, caused by abc12345")
+        out = run("by-cause").stdout
+        assert "abc1234 (closed BH-001) caused 2 open findings:" in out
+        assert re.findall(r"^  (B[HJ]-\d{3})", out, re.M) == ["BH-002", "BH-003"]
+        assert "1 fix commit(s) to redesign" in out
+
+    def test_what_does_not_count(self, ledger):
+        """In tqdm run 2, 205 of 461 findings named a fix commit for some reason."""
+        file_finding, resolve, defer, run, _ = ledger
+        file_finding("BH-001")
+        resolve("BH-001", "abc1234")
+        file_finding("BH-002", "broken, caused by abc1234")
+        file_finding("BH-003", "abc1234 did not cover this caller")
+        file_finding("BH-004", "older than the run, caused by fffffff")
+        file_finding("BH-005", "broken, caused by abc1234", reachability="fault_injected")
+        file_finding("BH-006", "broken, caused by abc1234")
+        defer("BH-006")
+        file_finding("BH-007", "broken, caused by abc1234")
+        resolve("BH-007", "def5678")
+        assert "0 fix commit(s)" in run("by-cause").stdout
+
+    def test_a_merge_is_not_a_fix(self, ledger):
+        """A merge stamps whatever HEAD was, which caused nothing."""
+        file_finding, resolve, _defer, run, _ = ledger
+        file_finding("BH-001")
+        file_finding("BH-002", "x, caused by abc1234")
+        file_finding("BH-003", "y, caused by abc1234")
+        resolve("BH-001", "abc1234", "--field", "merged_into=BH-002")
+        assert "0 fix commit(s)" in run("by-cause").stdout
+
+    def test_it_reads_the_phrase_the_format_teaches(self, ledger):
+        file_finding, resolve, _defer, run, _ = ledger
+        references = os.path.join(REPO_ROOT, "skills", "holtz", "references")
+        with open(os.path.join(references, "punchlist-format.md"), encoding="utf-8") as fh:
+            taught = re.search(r"end the `description` with\s+`([^`]+)`", fh.read())
+        assert taught and "<hash>" in taught.group(1), "punchlist-format.md names no cause"
+        phrase = taught.group(1).replace("<hash>", "abc1234")
+        file_finding("BH-001")
+        resolve("BH-001", "abc1234")
+        file_finding("BH-002", f"one {phrase}")
+        file_finding("BH-003", f"two {phrase}")
+        assert "1 fix commit(s)" in run("by-cause").stdout
+        with open(os.path.join(references, "phase-fix-loop.md"), encoding="utf-8") as fh:
+            loop = fh.read()
+        assert loop.index("findings.py by-cause") < loop.index("**Step A — Dispatch")
 
 
 class TestAuditedFiles:

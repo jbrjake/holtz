@@ -38,10 +38,16 @@ Fixes are **delegated to subagents; the orchestrator merges and records.** You (
 
 **The subagent is under the same enforcement you are.** The hooks fire on a subagent's Bash/Edit exactly as they fire on yours, and the TDD gate is scoped to the caller: the pre-edit hook stops a subagent from writing a source fix until **that subagent** has recorded `test_failed_before_fix` since the last transition, and a sibling's does not count. Its `sahjhan event ...` calls write the same ledger you read. "Follow TDD" is not a request you make of the subagent in its prompt — it is mechanically unavoidable for it, just as it is for you. (This is why the subagent must run Sahjhan, not avoid it: recording the TDD events is exactly what unblocks its own edits.)
 
-Take findings in punchlist order, up to three in flight:
+**Redesign instead of patching again.** Before each dispatch, list the fix commits that caused two or more open findings:
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py by-cause
+```
+Findings caused by the same fix commit go to **one** subagent, ahead of the rest of the punchlist. Give it the whole group, the commit, and the instruction to replace what that commit built rather than patch it. It writes a failing test for each finding, records steps 1, 3, 6 and 8 once per finding, and names every id in its one commit. Run step 12 once per id.
+
+Take the other findings in punchlist order, up to three subagents in flight:
 
 **Step A — Dispatch the fix subagents (investigate + author + verify, each in its own worktree).**
-Launch up to **3** Agent subagents at once, one finding each, with `isolation: "worktree"`. Give each: the finding (ID, description, location, category, Discovery Chain), which triage path it falls under (see [references/step-10-fix-loop.md](references/step-10-fix-loop.md)), the instruction to work **only** this finding, the name of the branch you merge onto (`git rev-parse --abbrev-ref HEAD`), and `$CLAUDE_PLUGIN_ROOT` so it can invoke Sahjhan.
+Launch up to **3** Agent subagents at once, one finding or one group each, with `isolation: "worktree"`. Give each: the finding (ID, description, location, category, Discovery Chain), which triage path it falls under (see [references/step-10-fix-loop.md](references/step-10-fix-loop.md)), the instruction to work **only** what it was given, the name of the branch you merge onto (`git rev-parse --abbrev-ref HEAD`), and `$CLAUDE_PLUGIN_ROOT` so it can invoke Sahjhan.
 
 **Model routing:** `model: "sonnet"` for a test that can't fail, or a fix confined to one file. Everything else → `model: "opus"`.
 
