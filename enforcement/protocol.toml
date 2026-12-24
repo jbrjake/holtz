@@ -693,6 +693,20 @@ intent = "every CRITICAL filed under this lens must be resolved — only the cou
 sql = "SELECT count(*) = 0 FROM (SELECT f.id FROM events f WHERE f.type='finding' AND f.severity='HIGH' AND f.reachability='user_reachable' AND f.perspective='{{current_perspective}}' AND f.seq = (SELECT MAX(g.seq) FROM events g WHERE g.type='finding' AND g.id = f.id) AND f.id NOT IN (SELECT r.id FROM events r WHERE r.type='finding_resolved') AND f.id NOT IN (SELECT d.id FROM events d WHERE d.type='finding_deferred'))"
 intent = "every user-reachable HIGH filed under this lens must be resolved or deferred"
 
+# RULED (Jon, 2026-12-24): an iteration is clean by the line `converge` draws,
+# and no timer spaces two of them.
+#
+# `p` pairs each `iteration_complete` of this lens with the last
+# `lens_sweep_started` before it, and counts distinct sweeps, so two records of
+# one sweep are one. The NOT IN drops an iteration recorded over an open CRITICAL
+# or `user_reachable` HIGH: `f` is the finding's latest filing as of that row
+# (`g` finds a later one), and `c` is what had closed it by then. What closes one
+# is what closes it in the two queries above. Dropping a row strands nothing:
+# record the iteration again once the finding is closed, for the same sweep.
+[queries.lens_swept_clean_twice]
+sql = "SELECT count(DISTINCT p.sweep) >= 2 FROM (SELECT i.seq AS seq, MAX(s.seq) AS sweep FROM events i JOIN events s ON s.type='lens_sweep_started' AND s.perspective=i.perspective AND s.seq < i.seq WHERE i.type='iteration_complete' AND i.perspective='{{current_perspective}}' GROUP BY i.seq) p WHERE p.seq NOT IN (SELECT i.seq FROM events i JOIN events f ON f.type='finding' AND f.perspective=i.perspective AND f.seq < i.seq LEFT JOIN events g ON g.type='finding' AND g.id=f.id AND g.seq > f.seq AND g.seq < i.seq LEFT JOIN events c ON c.id=f.id AND c.seq < i.seq AND (c.type='finding_resolved' OR (c.type='finding_deferred' AND (f.severity='HIGH' OR (f.reachability='theoretical' AND c.reason='theoretical' AND c.recorded_by='hook:hooks/theoretical_courier.py')))) WHERE i.type='iteration_complete' AND i.perspective='{{current_perspective}}' AND (f.severity='CRITICAL' OR (f.severity='HIGH' AND f.reachability='user_reachable')) AND g.seq IS NULL AND c.seq IS NULL)"
+intent = "this lens must be swept twice, with a clean iteration recorded after each sweep"
+
 [queries.quiz_exhaustions_resolved]
 sql = "SELECT count(*) = 0 FROM events e WHERE e.type='quiz_exhausted' AND e.perspective NOT IN (SELECT r.perspective FROM events r WHERE r.type='quiz_exhausted_resolved')"
 intent = "no unresolved quiz exhaustions"

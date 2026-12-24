@@ -536,8 +536,7 @@ gates = [
     # Same named query as `pattern_check`'s gate with the opposite expectation,
     # so the escape this prints is ready exactly when this blocks (#82).
     { type = "query", query = "pattern_analysis_overdue", expect = "false", intent = "pattern analysis required after 3+ fixes — run pattern_check before completing the perspective" },
-    { type = "query", sql = "SELECT count(*) >= 2 FROM events WHERE type='iteration_complete' AND perspective='{{current_perspective}}'", expect = "true", intent = "two clean iterations required for stability — record each with `sahjhan event iteration_complete`" },
-    { type = "min_elapsed", event = "iteration_complete", seconds = 120, intent = "prevent rapid-fire gaming of iteration count — wait 120 s after the last iteration_complete" },
+    { type = "query", query = "lens_swept_clean_twice", expect = "true", intent = "two sweeps of this lens are required, each with a clean iteration recorded after it — start a sweep with `sahjhan event lens_sweep_started`, and record `sahjhan event iteration_complete` once no CRITICAL and no user_reachable HIGH is open under this lens" },
     { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/verify_suite.py" --check --scope full', timeout = 60, evidence = "suite_green", intent = "tests must pass — record the full suite with `verify_suite.py --record --scope full`" },
     { type = "command_succeeds", cmd = "${HOLTZ_LINT:-ruff check .}", timeout = 30, intent = "no lint violations — run `ruff check .` (or $HOLTZ_LINT) and fix what it reports" },
     { type = "no_violations", intent = "no unresolved protocol violations — a violation is permanent, so this run cannot pass here; stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },

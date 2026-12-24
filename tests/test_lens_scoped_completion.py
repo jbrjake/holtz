@@ -354,6 +354,12 @@ class TestTheBlockPrintsAnEscape:
             "block names an act that does not clear it"
         )
         assert not _blocked_on(_lens_gate(run), LENS_CRITICAL)
+        for _ in range(2):
+            TestAnIterationIsACleanSweep._sweep(run)
+            TestAnIterationIsACleanSweep._iterate(run)
+        assert _answer(run, LENS_SWEPT, LENS) == "true", (
+            "a CRITICAL the lens gate lets past dirtied the iteration"
+        )
 
     def test_an_ordinary_deferral_does_not_clear_a_lens_critical(self, run):
         """The counterweight, so the exclusion above is not a hole.
@@ -373,6 +379,122 @@ class TestTheBlockPrintsAnEscape:
             )
             run.resolve(finding)
         assert _answer(run, LENS_CRITICAL, LENS) == "true"
+
+
+# ── Two iterations, each a clean sweep of its own ────────────────────────────
+
+
+#: The conjunct that counts them.
+LENS_SWEPT = "lens_swept_clean_twice"
+
+
+class TestAnIterationIsACleanSweep:
+    """RULED (Jon, 2026-12-24): an iteration is clean by the line `converge`
+    draws, and nothing waits on a clock.
+
+    Two `iteration_complete` rows a second apart passed after a sleep, and two
+    sweeps half an hour apart still had to wait. In tqdm run 2 the second sweep
+    of ten lenses was never recorded.
+    """
+
+    @staticmethod
+    def _sweep(run, lens=LENS):
+        run.sah("event", "lens_sweep_started", "--field", "project=t", "--field", "run=1",
+                "--field", "auditor=holtz", "--field", f"perspective={lens}",
+                "--field", "sweep_type=full")
+
+    @staticmethod
+    def _iterate(run, lens=LENS):
+        run.sah("event", "iteration_complete", "--field", "project=t", "--field", "run=1",
+                "--field", "auditor=holtz", "--field", "phase=fix_loop", "--field", "step=14",
+                "--field", f"perspective={lens}", "--field", "items_resolved=0",
+                "--field", "items_remaining=0", "--field", "test_count=1",
+                "--field", "tests_passed=true")
+
+    def _met(self, run) -> bool:
+        """The named query's answer, which the completion gate has to share."""
+        answer = _answer(run, LENS_SWEPT, LENS)
+        assert _blocked_on(_lens_gate(run), LENS_SWEPT) is (answer == "false")
+        return answer == "true"
+
+    def test_two_records_of_one_sweep_do_not_meet_the_iteration_spacing(self, run):
+        self._sweep(run)
+        self._iterate(run)
+        self._iterate(run)
+        assert not self._met(run)
+
+    def test_two_sweeps_meet_it_with_no_wait(self, run):
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        assert self._met(run)
+        assert "elapsed" not in _lens_gate(run)
+
+    def test_two_sweeps_and_one_record_do_not(self, run):
+        self._sweep(run)
+        self._sweep(run)
+        self._iterate(run)
+        assert not self._met(run)
+
+    def test_another_lenss_sweep_is_not_this_ones(self, run):
+        self._sweep(run)
+        self._iterate(run)
+        self._sweep(run, OTHER)
+        self._iterate(run)
+        self._iterate(run, OTHER)
+        assert not self._met(run)
+
+    @pytest.mark.parametrize("severity", ["CRITICAL", "HIGH"])
+    def test_an_iteration_over_an_open_one_counts_once_it_is_recorded_again(self, run, severity):
+        self._sweep(run)
+        self._iterate(run)
+        self._sweep(run)
+        run.file("BH-001", severity=severity, perspective=LENS)
+        self._iterate(run)
+        assert not self._met(run)
+        run.resolve("BH-001")
+        assert not self._met(run), "it was open when the iteration was recorded"
+        self._iterate(run)
+        assert self._met(run)
+
+    @pytest.mark.parametrize("severity,reachability,lens", [
+        ("MEDIUM", "user_reachable", LENS),
+        ("LOW", "user_reachable", LENS),
+        ("HIGH", "fault_injected", LENS),
+        ("CRITICAL", "user_reachable", OTHER),
+    ])
+    def test_what_converges_line_lets_past_does_not_dirty_it(
+        self, run, severity, reachability, lens
+    ):
+        run.file("BH-001", severity=severity, reachability=reachability, perspective=lens)
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        assert self._met(run)
+
+    def test_the_grade_that_counts_is_the_one_it_had_at_the_time(self, run):
+        """Filed HIGH and corrected to MEDIUM is a MEDIUM. Filed after both
+        iterations, a CRITICAL is the other conjunct's to refuse."""
+        run.file("BH-001", severity="HIGH", perspective=LENS)
+        run.file("BH-001", severity="MEDIUM", perspective=LENS)
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        run.file("BH-002", severity="CRITICAL", perspective=LENS)
+        assert self._met(run)
+        assert _blocked_on(_lens_gate(run), LENS_CRITICAL)
+
+    @pytest.mark.parametrize("severity,reason,clean", [
+        ("HIGH", "cant_reproduce", True),
+        ("CRITICAL", "cant_reproduce", False),
+    ])
+    def test_a_deferral_closes_what_it_closes_at_converge(self, run, severity, reason, clean):
+        run.file("BH-001", severity=severity, perspective=LENS)
+        run.defer("BH-001", reason=reason)
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        assert self._met(run) is clean
 
 
 # ── The command that completes a lens is the one that asks the gates ──────────
@@ -413,7 +535,7 @@ class TestCompletingALensRunsItsGates:
             refused = run.sah(*args, check=False)
             said = refused.stdout + refused.stderr
             assert refused.returncode != 0, f"{where} completed a lens ungated:\n{said}"
-            assert "two clean iterations required" in said, (
+            assert LENS_SWEPT in said, (
                 f"{where} was refused, but not by the lens gates:\n{said}"
             )
         assert _completions(run) == []
@@ -500,8 +622,8 @@ def _drop_gates(transitions: str, command: str, *needles: str) -> str:
 @pytest.fixture
 def rotation(tmp_path, tmp_path_factory):
     """A run in the fix loop, past the merge, on the shipped gates less those
-    only a hook or a wait can meet: the quiz, the recorded suite, the linter,
-    the 120 s spacing, and the `/clear` that `resume` asks for."""
+    only a hook can meet: the quiz, the recorded suite, the linter, and the
+    `/clear` that `resume` asks for."""
     from _resolve import ensure_sahjhan
 
     binary = ensure_sahjhan()
@@ -511,7 +633,7 @@ def rotation(tmp_path, tmp_path_factory):
     path = config / "transitions.toml"
     text = _drop_gates(
         path.read_text(encoding="utf-8"), COMPLETION,
-        "quiz_answered", "quiz_posed", "verify_suite.py", "HOLTZ_LINT", "min_elapsed",
+        "quiz_answered", "quiz_posed", "verify_suite.py", "HOLTZ_LINT",
     )
     path.write_text(_drop_gates(text, "resume", "context_reset"), encoding="utf-8")
 
@@ -560,8 +682,9 @@ class TestTheTaughtRouteBetweenLenses:
                 if number == len(lenses) and name == "transition lens_rotate":
                     continue  # nothing to rotate to
                 rotation(*_args(cycle[name], lens))
-                if name == "event iteration_complete":
-                    rotation(*_args(cycle[name], lens))  # two per lens
+                if name == "event iteration_complete":  # two per lens, a sweep each
+                    rotation(*_args(cycle["event lens_sweep_started"], lens))
+                    rotation(*_args(cycle[name], lens))
                 if name == "transition resume":
                     assert _state(rotation) == "fix_loop"
 

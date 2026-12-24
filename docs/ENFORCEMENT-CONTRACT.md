@@ -323,8 +323,11 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `pattern_analysis_complete` | `hook:hooks/pattern_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 | ↳ | `stale_sweep_complete` | `hook:hooks/stale_sweep_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
-| two clean iterations required for stability — record each with `sahjhan event iteration_complete` | `iteration_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
-| prevent rapid-fire gaming of iteration count — wait 120 s after the last iteration_complete | `iteration_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| two sweeps of this lens are required, each with a clean iteration recorded after it — start a sweep with `sahjhan event lens_sweep_started`, and record `sahjhan event iteration_complete` once no CRITICAL and no user_reachable HIGH is open under this lens | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `iteration_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `lens_sweep_started` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | tests must pass — record the full suite with `verify_suite.py --record --scope full` | `suite_green` | `hook:hooks/suite_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 | no lint violations — run `ruff check .` (or $HOLTZ_LINT) and fix what it reports | *direct check* | — | `direct` | n/a |
 | no unresolved protocol violations — a violation is permanent, so this run cannot pass here; stop and ask the user to start a fresh run (`/holtz`, then 'start fresh') | `protocol_violation` | `hook:hooks/bash_guard.py` | `agent` | **yes** — `sahjhan event` |

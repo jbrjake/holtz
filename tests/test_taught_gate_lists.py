@@ -138,28 +138,29 @@ FIX_LOOP_DOC = REPO_ROOT / "skills" / "holtz" / "references" / "phase-fix-loop.m
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four"}
 
 
-def _lens_iteration_conjuncts() -> tuple[int, int]:
-    """The `iteration_complete` count and spacing `set complete perspective` requires."""
+def _lens_iteration_count() -> int:
+    """How many swept iterations `set complete perspective` requires."""
     with open(TRANSITIONS, "rb") as fh:
         transitions = tomllib.load(fh)["transitions"]
     complete = [t for t in transitions if t.get("command") == "set complete perspective"]
     assert len(complete) == 1, f"expected one set complete perspective, found {len(complete)}"
     gates = complete[0]["gates"]
+    assert "min_elapsed" not in [g.get("type") for g in gates], "Step 14 teaches no wait"
+    with open(TRANSITIONS.parent / "protocol.toml", "rb") as fh:
+        queries = tomllib.load(fh)["queries"]
     counts = [
         int(m.group(1))
         for g in gates
-        if "type='iteration_complete'" in g.get("sql", "")
-        and (m := re.search(r"count\(\*\) >= (\d+)", g["sql"]))
+        if (m := re.search(
+            r"count\(DISTINCT p\.sweep\) >= (\d+)",
+            queries.get(g.get("query", ""), {}).get("sql", ""),
+        ))
     ]
-    seconds = [
-        g["seconds"] for g in gates
-        if g.get("type") == "min_elapsed" and g.get("event") == "iteration_complete"
-    ]
-    assert len(counts) == 1 and len(seconds) == 1, (
-        "set complete perspective no longer carries one iteration_complete count "
-        "and one spacing conjunct — has the gate moved?"
+    assert len(counts) == 1, (
+        "set complete perspective no longer carries one count of swept iterations "
+        "— has the gate moved?"
     )
-    return counts[0], seconds[0]
+    return counts[0]
 
 
 def _step_14() -> str:
@@ -196,15 +197,25 @@ def test_step_14_records_the_iteration_between_the_sweep_and_lens_completion() -
     )
 
 
-def test_step_14_states_the_iteration_count_and_spacing_the_gate_checks() -> None:
-    count, seconds = _lens_iteration_conjuncts()
+def test_step_14_states_the_iterations_the_gate_checks() -> None:
+    count = _lens_iteration_count()
     step = _step_14()
-    phrase = f"{_NUMBER_WORDS[count]} iterations"
+    phrase = f"{_NUMBER_WORDS[count]} iterations for the lens, each after a sweep of its own"
     assert phrase in step, (
-        f"set complete perspective needs {count} iteration_complete events for the "
+        f"set complete perspective needs {count} swept iterations for the "
         f"lens; Step 14 does not say {phrase!r}"
     )
-    assert f"{seconds} s" in step, (
-        f"set complete perspective needs {seconds} s between iteration_complete "
-        f"events; Step 14 does not say '{seconds} s'"
+    assert "record `lens_sweep_started` again" in step[step.index(phrase):], (
+        "the second sweep only counts once it is on the ledger"
     )
+
+
+def test_step_14_draws_one_line_for_a_clean_iteration_and_a_clean_lens() -> None:
+    """Both are the line `converge` draws: CRITICAL, and `user_reachable` HIGH."""
+    step = _step_14()
+    record = step.rindex("\n\n", 0, step.index("```bash", step.index("record the iteration:")) - 2)
+    iteration = step[record:step.index("record the iteration:")]
+    lens = step[step.index("A lens passes clean when"):][:120]
+    for text in (iteration, lens):
+        assert "CRITICAL" in text and "`user_reachable` HIGH" in text, text
+        assert "MEDIUM" not in text and "LOW" not in text, text

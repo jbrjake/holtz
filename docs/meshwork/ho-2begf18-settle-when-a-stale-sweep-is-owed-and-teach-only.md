@@ -7,8 +7,9 @@ seq: 34
 verify: contains tests/test_stale_sweep.py /def test_[a-z0-9_]*cadence_matches_the_gate/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f6-stale-sweeps-are-taught-as-owed-after-the-gate-stops-asking
-status: open
+status: doing
 created: 2026-12-23T18:06Z
+claimed-by: claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)
 ---
 35 sweeps, 4,420 verdicts, 8 findings retired, about a tenth of the run's tokens.
 `pattern_analysis_overdue` had been false since round 8, and
@@ -24,3 +25,7 @@ Done when one cadence is taught and a test ties it to the query that enforces it
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-24T20:39Z open→doing — claimed by claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)
+
+## comments
+- 2026-12-24T20:33Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] RULED (Jon, 2026-12-24, in session). Asked when a stale sweep is owed, with the suggestion of one sweep, just before the final sweep, against once per window or only over changed files. His words: 'one sweep just before the final is fine.'

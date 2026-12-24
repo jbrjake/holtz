@@ -258,13 +258,13 @@ Tell the user to `/clear`, and stop. After the clear:
 sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition resume
 ```
 
-Fix the sweep's findings in Step 10. Once they are fixed and the full suite is green, record the iteration:
+Fix the sweep's findings in Step 10. Once no CRITICAL and no `user_reachable` HIGH is open under this lens and the full suite is green, record the iteration:
 
 ```bash
 sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event iteration_complete --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=14 --field perspective={lens} --field items_resolved={resolved} --field items_remaining={remaining} --field test_count={tests} --field tests_passed=true
 ```
 
-`set complete perspective` needs two iterations for the lens, at least 120 s apart: after the first, sweep the lens again over what the fixes changed, fix what it finds, and record the second.
+`set complete perspective` needs two iterations for the lens, each after a sweep of its own. After the first, record `lens_sweep_started` again, sweep the lens over what the fixes changed, fix what it finds to the same line, and record the second.
 
 A lens passes clean when every CRITICAL and every `user_reachable` HIGH **filed under that lens** is resolved or deferred — findings under other lenses do not block it, and neither does a `fault_injected` HIGH under this one. Then complete it:
 
