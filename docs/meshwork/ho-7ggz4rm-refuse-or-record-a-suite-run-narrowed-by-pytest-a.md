@@ -10,6 +10,28 @@ docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f9-a-full-green-can-hide-a-failing-test
 status: open
 created: 2026-12-23T18:06Z
+handoff: | # 2026-12-24T02:14Z claude (f2ede077-1ebe-481a-b054-b895568764e4)
+  Next of the holes that let a run look finished when it is not. Not
+  started; the
+  body and postmortem F-section it links are the brief.
+  
+  The tree it starts from: sahjhan 0.29.1 is pinned, completing a lens
+  runs its
+  gates, and the Bash guard sees through `timeout`, `command`, `env -u`
+  and the
+  rest (`_RUNNERS` in `_sahjhan_bootstrap.py`). The courier for a suite
+  run is
+  `suite_courier.py`; the script is `verify_suite.py`.
+  
+  To put a test's run in the fix loop, use the `seeded_daemon` fixture and
+  `tests/seeded_plugin.py`. `sahjhan event state_transition` no longer
+  works.
+  
+  Use the repo's venv (`scripts/venv-run.sh`); a bare `python3` may be
+  another
+  project's.
+  
+  The tqdm transcripts expire around 2027-01-07.
 ---
 `PYTEST_ADDOPTS="-k test_ok" verify_suite.py --record --scope full` prints
 `PASS: suite green scope=full` in a repo whose other test fails (reproduced on
@@ -30,3 +52,4 @@ Done when a test sets `PYTEST_ADDOPTS` to skip a failing test and finds no plain
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-24T02:14Z handoff by claude (f2ede077-1ebe-481a-b054-b895568764e4)

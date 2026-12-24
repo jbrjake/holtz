@@ -42,3 +42,6 @@ seal should be told apart from one written before seals existed.
 
 ## log
 - 2026-12-24T01:35Z created
+
+## comments
+- 2026-12-24T02:14Z [claude (f2ede077-1ebe-481a-b054-b895568764e4)] For holtz when the answer arrives. test_lens_scoped_completion TestNonVacuity reads a run ledger under a second config and stops working once run ledgers are sealed; it needs a ledger made under that config. The Bash guard now refuses a call on another config (ho-qexs1wn), but it reads command lines only: a Python script that calls sahjhan is out of its sight, so the seal is still wanted.

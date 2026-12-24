@@ -75,7 +75,7 @@ class TestSahjhanAllowlist:
         """Flags before the subcommand should be skipped; status is allowed."""
         event = {
             "tool_name": "Bash",
-            "tool_input": {"command": "sahjhan --config-dir /some/path status"},
+            "tool_input": {"command": f"sahjhan --config-dir {REPO_ROOT}/enforcement status"},
             "cwd": REPO_ROOT,
         }
         output = _run_hook(event)

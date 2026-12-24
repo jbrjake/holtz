@@ -1,7 +1,7 @@
 ---
 id: ho-qexs1wn
 title: Refuse a sahjhan call that names another config directory
-status: open
+status: done
 category: fixes
 parent: ho-zbavnmz
 discovered-from: ho-t3xyg02
@@ -38,3 +38,8 @@ it refused, and with each taught form and finds it allowed.
 
 ## log
 - 2026-12-24T01:35Z created
+- 2026-12-24T02:11Z open→doing — claimed by claude (f2ede077-1ebe-481a-b054-b895568764e4)
+- 2026-12-24T02:14Z doing→done — verify exit 0 @ da02066+9
+
+## comments
+- 2026-12-24T02:11Z [claude (f2ede077-1ebe-481a-b054-b895568764e4)] The body says a call with no --config-dir keeps its behaviour. That is wrong: the engine defaults to ./enforcement, so the same call from a subdirectory holding an edited copy takes the copy (run on 0.29.1: recon -> fix_loop, exit 0). The rule is about the config the call would use, spelled or not. CLAUDE_PLUGIN_ROOT set on the line is the same act: the suite gates run verify_suite.py from there. The rule applies where there is an audit; sahjhan in another project is not holtz to police.

@@ -117,6 +117,42 @@ _PLUGIN_ROOT = os.environ.get(
 
 _VALUE_FLAGS = {"--config-dir", "--data-dir", "-c"}
 
+# Commands that run their operand: what follows one is still the command being
+# run. Each maps to the options of its own that take the next word, lowercased
+# as `_extract_sahjhan_subcmd` reads them, and the number of words it takes
+# before its operand.
+_RUNNERS: dict[str, tuple[frozenset[str], int]] = {
+    "arch": (frozenset({"-arch", "-e", "-d"}), 0),
+    "caffeinate": (frozenset({"-t", "-w"}), 0),
+    "command": (frozenset(), 0),
+    "doas": (frozenset({"-u", "-c"}), 0),
+    "env": (frozenset({"-u", "--unset", "-c", "--chdir", "-p"}), 0),
+    "exec": (frozenset({"-a"}), 0),
+    "gtimeout": (frozenset({"-k", "--kill-after", "-s", "--signal"}), 1),
+    "ionice": (frozenset({"-c", "-n", "-p"}), 0),
+    "nice": (frozenset({"-n", "--adjustment"}), 0),
+    "nohup": (frozenset(), 0),
+    "setsid": (frozenset(), 0),
+    "stdbuf": (frozenset({"-i", "-o", "-e"}), 0),
+    "sudo": (frozenset({"-u", "-g", "-h", "-p", "-c", "-d", "-r", "-t"}), 0),
+    "time": (frozenset({"-f", "-o"}), 0),
+    "timeout": (frozenset({"-k", "--kill-after", "-s", "--signal"}), 1),
+    "xargs": (frozenset({"-n", "-i", "-p", "-l", "-s", "-d", "-e", "-a", "-j", "-r"}), 0),
+}
+
+
+def _past_runner(tokens: list[str], idx: int) -> int:
+    """Where the operand of the runner at ``idx`` starts, or past the end."""
+    runner = tokens[idx].rsplit("/", 1)[-1]
+    value_flags, operands = _RUNNERS[runner]
+    idx += 1
+    while idx < len(tokens) and tokens[idx].startswith("-"):
+        flag = tokens[idx]
+        if runner == "command" and flag == "-v":
+            return len(tokens)  # `command -v x` looks x up and runs nothing
+        idx += 2 if flag in value_flags else 1
+    return idx + operands
+
 
 # Interpreter → inline-code flags. These are the ONLY invocations whose
 # executable content can be inspected on the command line (the flag takes
@@ -390,7 +426,8 @@ def _out_of_tree_script_block(
 def _extract_sahjhan_subcmd(segment: str) -> tuple[str, str] | None:
     """Extract the sahjhan subcommand from a shell command segment.
 
-    Skips leading wrappers (nohup, env) and flags (--config-dir X).
+    Skips the commands that only run their operand (`_RUNNERS`), environment
+    assignments, and flags (--config-dir X).
     Returns (subcommand, sub_subcommand) or None if not a sahjhan command.
     """
     # Strip shell redirections and trailing & for backgrounding.
@@ -406,10 +443,14 @@ def _extract_sahjhan_subcmd(segment: str) -> tuple[str, str] | None:
     if not tokens:
         return None
 
-    # Skip leading wrappers (nohup, env, `!`) and env var assignments (FOO=bar)
+    # Skip runners, `!` and env var assignments (FOO=bar). A runner left out of
+    # `_RUNNERS` takes everything behind it past this guard: `timeout 5 sahjhan
+    # event quiz_exhausted_resolved` once read as "not a sahjhan command".
     idx = 0
     while idx < len(tokens):
-        if tokens[idx] in ("nohup", "env", "!"):
+        if tokens[idx].rsplit("/", 1)[-1] in _RUNNERS:
+            idx = _past_runner(tokens, idx)
+        elif tokens[idx] == "!":
             # `!` is bash's pipeline negation: `! sahjhan …` RUNS sahjhan and
             # inverts the exit status. Skipping it here is not cosmetic — while
             # implementing #81 the guard was observed to allow
@@ -553,6 +594,69 @@ def _daemon_stop_permitted(cwd: str) -> tuple[bool, str]:
     return False, f"(audit state '{state}')"
 
 
+_OWN_CONFIG_FLAG = '--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"'
+
+
+def _own_config_dir(cwd: str) -> str:
+    """The config every hook reads this project's audit with."""
+    try:
+        from _common import resolve_config_dir  # noqa: PLC0415
+    except ImportError:
+        return os.path.join(_PLUGIN_ROOT, "enforcement")
+    return str(resolve_config_dir(cwd)[0])
+
+
+def _foreign_config(segment: str, cwd: str, moved: bool) -> str | None:
+    """The config a sahjhan call would use, when it is not the audit's own.
+
+    The engine takes ``--config-dir`` in any position and defaults to
+    ``./enforcement``. A run ledger carries no config seal, so a call under a
+    copy with the gates taken out moves the real run.
+
+    ``moved`` says the line changes directory first, so a relative path, the
+    default included, names a place this guard does not know. That and a value
+    only the shell can expand are answered as foreign: the call can always name
+    the audit's config outright.
+    """
+    words = shell_words(segment)
+    start = next(
+        (i for i, w in enumerate(words) if w.lstrip("!\\").rsplit("/", 1)[-1].lower() == "sahjhan"),
+        len(words),
+    )
+    moved = moved or any(
+        w in ("-C", "--chdir") or w.startswith("--chdir=") for w in words[:start]
+    )
+    named = None
+    for i, word in enumerate(words[start + 1:], start + 1):
+        if word == "--config-dir":
+            named = words[i + 1] if i + 1 < len(words) else ""
+        elif word.startswith("--config-dir="):
+            named = word.split("=", 1)[1]
+
+    path = os.path.expanduser(_expand_script_path("enforcement" if named is None else named))
+    if "$" in path or "`" in path or (moved and not os.path.isabs(path)):
+        return named or "the default, ./enforcement"
+    path = os.path.join(cwd, path)
+    if os.path.realpath(path) == os.path.realpath(_own_config_dir(cwd)):
+        return None
+    if named is None and not os.path.isfile(os.path.join(path, "protocol.toml")):
+        return None  # nothing there: the engine refuses the call itself
+    return named or path
+
+
+def _foreign_plugin_root(segment: str) -> str | None:
+    """A ``CLAUDE_PLUGIN_ROOT=`` on the line that is not this plugin.
+
+    The suite gates run `verify_suite.py` from there.
+    """
+    for word in shell_words(segment):
+        if word.startswith("CLAUDE_PLUGIN_ROOT="):
+            value = _expand_script_path(word.split("=", 1)[1])
+            if os.path.realpath(value) != os.path.realpath(_PLUGIN_ROOT):
+                return word
+    return None
+
+
 def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
     """Check if a Bash command invokes a blocked sahjhan subcommand.
 
@@ -568,7 +672,15 @@ def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
     through is not closed either, which is why segmentation is
     ``_shell_norm``'s too and not this function's own regex.
     """
+    # Holtz answers for the config of its own audit. sahjhan run in a project
+    # that has none is somebody else's protocol. Undecidable counts as an audit.
+    data_dir = _audit_data_dir(cwd)
+    audited = data_dir is None or os.path.isdir(data_dir)
+    moved = False
+    foreign_root = None
     for seg in shell_segments(command):
+        foreign_root = foreign_root or _foreign_plugin_root(seg)
+        moved = moved or shell_words(seg)[:1] in (["cd"], ["pushd"], ["popd"])
         result = _extract_sahjhan_subcmd(seg)
         if result is None:
             # Not a sahjhan command — allow
@@ -630,6 +742,15 @@ def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
                 f"BLOCKED: 'sahjhan {subcmd} {sub_subcmd}' is not permitted. "
                 f"'{subcmd}' is allowed but '{sub_subcmd}' is blocked."
             )
+
+        if audited:
+            foreign = foreign_root or _foreign_config(seg, cwd, moved)
+            if foreign:
+                return (
+                    f"BLOCKED: this sahjhan call would run on {foreign}, not on "
+                    "the config this audit runs on. Name the audit's own:\n"
+                    f"sahjhan {_OWN_CONFIG_FLAG} {subcmd} …"
+                )
 
     return None
 
