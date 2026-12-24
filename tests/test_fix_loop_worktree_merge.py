@@ -1,6 +1,6 @@
 """The fix loop's taught sequence, executed rather than described.
 
-`phase-fix-loop.md` now tells each fix subagent to commit in its own worktree,
+`fixer-brief.md` tells each fix subagent to commit in its own worktree,
 rebase onto the orchestrator's branch, and only then record `suite_green`; the
 orchestrator fast-forwards. The whole design rests on one identity: **the tree
 the subagent proved is byte-for-byte the tree that lands on the branch.** If it
@@ -78,17 +78,17 @@ def project(tmp_path):
     return {"root": root, "worktree": worktree}
 
 
-PHASE_FIX_LOOP = os.path.join(
-    REPO_ROOT, "skills", "holtz", "references", "phase-fix-loop.md"
+FIXER_BRIEF = os.path.join(
+    REPO_ROOT, "skills", "holtz", "references", "fixer-brief.md"
 )
 
 
 def _taught_start() -> tuple[int, str]:
-    """Where Step A's step 0 begins in the file, and the commands it teaches."""
-    with open(PHASE_FIX_LOOP, encoding="utf-8") as fh:
+    """Where step 0 begins in the brief, and the commands it teaches."""
+    with open(FIXER_BRIEF, encoding="utf-8") as fh:
         text = fh.read()
     step = re.search(r"^0\. [^\n]*\n\s+```bash\n(.*?)^\s+```", text, re.M | re.S)
-    assert step, "phase-fix-loop.md teaches a fixer no step 0"
+    assert step, "fixer-brief.md teaches no step 0"
     return step.start(), textwrap.dedent(step.group(1)).replace("<branch>", "audited")
 
 
@@ -162,9 +162,9 @@ def test_the_taught_start_keeps_uncommitted_work(project, cut_from):
 def test_the_start_is_taught_before_anything_else_a_fixer_does():
     """A fixer that reads first has read the wrong branch's code."""
     at, _commands = _taught_start()
-    with open(PHASE_FIX_LOOP, encoding="utf-8") as fh:
+    with open(FIXER_BRIEF, encoding="utf-8") as fh:
         text = fh.read()
-    sequence = text.index("The subagent runs the enforced TDD sequence itself")
+    sequence = text.index("## Steps")
     first = text.index("event fix_start", sequence)
 
     assert sequence < at < first

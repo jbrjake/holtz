@@ -13,7 +13,7 @@ The `fix_loop_start` transition will not pass without this event.
 
 1. Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition fix_loop_start` → you are now in `awaiting_clear`.
 2. Tell the user to `/clear`. The turn stops; the daemon survives (it holds the session key). This is a context reset, **not** a stopping point — the run resumes after the clear.
-3. After `/clear`, Claude Code fires a `SessionStart` that records the `context_reset` event, and the primer re-injects state on your next turn. **Re-read [references/step-10-fix-loop.md](references/step-10-fix-loop.md)** (your context was wiped) and the worklist from disk.
+3. After `/clear`, Claude Code fires a `SessionStart` that records the `context_reset` event, and the primer re-injects state on your next turn. **Re-read [references/step-10-fix-loop.md](references/step-10-fix-loop.md)** (your context was wiped), `docs/holtz/HANDOFF.md` and the worklist from disk. [window-handoff.md](window-handoff.md) says what the handoff holds.
 4. Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition resume` → now you are in `fix_loop`.
 
 The `resume` gate requires a `context_reset` whose provenance is a real reset — `/clear`, a compaction, or a brand-new session. Nothing else can write one: it is not produced by sending a message, and a `--resume`/`--continue`/`/branch` session does not count, because those carry the old context forward. Talking your way past this gate is not available; the only way through is an actual reset (#79).
@@ -42,45 +42,16 @@ Fixes are **delegated to subagents; the orchestrator merges and records.** You (
 ```bash
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py by-cause
 ```
-Findings caused by the same fix commit go to **one** subagent, ahead of the rest of the punchlist. Give it the whole group, the commit, and the instruction to replace what that commit built rather than patch it. It writes a failing test for each finding, records steps 1, 3, 6 and 8 once per finding, and names every id in its one commit. Run step 12 once per id.
+Findings caused by the same fix commit go to **one** subagent, ahead of the rest of the punchlist. Give it the whole group, the commit, and the instruction to replace what that commit built rather than patch it. Run step 12 once per id.
 
 Take the other findings in punchlist order, up to three subagents in flight:
 
 **Step A — Dispatch the fix subagents (investigate + author + verify, each in its own worktree).**
-Launch up to **3** Agent subagents at once, one finding or one group each, with `isolation: "worktree"`. Give each: the finding (ID, description, location, category, Discovery Chain), which triage path it falls under (see [references/step-10-fix-loop.md](references/step-10-fix-loop.md)), the instruction to work **only** what it was given, the name of the branch you merge onto (`git rev-parse --abbrev-ref HEAD`), and `$CLAUDE_PLUGIN_ROOT` so it can invoke Sahjhan.
+Launch up to **3** Agent subagents at once, one finding or one group each, with `isolation: "worktree"`. Give each: the finding (ID, description, location, category, Discovery Chain), which triage path it falls under (see [references/step-10-fix-loop.md](references/step-10-fix-loop.md)), the instruction to work **only** what it was given, the name of the branch you merge onto (`git rev-parse --abbrev-ref HEAD`), the run number, and `$CLAUDE_PLUGIN_ROOT` so it can invoke Sahjhan.
 
 **Model routing:** `model: "sonnet"` for a test that can't fail, or a fix confined to one file. Everything else → `model: "opus"`.
 
-The subagent runs the enforced TDD sequence itself, in its worktree:
-
-0. **Before you read any code,** put your worktree on the branch you were given:
-   ```bash
-   git reset --keep <branch>
-   git diff --stat --exit-code <branch>
-   ```
-   The second line prints nothing when the worktree holds that branch's code. If either line fails, record nothing and return what it printed.
-
-1. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event fix_start --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN`
-2. Write a failing test that reproduces the finding. Run it. Confirm it FAILS. (Files under `tests/**` are exempt from the pre-edit gate, so this write is allowed.)
-3. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_failed_before_fix --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN --field test_name=...` — alone on its own Bash line; chaining records nothing.
-4. Write the fix. (The pre-edit hook now allows the source edit because step 3 is on the ledger.) Run the failing test. Confirm it PASSES.
-5. Run blast radius: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py --graph docs/holtz/impact-graph.json blast_radius <node> --depth 2`. If it reports no such node, query one it names, or add yours with `add_node` and run it again.
-6. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event blast_radius --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id=BH-NNN --field target_node=<node> --field depth=2 --field affected_count=N`
-7. Write ≥1 edge-case hardening test. Run it. Confirm it passes.
-8. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event hardening_complete --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id=BH-NNN --field edge_cases_tested=N --field tests_added=N`
-9. **Once nothing else will touch the tree,** commit your worktree and rebase it onto the branch you were given:
-   ```bash
-   git add <each file you changed for this finding>
-   git commit -m "fix(<scope>): <desc>" -m "BH-NNN"
-   git rebase <branch>
-   ```
-   Stage by name only the test and source files you wrote for this finding. Commit exactly once. If the rebase conflicts, run `git rebase --abort`, record nothing, and return the conflicting paths — the finding goes back out, it does not get merged.
-
-10. **Last, after the rebase:** `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/verify_suite.py --record --scope affected` — runs the tests covering your change (widens to full if it can't prove the subset), records `suite_green` for this tree. Red records nothing.
-
-   Ordering is load-bearing: the green is bound to a hash of the working tree, so **any** later edit — the hardening test above especially — invalidates it, and the orchestrator's step 11 would then reject a fix that is perfectly good. The rebase moves the tree too, which is why it comes first. Record after the last write, not before.
-
-   **Run it alone on its own Bash line.** Chaining anything before or after it (`&&`, `;`, `|`) records nothing. It is recorded when its result says `suite_green recorded`. A green run with no `suite_green` at step 11 is almost always this.
+Tell it: "Read `${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/fixer-brief.md` and follow it." The [brief](fixer-brief.md) takes it from step 0, putting its worktree on your branch, to step 10, recording the suite. Do not restate its steps in the prompt.
 
 The subagent returns a **compact result**, not artifacts to apply: root cause + confidence (`bug/*` needs HIGH confidence before any fix), the blast-radius node, the test name(s), the suite pass-count, and its worktree's branch. The edits, the commit and the ledger events are already on disk — that is the whole point. The subagent runs **no** `transition`; those are yours. Its one exception is the pending-commit block: a subagent whose `git commit` is refused for an unregistered earlier commit registers that commit itself, from its own worktree, with `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition fix_commit BH-NNN`.
 
@@ -91,18 +62,18 @@ If the subagent cannot reach HIGH confidence, it records nothing, leaves the tre
 11. **Merge, then validate — read the evidence, don't redo it.** `git merge --ff-only <worktree-branch>`.
 
     A refusal means the subagent's rebase is stale. Send it back to its worktree for this rework path, and retry the merge when it returns:
-    - **Rebase again** — step 9's rebase, onto the branch as it stands now; no second commit. A conflict ends as step 9 says.
-    - **Then record again** — step 10, alone on its own Bash line.
+    - **Rebase again** — the brief's step 9 rebase, onto the branch as it stands now; no second commit. A conflict ends as the brief's step 9 says.
+    - **Then record again** — the brief's step 10, alone on its own Bash line.
     - **Then return** its compact result.
 
     Then `python3 ${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/verify_suite.py --check --scope affected` exits 0 only if a `suite_green` names *this exact tree*, and the ledger must show this finding's `test_failed_before_fix` and `hardening_complete` (`sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" status`).
-    - `--check` prints `no suite_green for this working tree`: send the subagent back to record again (step 10), then retry this step.
+    - `--check` prints `no suite_green for this working tree`: send the subagent back to record again (the brief's step 10), then retry this step.
     - Either event missing from the ledger, or a record that comes back red: the fix is not real. Send it back or defer; do not record it.
 
 12. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition fix_commit BH-NNN` — the item id is **positional** (`item_id=BH-NNN` also works); the CLI rejects `--item-id`. Its suite gate re-reads the same `suite_green` step 11 did: the tree hash names content, and a fast-forward merge does not change content, so no second run is needed. **This transition auto-records the `finding_resolved` event for BH-NNN** (id from the arg, commit hash from `HEAD`, run context inherited from the ledger). That resolution event — not the transition itself — is what marks the finding resolved for STATUS.md / PUNCHLIST.md "Resolved" counts and every downstream gate (`pattern_check`, `set complete perspective`, `converge`). You do **not** record `finding_resolved` by hand; one command does both. (Emitted by sahjhan ≥ 0.18.0; the pin is enforced by `scripts/check_sahjhan_pin.py`.)
 13. Move to the next finished subagent.
 
-Merge and record **one subagent at a time** — the ledger is a single hash chain, so the transitions stay linear. The subagents run concurrently: each holds its own worktree, so its tree hash is its own, and each is gated by the **same** TDD pre-edit hook you are, keyed on the actor that recorded the failing test. A subagent cannot write its fix (step 4) before recording `test_failed_before_fix` (step 3), and a sibling's failing test does not authorise it. Its `suite_green` is bound to a tree hash rather than to its word — that pair is what lets you merge on a ledger read instead of a second suite run.
+Merge and record **one subagent at a time** — the ledger is a single hash chain, so the transitions stay linear. The subagents run concurrently: each holds its own worktree, so its tree hash is its own, and each is gated by the **same** TDD pre-edit hook you are, keyed on the actor that recorded the failing test. A subagent cannot write its fix before recording `test_failed_before_fix`, and a sibling's failing test does not authorise it. Its `suite_green` is bound to a tree hash rather than to its word — that pair is what lets you merge on a ledger read instead of a second suite run.
 
 #### Fix Loop Output Rules
 

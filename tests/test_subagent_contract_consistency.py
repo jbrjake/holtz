@@ -30,6 +30,7 @@ SKILL_DIR = REPO_ROOT / "skills" / "holtz"
 _CONTRACT_FILES = [
     SKILL_DIR / "SKILL.md",
     SKILL_DIR / "references" / "phase-fix-loop.md",
+    SKILL_DIR / "references" / "fixer-brief.md",
     SKILL_DIR / "references" / "step-10-fix-loop.md",
 ]
 
@@ -63,7 +64,7 @@ _SHIPPED_CONTRACT: dict[str, dict[str, str]] = {
     },
     "who commits": {
         "SKILL.md": "commits once in its own worktree",
-        "phase-fix-loop.md": "commit exactly once",
+        "fixer-brief.md": "commit exactly once",
         "step-10-fix-loop.md": "commits once in its own worktree",
     },
 }
@@ -117,7 +118,7 @@ def test_phase_fix_loop_affirms_in_tree_tdd() -> None:
     enforced tree and records test_failed_before_fix, gated by the pre-edit
     hook. This is the counterpart to the forbidden-phrase check: the doc cannot
     silently revert to artifact-only without also dropping these affirmations."""
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     lowered = text.lower()
     assert "enforced worktree" in lowered, (
         "phase-fix-loop.md must say the subagent works in an enforced worktree — "
@@ -141,7 +142,7 @@ def test_orchestrator_keeps_the_merge_and_the_transition() -> None:
     merge writes a merge commit whose tree is not the tree the subagent proved,
     and `fix_commit`'s suite gate would then find no green naming it.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "fix_commit" in text
     assert "git merge --ff-only" in text, (
         "the orchestrator must fast-forward; a merge commit invents a tree no "
@@ -190,7 +191,7 @@ def test_the_subagent_is_told_to_commit_exactly_once() -> None:
     instruction after item 43 gave the block a reachable escape: registering an
     earlier commit is the way *out* of the block, not a licence to plan on two.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "Commit exactly once" in text
     assert "git rebase --abort" in text, (
         "a conflicted rebase needs a stated way out that is not a second commit"
@@ -211,7 +212,7 @@ def test_the_subagent_is_taught_the_escape_from_its_own_commit_block() -> None:
     "the transitions are the orchestrator's", and a document that dropped that
     to make room would license a subagent to drive the loop.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
 
     assert "runs **no** `transition`; those are yours" in text, (
         "the normal path must still reserve transitions to the orchestrator"
@@ -237,7 +238,7 @@ def test_per_item_procedure_couples_fix_commit_to_resolution() -> None:
     must say so, so it can't drift back to a commit+transition that resolves
     nothing.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "finding_resolved" in text, (
         "phase-fix-loop.md must explain that fix_commit records finding_resolved."
     )
@@ -248,12 +249,19 @@ def test_per_item_procedure_couples_fix_commit_to_resolution() -> None:
     )
 
 
+def _fix_loop_text() -> str:
+    """The fix loop as it is carried out: phase-fix-loop.md with the fixer's brief
+    where Step A hands it over."""
+    references = SKILL_DIR / "references"
+    loop = (references / "phase-fix-loop.md").read_text(encoding="utf-8")
+    brief = (references / "fixer-brief.md").read_text(encoding="utf-8")
+    handed_over = "/skills/holtz/references/fixer-brief.md` and follow it."
+    assert loop.count(handed_over) == 1, "Step A no longer hands a fixer its brief"
+    return loop.replace(handed_over, f"{handed_over}\n\n{brief}\n")
+
+
 def _fix_loop_lines() -> list[str]:
-    return (
-        (SKILL_DIR / "references" / "phase-fix-loop.md")
-        .read_text(encoding="utf-8")
-        .splitlines()
-    )
+    return _fix_loop_text().splitlines()
 
 
 def _step_11_lines() -> list[str]:
@@ -311,7 +319,7 @@ def test_a_stale_green_is_sent_back_to_record_not_called_unreal() -> None:
 
 def test_the_subagent_stages_its_paths_by_name() -> None:
     """W30 / item 23, V4: `git add -A` rides whatever else is in the worktree."""
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "git add -A" not in text
     lines = _fix_loop_lines()
     commit = _the_one_line(lines, "git commit -m")
@@ -649,7 +657,7 @@ def test_the_taught_per_fix_scope_is_the_one_fix_commit_gates_on() -> None:
     scope = _re.search(r"--scope\s+(\w+)", checks[0])
     assert scope, f"fix_commit's suite gate names no scope: {checks[0]}"
 
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert f"--record --scope {scope.group(1)}" in text, (
         f"`fix_commit` checks `--scope {scope.group(1)}`, but phase-fix-loop.md "
         f"does not teach recording at that scope — the gate would find no green "

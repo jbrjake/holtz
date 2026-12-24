@@ -288,6 +288,7 @@ docs/holtz/
 ├── LIVING-PUNCHLIST.md       # Cross-run vulnerability model
 ├── patterns-brief.md         # Compact pattern summary
 ├── STATUS.md                 # Current run state (rendered by Sahjhan)
+├── HANDOFF.md                # What the next context needs after /clear (rendered by Sahjhan)
 ├── PUNCHLIST.md              # Current run findings (rendered by Sahjhan)
 ├── PUNCHLIST-ARCHIVE.md      # Closed findings (rendered by Sahjhan)
 ├── DEFERRED.md               # Deferred findings (rendered by Sahjhan)
@@ -296,7 +297,7 @@ docs/holtz/
 └── archive/                  # Historical runs (JSONL ledgers)
 ```
 
-The five rendered files above are **read-only** — produced from the Sahjhan ledger, and direct writes are blocked. `MERGE-REPORT.md` is the merge agent's own judgment-based analysis, so it is written by hand and deliberately not guarded.
+The six rendered files above are **read-only** — produced from the Sahjhan ledger, and direct writes are blocked. `MERGE-REPORT.md` is the merge agent's own judgment-based analysis, so it is written by hand and deliberately not guarded.
 
 ---
 

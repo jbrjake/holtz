@@ -743,6 +743,22 @@ fields = [
 [[events.fix_start.producers]]
 id = "agent:cli"
 
+# The part of a handoff the ledger cannot know: a design choice, a known limit.
+# One line, because HANDOFF.md is reread at every `/clear` and tqdm run 2's own
+# handoffs grew to 100,000 characters.
+[events.decision]
+description = "A decision or known limit the next window needs, in one line"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    { name = "text", type = "string", pattern = "^\\S.{0,299}$" },
+]
+
+[[events.decision.producers]]
+id = "agent:cli"
+
 [events.reference_read]
 description = "A reference file was read before entering a gated phase"
 attestation = "agent"

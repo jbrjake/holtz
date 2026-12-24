@@ -249,7 +249,7 @@ def _registered_resolutions(cwd: str) -> Resolutions | None:
 
 #: How `fix_commit`'s own gate identifies the commit it is registering:
 #: ``git log -1 --format=%B | grep -q '{{item_id}}'``. `%B` and not `%s`
-#: because `phase-fix-loop.md` passes the item id as a *second* ``-m``, so it
+#: because `fixer-brief.md` passes the item id as a *second* ``-m``, so it
 #: is in the body; the trailing ``--`` because a charged hash is a bare
 #: revision and a file of the same name would otherwise make git ambiguous.
 _MESSAGE_ARGV = ("git", "log", "-1", "--format=%B")
@@ -290,7 +290,7 @@ def _rewritten_charges(
     """Charges whose commit names a finding the ledger resolved (item 50).
 
     The tracker charges the hash `git commit` printed; the ledger stamps the
-    hash at `HEAD` when the transition ran. `phase-fix-loop.md` puts a
+    hash at `HEAD` when the transition ran. `fixer-brief.md` puts a
     `git rebase` between those two moments — and in a three-wide loop the first
     subagent's merge moves the branch, so subagents 2 and 3 rebase every round —
     which makes them different strings for one commit. What the rewrite does not

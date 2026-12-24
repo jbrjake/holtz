@@ -307,7 +307,7 @@ intent = "every fault_injected finding must be hardened or deferred"
 # it, whoever asks.
 # Item 50: the `id` column is the second consumer. The pending-commit discharge
 # matches a charge against `commit_hash`, and a rewrite — `git rebase`, which
-# `phase-fix-loop.md` prescribes, or `git commit --amend` — moves that hash
+# `fixer-brief.md` prescribes, or `git commit --amend` — moves that hash
 # after the tracker charged it. The finding id is what the rewrite preserves,
 # because the message does; `fix_commit`'s gate already requires the registered
 # commit's `%B` to carry it. So the two columns are the two ends of one match

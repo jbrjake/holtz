@@ -994,6 +994,8 @@ _RUNBOOK_FILES = (
     "phase-merge.md",
     "phase-finalize.md",
     "step-10-fix-loop.md",
+    "fixer-brief.md",
+    "window-handoff.md",
 )
 
 

@@ -67,6 +67,7 @@ MANAGED_DOCS = [
     "docs/holtz/PUNCHLIST-ARCHIVE.md",
     "docs/holtz/DEFERRED.md",
     "docs/holtz/SUMMARY.md",
+    "docs/holtz/HANDOFF.md",
 ]
 
 # Issue #33: The .sahjhan data directory contains enforcement state (cache,

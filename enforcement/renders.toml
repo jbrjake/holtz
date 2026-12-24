@@ -16,6 +16,21 @@ trigger = "on_event"
 event_types = ["finding", "finding_resolved", "finding_deferred"]
 ledger_template = "run"
 
+# What the next context reads after a `/clear`. Rendered on a transition because a
+# window ends at one, and on a decision so the agent sees it land.
+[[renders]]
+target = "HANDOFF.md"
+template = "templates/handoff.md.tera"
+trigger = "on_transition"
+ledger_template = "run"
+
+[[renders]]
+target = "HANDOFF.md"
+template = "templates/handoff.md.tera"
+trigger = "on_event"
+event_types = ["decision"]
+ledger_template = "run"
+
 [[renders]]
 target = "PUNCHLIST.md"
 template = "templates/punchlist.md.tera"

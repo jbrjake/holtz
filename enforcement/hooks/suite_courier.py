@@ -25,7 +25,7 @@ the command succeeded, and the script says it saw green. Neither is something
 the agent can produce by asking.
 
 The command must also be a single shell segment matching the invocation
-`phase-fix-loop.md` prescribes, so there is no `echo 'SUITE-GREEN: …'` and no
+`fixer-brief.md` prescribes, so there is no `echo 'SUITE-GREEN: …'` and no
 work chained around a real run.
 
 The marker is only as good as the script that printed it, so three more checks

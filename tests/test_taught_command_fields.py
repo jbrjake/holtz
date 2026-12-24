@@ -31,7 +31,7 @@ import taught_commands as tc  # noqa: E402
 
 pytestmark = pytest.mark.contract
 
-#: The full-field form `phase-fix-loop.md` step 3 and `hooks.toml`'s TDD block
+#: The full-field form `fixer-brief.md` step 3 and `hooks.toml`'s TDD block
 #: message both teach. Spelled once here so a test cannot drift from the file.
 _TDD_RECORD = (
     "sahjhan event test_failed_before_fix "
@@ -128,7 +128,7 @@ class TestEveryTaughtFormIsRunnable:
     def test_the_taught_tdd_record_is_complete(self):
         command = next(
             c for c in tc.all_taught_commands()
-            if c.source.endswith("phase-fix-loop.md")
+            if c.source.endswith("fixer-brief.md")
             and c.event_type == "test_failed_before_fix"
         )
         assert tc.missing_fields(command) == set()
@@ -144,7 +144,7 @@ class TestEveryTaughtFormIsRunnable:
         """
         skill = next(
             c for c in tc.all_taught_commands()
-            if c.source.endswith("phase-fix-loop.md")
+            if c.source.endswith("fixer-brief.md")
             and c.event_type == "test_failed_before_fix"
         )
         message = next(
@@ -220,7 +220,7 @@ class TestTheEngineAgreesWithTheStaticCheck:
         assert result.returncode == 0, result.stdout + result.stderr
 
     def test_the_string_the_skill_file_teaches_runs(self, seeded_daemon):
-        """V3 — the exact line from `phase-fix-loop.md`, not a paraphrase.
+        """V3 — the exact line from `fixer-brief.md`, not a paraphrase.
 
         Taken from the file at test time and run against the binary. A test
         carrying its own copy of the command would go green while the file it
@@ -236,7 +236,7 @@ class TestTheEngineAgreesWithTheStaticCheck:
 
         taught = next(
             c for c in tc.all_taught_commands()
-            if c.source.endswith("phase-fix-loop.md")
+            if c.source.endswith("fixer-brief.md")
             and c.event_type == "test_failed_before_fix"
         )
         command = (
