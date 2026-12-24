@@ -194,16 +194,16 @@ class TestTheEngineAgreesWithTheStaticCheck:
             combined
         )
 
-    def test_the_full_form_is_accepted(self, real_daemon):
+    def test_the_full_form_is_accepted(self, seeded_daemon):
         """Non-vacuity: the difference is the fields, not the command."""
         from two_actors import TwoActors
 
-        actors = TwoActors(real_daemon)
+        actors = TwoActors(seeded_daemon)
         actors.bootstrap()
-        result = self._run(real_daemon, _TDD_RECORD)
+        result = self._run(seeded_daemon, _TDD_RECORD)
         assert result.returncode == 0, result.stdout + result.stderr
 
-    def test_the_string_the_skill_file_teaches_runs(self, real_daemon):
+    def test_the_string_the_skill_file_teaches_runs(self, seeded_daemon):
         """V3 — the exact line from `phase-fix-loop.md`, not a paraphrase.
 
         Taken from the file at test time and run against the binary. A test
@@ -215,7 +215,7 @@ class TestTheEngineAgreesWithTheStaticCheck:
         """
         from two_actors import TwoActors
 
-        actors = TwoActors(real_daemon)
+        actors = TwoActors(seeded_daemon)
         actors.bootstrap()
 
         taught = next(
@@ -232,7 +232,7 @@ class TestTheEngineAgreesWithTheStaticCheck:
         )
         assert "BH-NNN" not in command and "run=N" not in command, command
 
-        result = self._run(real_daemon, command)
+        result = self._run(seeded_daemon, command)
         assert result.returncode == 0, (
             f"the taught command still does not run:\n{command}\n"
             + result.stdout + result.stderr

@@ -36,7 +36,6 @@ import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(REPO_ROOT, "enforcement")
-HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
 from test_amplification_breaker import _named_query, _Run  # noqa: E402
@@ -68,8 +67,8 @@ _FILE_CMD = "sahjhan event finding --field id=BH-001"
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 def _answer(run, name, perspective=None):
@@ -109,8 +108,7 @@ def _enter(run, state):
     subject, and `test_fix_commit_caller_anchor` reaches `fix_loop` the same
     way for the same reason.
     """
-    run.sah("event", "state_transition", "--field", "from=fix_loop",
-            "--field", f"to={state}", "--field", "command=seeded")
+    run.enter(state)
 
 
 # ── The gate is scoped to the lens ───────────────────────────────────────────
@@ -346,7 +344,7 @@ class TestTheBlockPrintsAnEscape:
         assert _blocked_on(_lens_gate(run), LENS_CRITICAL)
 
         courier = subprocess.run(
-            [sys.executable, os.path.join(HOOKS_DIR, "theoretical_courier.py")],
+            [sys.executable, os.path.join(run.d["hooks_dir"], "theoretical_courier.py")],
             input=json.dumps({
                 "tool_name": "Bash",
                 "tool_input": {"command": _FILE_CMD},

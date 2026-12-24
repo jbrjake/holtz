@@ -33,9 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from git_env import scrubbed_env  # noqa: E402
 from hook_runner import run_hook  # noqa: E402
-
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
+from seeded_plugin import seed  # noqa: E402
 
 ORCHESTRATOR = ""
 
@@ -83,7 +81,7 @@ class TwoActors:
     def env(self, **overrides: str) -> dict[str, str]:
         return scrubbed_env(
             SAHJHAN_DAEMON_SOCKET=str(self.daemon["sock_path"]),
-            CLAUDE_PLUGIN_ROOT=REPO_ROOT,
+            CLAUDE_PLUGIN_ROOT=str(self.daemon["plugin_root"]),
             **overrides,
         )
 
@@ -106,7 +104,7 @@ class TwoActors:
 
     def hook(self, hook_name: str, event: dict) -> dict:
         return run_hook(
-            os.path.join(ENFORCEMENT_HOOKS_DIR, hook_name),
+            os.path.join(self.daemon["hooks_dir"], hook_name),
             {"cwd": self.project_root, **event},
             cwd=self.project_root,
             env=self.env(),
@@ -187,17 +185,12 @@ class TwoActors:
         `git rev-parse --short=7 HEAD`, so it names the commit the transition
         registered and is how the discharge finds the bucket holding it.
 
-        Recorded as events rather than driven through `sahjhan transition
-        fix_commit`, whose own gates (suite green, blast radius, hardening) are
-        a different subject and would have to be faked to get here.
+        Recorded as a seeded move and an event rather than driven through
+        `sahjhan transition fix_commit`, whose own gates (suite green, blast
+        radius, hardening) are a different subject and would have to be faked
+        to get here.
         """
-        self.sahjhan(
-            "event", "state_transition",
-            "--field", "from=fix_loop", "--field", "to=fix_loop",
-            "--field", "command=fix_commit",
-            "--field", "run=1", "--field", "auditor=holtz",
-            "--field", "project=holtz",
-        )
+        self.sahjhan(*seed("fix_loop"))
         self.sahjhan(
             "event", "finding_resolved",
             "--field", "project=holtz", "--field", "run=1",

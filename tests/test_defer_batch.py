@@ -31,6 +31,9 @@ pytestmark = [pytest.mark.slow]
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(REPO_ROOT, "enforcement")
 sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "hooks"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 
 _COMMON = [
     "--field", "project=t", "--field", "run=1", "--field", "auditor=holtz",
@@ -72,18 +75,19 @@ def _binary():
 
 
 @pytest.fixture
-def loop(tmp_path):
+def loop(tmp_path, tmp_path_factory):
     """A ledger parked in `fix_loop`, plus helpers to fill and drive it.
 
-    Straight to the state under test with a `state_transition` event rather
-    than walking nine gated transitions, none of which is what this asserts.
+    Straight to the state under test through a seed rather than walking nine
+    gated transitions, none of which is what this asserts.
     """
     binary = _binary()
     root = str(tmp_path)
+    config_dir = str(make_seeded_plugin(tmp_path_factory.mktemp("plugin")) / "enforcement")
 
     def sah(*args, check=True):
         result = subprocess.run(
-            [binary, "--config-dir", CONFIG_DIR, *args],
+            [binary, "--config-dir", config_dir, *args],
             capture_output=True, text=True, cwd=root, timeout=60,
         )
         if check:
@@ -93,8 +97,7 @@ def loop(tmp_path):
         return result
 
     sah("init")
-    sah("event", "state_transition", "--field", "from=merge_done",
-        "--field", "to=fix_loop", "--field", "command=fix_loop_start")
+    sah(*seed("fix_loop"))
 
     def file_finding(finding_id, severity, description="a finding"):
         sah("event", "finding",

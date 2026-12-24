@@ -185,7 +185,7 @@ def worktree_cwd(tmp_path):
 
 
 @pytest.fixture
-def two_actors(real_daemon):
+def two_actors(seeded_daemon):
     """F2 — several fix actors sharing one real ledger, in the loop's order.
 
     Yields a bootstrapped :class:`two_actors.TwoActors`; see that module for
@@ -194,7 +194,7 @@ def two_actors(real_daemon):
     """
     from two_actors import TwoActors
 
-    actors = TwoActors(real_daemon)
+    actors = TwoActors(seeded_daemon)
     actors.bootstrap()
     return actors
 
@@ -216,17 +216,17 @@ def _write_sandbox_settings(project_root: str) -> None:
         json.dump({"sandbox": sandbox_settings(project_root)}, fh, indent=2)
 
 
-@pytest.fixture
-def real_daemon(monkeypatch):
-    """Start a real sahjhan daemon for integration tests.
+@contextlib.contextmanager
+def _running_daemon(plugin_root: Path):
+    """Start a real sahjhan daemon on ``plugin_root``'s config.
 
     Requires the sahjhan binary (downloaded via ensure_sahjhan).
     Skips if the binary is unavailable.
 
     Uses a short /tmp path as the project root to stay under macOS's
     104-char AF_UNIX socket limit.  Runs ``sahjhan init`` and
-    ``sahjhan daemon start`` with ``--config-dir`` pointing to this
-    repo's enforcement/ directory.
+    ``sahjhan daemon start`` with ``--config-dir`` pointing to
+    ``plugin_root``'s enforcement/ directory.
 
     Sets up the same boundary ``holtz-start`` does, because
     ``protocol.toml`` arms sahjhan's sandbox fuse: the socket lives outside
@@ -237,8 +237,10 @@ def real_daemon(monkeypatch):
     than a copy, so a change to what the fuse demands moves production and
     this fixture together.
 
-    Yields a dict with keys: binary, config_dir, project_root,
-    sahjhan_dir, sock_path, pid.
+    Yields a dict with keys: binary, plugin_root, config_dir, hooks_dir,
+    scripts_dir, project_root, sahjhan_dir, sock_path, pid, proc. The daemon
+    trusts a hook only from ``hooks_dir``, so that is where a test runs one
+    from.
     """
     sys.path.insert(0, str(Path(__file__).parent.parent / "enforcement" / "hooks"))
     from _resolve import ensure_sahjhan
@@ -247,7 +249,7 @@ def real_daemon(monkeypatch):
     if not binary:
         pytest.skip("sahjhan binary not available")
 
-    config_dir = str(Path(__file__).parent.parent / "enforcement")
+    config_dir = str(plugin_root / "enforcement")
 
     # Force /tmp (not $TMPDIR which resolves to /private/var/folders/... on
     # macOS) so the socket path stays under the 104-char AF_UNIX limit.
@@ -288,11 +290,12 @@ def real_daemon(monkeypatch):
     init_pid_file = os.path.join(sahjhan_dir, "daemon-init-pid")
     shutil.copy2(pid_file, init_pid_file)
 
-    monkeypatch.setenv("SAHJHAN_DAEMON_SOCKET", sock_path)
-
     yield {
         "binary": binary,
+        "plugin_root": str(plugin_root),
         "config_dir": config_dir,
+        "hooks_dir": os.path.join(config_dir, "hooks"),
+        "scripts_dir": os.path.join(config_dir, "scripts"),
         "project_root": project_root,
         "sahjhan_dir": sahjhan_dir,
         "sock_path": sock_path,
@@ -326,3 +329,28 @@ def real_daemon(monkeypatch):
             daemon_proc.kill()
     shutil.rmtree(project_root, ignore_errors=True)
     shutil.rmtree(socket_dir, ignore_errors=True)
+
+
+@pytest.fixture
+def real_daemon(monkeypatch):
+    """A real daemon on the shipped config. See :func:`_running_daemon`."""
+    with _running_daemon(REPO_ROOT) as daemon:
+        monkeypatch.setenv("SAHJHAN_DAEMON_SOCKET", daemon["sock_path"])
+        yield daemon
+
+
+@pytest.fixture
+def seeded_daemon(monkeypatch):
+    """A real daemon on a copy of the plugin that can be put in any state.
+
+    See :mod:`seeded_plugin` for what the copy adds, and why its hooks are the
+    ones to run.
+    """
+    from seeded_plugin import make_seeded_plugin
+
+    with (
+        tempfile.TemporaryDirectory(prefix="pl-", dir="/tmp") as parent,
+        _running_daemon(make_seeded_plugin(parent)) as daemon,
+    ):
+        monkeypatch.setenv("SAHJHAN_DAEMON_SOCKET", daemon["sock_path"])
+        yield daemon

@@ -37,6 +37,7 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
 import stale_sweep  # noqa: E402
 
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 from test_sahjhan_integration import run_enforcement_hook  # noqa: E402
 
 PLUGIN_COMMAND = (
@@ -100,18 +101,19 @@ def _binary():
 class _Board:
     """A git repo with a real ledger, and findings on it."""
 
-    def __init__(self, root):
+    def __init__(self, root, plugin_parent):
         self.binary = _binary()
         self.root = root
+        self.config_dir = str(make_seeded_plugin(plugin_parent) / "enforcement")
         subprocess.run(["git", "init", "-q", root], check=True, capture_output=True)
         subprocess.run(
-            [self.binary, "--config-dir", CONFIG_DIR, "init"],
+            [self.binary, "--config-dir", self.config_dir, "init"],
             cwd=root, capture_output=True, text=True, timeout=60, check=True,
         )
 
     def sah(self, *args, check=True):
         result = subprocess.run(
-            [self.binary, "--config-dir", CONFIG_DIR, *args],
+            [self.binary, "--config-dir", self.config_dir, *args],
             cwd=self.root, capture_output=True, text=True, timeout=60,
         )
         if check:
@@ -135,9 +137,7 @@ class _Board:
 
     def enter_fix_loop(self):
         """The state a sweep runs in, so real transitions are accepted."""
-        self.sah("event", "state_transition", "--field", "from=merge_done",
-                 "--field", "to=fix_loop", "--field", "command=start_fix_loop",
-                 "--field", "run=1", "--field", "auditor=holtz", "--field", "project=t")
+        self.sah(*seed("fix_loop"))
 
     def retire(self, finding_id):
         """Retire a finding the way Step 11b does — through the transition.
@@ -165,15 +165,13 @@ class _Board:
         sweep's window — and the `finding_resolved` the transition auto-emits,
         which is what legitimately takes its own finding off the board.
         """
-        self.sah("event", "state_transition", "--field", "from=fix_loop",
-                 "--field", "to=fix_loop", "--field", "command=fix_commit",
-                 "--field", "run=1", "--field", "auditor=holtz", "--field", "project=t")
+        self.sah(*seed("fix_loop"))
         self.resolve(finding_id)
 
 
 @pytest.fixture
-def board(tmp_path):
-    b = _Board(str(tmp_path))
+def board(tmp_path, tmp_path_factory):
+    b = _Board(str(tmp_path), tmp_path_factory.mktemp("plugin"))
     b.file("BH-001")
     return b
 
@@ -583,8 +581,8 @@ from test_amplification_breaker import _Run  # noqa: E402
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 def _sweeps_recorded(run) -> int:
@@ -611,8 +609,7 @@ class TestTheWindowEndToEnd:
         for finding_id in ("BH-001", "BH-002", "BH-003"):
             run.file(finding_id)
         run.defer("BH-002", reason="cant_reproduce")
-        run.sah("event", "state_transition", "--field", "from=fix_loop",
-                "--field", "to=fix_loop", "--field", "command=fix_commit")
+        run.enter("fix_loop")
         run.resolve("BH-003")
 
         run.sweep(present=["BH-001"], retired=["BH-002"])

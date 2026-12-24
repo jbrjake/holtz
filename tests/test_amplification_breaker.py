@@ -36,10 +36,9 @@ import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(REPO_ROOT, "enforcement")
-HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
-SCRIPTS_DIR = os.path.join(REPO_ROOT, "enforcement", "scripts")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
+from seeded_plugin import seed  # noqa: E402
 from test_pattern_round import BRIEF, _entry, _write  # noqa: E402
 
 pytestmark = [pytest.mark.slow, pytest.mark.integration]
@@ -74,7 +73,7 @@ def _named_query(name: str) -> str:
 class _Run:
     """A ledger in the fix loop, driven the way the skill files drive one."""
 
-    def __init__(self, real_daemon, run_number: int = 1):
+    def __init__(self, seeded_daemon, run_number: int = 1):
         """``run_number`` picks the ledger, so one daemon can hold two runs.
 
         V5 needs a diverging run and a converging run compared *in one test* —
@@ -83,8 +82,8 @@ class _Run:
         yields one daemon, so the second arm gets its own ledger here rather
         than its own daemon.
         """
-        self.d = real_daemon
-        self.root = real_daemon["project_root"]
+        self.d = seeded_daemon
+        self.root = seeded_daemon["project_root"]
         subprocess.run(["git", "init", "-q", self.root], check=True, capture_output=True)
         # A real run always has a HEAD: `fix_commit` and `merge_finding` both
         # stamp `commit_hash` from `git rev-parse --short=7 HEAD`, which exits
@@ -94,8 +93,7 @@ class _Run:
                      ["commit", "-q", "--allow-empty", "-m", "root"]):
             subprocess.run(["git", "-C", self.root, *args], check=True, capture_output=True)
         self.sah("ledger", "create", "--from", "run", str(run_number), "--activate")
-        self.sah("event", "state_transition", "--field", "from=merge_done",
-                 "--field", "to=fix_loop", "--field", "command=fix_loop_start")
+        self.enter("fix_loop")
         self._pat = 0
         # The pattern brief is a file in a shared project root, so two runs
         # writing PAT-001 over each other would have the second arm's rounds
@@ -117,6 +115,10 @@ class _Run:
         if check:
             assert result.returncode == 0, f"{args}\n{result.stdout}\n{result.stderr}"
         return result
+
+    def enter(self, state):
+        """Put the run in ``state`` through a seed, past the gates on the way."""
+        self.sah(*seed(state))
 
     def file(self, finding_id, severity="HIGH", pattern_id=None,
              reachability="user_reachable", perspective="component"):
@@ -151,7 +153,7 @@ class _Run:
         _write(self.root, BRIEF, "# Brief\n\n" + "".join(
             _entry(pat_id, 1) for pat_id in pat_ids))
 
-        script = os.path.join(SCRIPTS_DIR, "pattern_round.py")
+        script = os.path.join(self.d["scripts_dir"], "pattern_round.py")
         command = f"python3 {script} --record --siblings-found 0"
         env = {**os.environ, "SAHJHAN_DAEMON_SOCKET": self.d["sock_path"]}
         record = subprocess.run(
@@ -160,7 +162,7 @@ class _Run:
         )
         assert record.returncode == 0, f"{record.stdout}\n{record.stderr}"
         courier = subprocess.run(
-            [sys.executable, os.path.join(HOOKS_DIR, "pattern_courier.py")],
+            [sys.executable, os.path.join(self.d["hooks_dir"], "pattern_courier.py")],
             input=json.dumps({
                 "tool_name": "Bash",
                 "tool_input": {"command": command},
@@ -180,7 +182,7 @@ class _Run:
         restricted event. Defaults to sweeping whatever is open, which is what
         `--show` would tell the agent.
         """
-        script = os.path.join(SCRIPTS_DIR, "stale_sweep.py")
+        script = os.path.join(self.d["scripts_dir"], "stale_sweep.py")
         if not present and not retired:
             present = json.loads(self.sah(
                 "query",
@@ -203,7 +205,7 @@ class _Run:
         )
         assert record.returncode == 0, f"{record.stdout}\n{record.stderr}"
         courier = subprocess.run(
-            [sys.executable, os.path.join(HOOKS_DIR, "stale_sweep_courier.py")],
+            [sys.executable, os.path.join(self.d["hooks_dir"], "stale_sweep_courier.py")],
             input=json.dumps({
                 "tool_name": "Bash",
                 "tool_input": {"command": command},
@@ -223,8 +225,7 @@ class _Run:
         return self.answer("amplification_diverging") == "true"
 
     def enter_pattern_analysis(self):
-        self.sah("event", "state_transition", "--field", "from=fix_loop",
-                 "--field", "to=pattern_analysis", "--field", "command=pattern_check")
+        self.enter("pattern_analysis")
 
     def merge(self, finding_id, into, check=True):
         return self.sah("transition", "merge_finding", finding_id, into, check=check)
@@ -248,8 +249,8 @@ class _Run:
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 class TestTheMeasurement:
@@ -335,8 +336,7 @@ class TestTheMeasurement:
             run.file(f"BH-{n}02")
             run.resolve(f"BH-{n}01")
             run.round()
-        run.sah("event", "state_transition", "--field", "from=perspective_clean",
-                "--field", "to=fix_loop", "--field", "command=lens_rotate")
+        run.enter("fix_loop")
         run.file("BH-301")
         run.file("BH-302")
         run.resolve("BH-301")
@@ -738,7 +738,7 @@ class TestTheBreakerMeasuresWhatItsTitleSays:
             run.defer(f"{prefix}-{n}02")
             run.round()
 
-    def test_a_converging_run_and_a_diverging_run_read_differently(self, real_daemon):
+    def test_a_converging_run_and_a_diverging_run_read_differently(self, seeded_daemon):
         """Both drives in one test, so the comparison is the assertion.
 
         Two separate tests each asserting one value can both pass while the
@@ -749,11 +749,11 @@ class TestTheBreakerMeasuresWhatItsTitleSays:
         # constrains a finding id to `^B[HJ]-\d{3}$`, so those are the only two
         # available. They land in separate ledgers, so reuse would be safe —
         # distinct ids just make a failure readable.
-        diverging_run = _Run(real_daemon, run_number=1)
+        diverging_run = _Run(seeded_daemon, run_number=1)
         self._diverging(diverging_run, "BH")
         diverged = diverging_run.diverging()
 
-        converging_run = _Run(real_daemon, run_number=2)
+        converging_run = _Run(seeded_daemon, run_number=2)
         self._converging(converging_run, "BJ")
         converged = converging_run.diverging()
 

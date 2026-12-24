@@ -36,6 +36,14 @@ omit = [
     "*/site-packages/*",
 ]
 
+[tool.coverage.paths]
+# Tests that seed a protocol state run the hooks from a copy of `enforcement/`
+# (tests/seeded_plugin.py). Their lines count as the repo's.
+enforcement = [
+    "enforcement/",
+    "*/seeded-plugin/enforcement/",
+]
+
 [tool.coverage.report]
 # The report's population, named by repo-relative directory. The report runs
 # in the main pytest process, whose cwd is the repo root, so these resolve

@@ -38,8 +38,8 @@ CAP = 25
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 def _owed(run) -> bool:
