@@ -87,7 +87,8 @@ Read the reference file for your current Sahjhan state. Run `sahjhan status` to 
 | Sahjhan State | Phase | Steps | Reference File |
 |---|---|---|---|
 | `idle` / `recon` | Recon | 0-4 | [references/phase-recon.md](references/phase-recon.md) |
-| `audit` | Audit | 5-8 | [references/phase-audit.md](references/phase-audit.md) |
+| `audit`, no lens complete | Audit | 5-8 | [references/phase-audit.md](references/phase-audit.md) |
+| `audit`, a lens already complete (`sahjhan set status perspective`) | Fix Loop | 14 | [references/phase-fix-loop.md](references/phase-fix-loop.md) |
 | `merge_ready` / `merge_done` | Merge | 9 | [references/phase-merge.md](references/phase-merge.md) |
 | `fix_loop` / `awaiting_clear` / `pattern_analysis` / `perspective_clean` | Fix Loop | 10-14 | [references/phase-fix-loop.md](references/phase-fix-loop.md) |
 | `all_perspectives_clean` / `final_sweep` / `final_sweep_clean` | Convergence | 15-16 | [references/phase-convergence.md](references/phase-convergence.md) |
@@ -142,8 +143,8 @@ sahjhan transition recon_complete      # after Steps 0-5 (Step 5 generates the l
 sahjhan transition audit_complete      # after Steps 6-8
 sahjhan transition merge_complete      # after Step 9
 sahjhan transition fix_commit          # after each fix commit (needs a suite_green for the committed tree)
-sahjhan set complete perspective <name> # when a perspective passes clean
-sahjhan transition lens_rotate         # switch to next perspective
+sahjhan set complete perspective <name> # runs the lens's gates; moves to perspective_clean
+sahjhan transition lens_rotate <name>  # the lens just completed; moves to audit for the next lens's sweep
 sahjhan transition converge            # attempt convergence
 sahjhan transition finalize            # after Steps 17-20
 

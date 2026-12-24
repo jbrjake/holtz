@@ -325,19 +325,19 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | lens quiz must be passed — re-run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses and grades the quiz | `quiz_answered` | `hook:hooks/lens_quiz.py` | `tool` | no — daemon refuses unauthenticated callers |
 | quiz must be posed by enforcement hook before completion — run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses the quiz | `quiz_posed` | `hook:hooks/lens_quiz.py` | `tool` | no — daemon refuses unauthenticated callers |
 | a lens sweep must be started for this perspective before completion — `sahjhan event lens_sweep_started` | `lens_sweep_started` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
-| ↳ | `set_member_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| ↳ | `set_member_complete` | `engine:emit:set complete perspective` | `agent` | no — bootstrap denies `sahjhan event` |
 
 ### `lens_rotate` — perspective_clean → audit
 
 | Fact required | Evidence | Writer | Attests | Forgeable |
 |---|---|---|---|---|
-| perspective must be marked complete before rotating — `set complete perspective` first | `set_member_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| perspective must be marked complete before rotating — `set complete perspective` first | `set_member_complete` | `engine:emit:set complete perspective` | `agent` | no — bootstrap denies `sahjhan event` |
 
 ### `all_perspectives` — perspective_clean → all_perspectives_clean
 
 | Fact required | Evidence | Writer | Attests | Forgeable |
 |---|---|---|---|---|
-| all 13 lenses must pass clean — complete each remaining one with `set complete perspective` | `set_member_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| all 13 lenses must pass clean — complete each remaining one with `set complete perspective` | `set_member_complete` | `engine:emit:set complete perspective` | `agent` | no — bootstrap denies `sahjhan event` |
 
 ### `final_sweep_start` — all_perspectives_clean → final_sweep
 
@@ -347,7 +347,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 
 | Fact required | Evidence | Writer | Attests | Forgeable |
 |---|---|---|---|---|
-| all lenses must be complete — complete each remaining one with `set complete perspective` | `set_member_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| all lenses must be complete — complete each remaining one with `set complete perspective` | `set_member_complete` | `engine:emit:set complete perspective` | `agent` | no — bootstrap denies `sahjhan event` |
 | tests must pass — record the full suite with `verify_suite.py --record --scope full` | `suite_green` | `hook:hooks/suite_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
 | no lint violations — run `ruff check .` (or $HOLTZ_LINT) and fix what it reports | *direct check* | — | `direct` | n/a |
 | every CRITICAL finding must be resolved — run `sweep_dirty` and fix them | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |

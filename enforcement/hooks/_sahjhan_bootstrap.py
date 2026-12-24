@@ -99,9 +99,13 @@ ALLOWED_SAHJHAN_SUBCMDS = {
 # record it — the user typing `! sahjhan ...`, which the harness runs directly
 # rather than as a tool call, so no PreToolUse hook is involved and the agent
 # cannot issue it.
+#
+# `set_member_complete` is here for a different reason: the row says a lens met
+# its gates, and `sahjhan set complete` is what asks them. The engine refuses the
+# hand-written row too.
 BLOCKED_SAHJHAN_SUBSUB: dict[str, set[str]] = {
     "daemon": {"stop"},
-    "event": {"quiz_exhausted_resolved"},
+    "event": {"quiz_exhausted_resolved", "set_member_complete"},
 }
 
 # Resolve plugin root: enforcement/hooks/ -> enforcement/ -> repo root
@@ -613,6 +617,14 @@ def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
                     "event quiz_exhausted_resolved --field project=<project> "
                     "--field run=<run> --field auditor=holtz "
                     "--field perspective=<lens> --field resolution=human_reviewed"
+                )
+            if (subcmd, sub_subcmd) == ("event", "set_member_complete"):
+                return (
+                    "BLOCKED: 'sahjhan event set_member_complete' is not "
+                    "permitted. A lens is completed by meeting its gates, and "
+                    "the engine records it when they pass. Run:\n"
+                    "sahjhan --config-dir \"$CLAUDE_PLUGIN_ROOT/enforcement\" "
+                    "set complete perspective <lens>"
                 )
             return (
                 f"BLOCKED: 'sahjhan {subcmd} {sub_subcmd}' is not permitted. "

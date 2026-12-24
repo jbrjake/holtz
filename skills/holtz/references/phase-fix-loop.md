@@ -18,7 +18,7 @@ The `fix_loop_start` transition will not pass without this event.
 
 The `resume` gate requires a `context_reset` whose provenance is a real reset — `/clear`, a compaction, or a brand-new session. Nothing else can write one: it is not produced by sending a message, and a `--resume`/`--continue`/`/branch` session does not count, because those carry the old context forward. Talking your way past this gate is not available; the only way through is an actual reset (#79).
 
-The same `awaiting_clear` boundary recurs mid-loop via `iteration_boundary` (Step 12). Entering fixes and resuming fixes use identical machinery.
+The same `awaiting_clear` boundary recurs mid-loop via `iteration_boundary` (Step 12), and once per lens after the first (Step 14). Entering fixes and resuming fixes use identical machinery.
 </HARD-GATE>
 
 ### Step 10: TDD Fix Loop
@@ -239,7 +239,19 @@ For each lens sweep, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcem
 4. Dispatch a subagent with the focused path list and lens audit priorities
 5. Write findings to `docs/holtz/audit/lens-{name}.md` (append or replace)
 
-After completing a lens sweep (any type), return to Step 10 (fix loop) for any new findings. Once they are fixed and the full suite is green, record the iteration:
+A sweep run in `audit` — every lens after the first — reaches the fix loop through a context reset:
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition fix_loop_start
+```
+
+Tell the user to `/clear`, and stop. After the clear:
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition resume
+```
+
+Fix the sweep's findings in Step 10. Once they are fixed and the full suite is green, record the iteration:
 
 ```bash
 sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event iteration_complete --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=14 --field perspective={lens} --field items_resolved={resolved} --field items_remaining={remaining} --field test_count={tests} --field tests_passed=true
@@ -247,7 +259,19 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event iteration_complete 
 
 `set complete perspective` needs two iterations for the lens, at least 120 s apart: after the first, sweep the lens again over what the fixes changed, fix what it finds, and record the second.
 
-A lens passes clean when every CRITICAL and every `user_reachable` HIGH **filed under that lens** is resolved or deferred — findings under other lenses do not block it, and neither does a `fault_injected` HIGH under this one. Then run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" set complete perspective <name>`, and `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition lens_rotate` to switch to the next perspective.
+A lens passes clean when every CRITICAL and every `user_reachable` HIGH **filed under that lens** is resolved or deferred — findings under other lenses do not block it, and neither does a `fault_injected` HIGH under this one. Then complete it:
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" set complete perspective <name>
+```
+
+A refusal names each gate that is not met. Meet it and run the command again. When it succeeds the run is in `perspective_clean`:
+
+- **Lenses remain** (`sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" set status perspective`): rotate, naming the lens you just completed. The run is in `audit`; sweep the next lens there, from the top of this step.
+  ```bash
+  sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition lens_rotate <name>
+  ```
+- **All 13 are complete:** go to Step 15 in [phase-convergence.md](phase-convergence.md).
 
 To see one lens's board: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --lens <name>`.
 
@@ -282,7 +306,7 @@ digraph {
   breaker [label="Circuit breaker\ntripped?" shape=diamond]
   escape [label="Take the escape it names\n(/clear, defer batch, merge)\nor report to user"]
   lens_clean [label="Current lens:\nCRITICALs fixed AND\nreachable HIGHs closed AND\nquiz passed + suite green?" shape=diamond]
-  mark [label="sahjhan set complete\nperspective"]
+  mark [label="sahjhan set complete\nperspective <lens>"]
   scope_check [label="Lens scope?\n(parse_lens_registry.py)" shape=diamond]
   gap_fill [label="Gap-fill sweep:\nper-file lens,\ncovered areas only"]
   focused [label="Focused sweep:\ncross-file lens,\naffected paths only"]
@@ -296,6 +320,7 @@ digraph {
   converged [label="CONVERGED\n(MEDIUM/LOW may\nstill be open)"]
   back [label="sweep_dirty:\nback to the fix loop"]
   boundary [label="sahjhan transition\niteration_boundary\nTell user: /clear\nSTOP" shape=octagon style=bold]
+  to_fixes [label="sahjhan transition\nfix_loop_start\nTell user: /clear\nSTOP" shape=octagon style=bold]
 
   recover -> fix_loop
   fix_loop -> breaker
@@ -305,15 +330,15 @@ digraph {
   lens_clean -> mark [label="yes"]
   lens_clean -> boundary [label="no\n(iteration boundary)"]
   mark -> all_done
-  all_done -> scope_check [label="no\n(lens_rotate)"]
+  all_done -> scope_check [label="no\n(lens_rotate <lens>,\nthen sweep in audit)"]
   scope_check -> coverage [label="per-file"]
   scope_check -> coverage [label="cross-file"]
   coverage -> gap_fill [label="per-file\ncovered"]
   coverage -> focused [label="cross-file\ncovered"]
   coverage -> full_sweep [label="not covered"]
-  gap_fill -> boundary
-  focused -> boundary
-  full_sweep -> boundary
+  gap_fill -> to_fixes
+  focused -> to_fixes
+  full_sweep -> to_fixes
   all_done -> harden [label="yes"]
   harden -> final
   final -> clean
@@ -323,5 +348,6 @@ digraph {
   gate -> back [label="no"]
   back -> fix_loop
   boundary -> recover [style=dashed label="/clear + resume"]
+  to_fixes -> recover [style=dashed label="/clear + resume"]
 }
 ```

@@ -235,8 +235,10 @@ fields = [
     { name = "member", type = "string" },
 ]
 
+# Only the transition writes it: the engine records the member when the lens
+# gates pass, and refuses `sahjhan event set_member_complete`.
 [[events.set_member_complete.producers]]
-id = "agent:cli"
+id = "engine:emits:set complete perspective"
 
 [events.hardening_complete]
 description = "Per-fix edge case hardening completed"

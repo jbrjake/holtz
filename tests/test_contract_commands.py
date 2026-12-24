@@ -298,7 +298,7 @@ class TestSkillMdQuickReference:
         )
 
     def test_transition_lens_rotate(self):
-        _assert_allowed("sahjhan transition lens_rotate", "SKILL.md: transitions")
+        _assert_allowed("sahjhan transition lens_rotate component", "SKILL.md: transitions")
 
     def test_transition_converge(self):
         _assert_allowed("sahjhan transition converge", "SKILL.md: transitions")
@@ -488,6 +488,21 @@ class TestBlockedContractCommands:
             "--field project=holtz --field run=1 --field auditor=holtz "
             "--field perspective=concurrency --field resolution=human_reviewed",
             "phase-convergence.md: only the user may clear an exhausted quiz",
+        )
+
+    def test_a_lens_completion_written_by_hand_is_blocked(self):
+        """The row says a lens met its gates, and only `set complete` asks them."""
+        output = _run_hook({
+            "tool_name": "Bash",
+            "tool_input": {"command": (
+                "sahjhan --config-dir enforcement event set_member_complete "
+                "--field set=perspective --field member=component"
+            )},
+            "cwd": "/tmp/fake-cwd",
+        })["hookSpecificOutput"]
+        assert output["permissionDecision"] == "deny", output
+        assert "set complete perspective <lens>" in output["permissionDecisionReason"], (
+            f"the refusal does not name the command to run instead: {output}"
         )
 
     def test_other_event_types_still_allowed(self):

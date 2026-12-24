@@ -28,16 +28,23 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(REPO_ROOT, "enforcement")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "hooks"))
 
+import taught_commands as tc  # noqa: E402
+
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 from test_amplification_breaker import _named_query, _Run  # noqa: E402
 from test_round_item_cap import _blocked_on  # noqa: E402
 
@@ -269,10 +276,6 @@ class TestTheBlockPrintsAnEscape:
     from the state the block is printed in, and one of them is run."""
 
     def _intents(self):
-        try:
-            import tomllib  # noqa: PLC0415
-        except ModuleNotFoundError:  # pragma: no cover - 3.10 and below
-            import tomli as tomllib  # type: ignore[no-redef]  # noqa: PLC0415
         with open(os.path.join(CONFIG_DIR, "transitions.toml"), "rb") as fh:
             transitions = tomllib.load(fh)["transitions"]
         completion = next(t for t in transitions if t["command"] == COMPLETION)
@@ -412,6 +415,20 @@ class TestCompletingALensRunsItsGates:
         )
         assert _completions(run) == []
 
+    def test_every_taught_command_runs_the_gates(self, run):
+        """Each spelling the skill files teach, on a run in the fix loop that
+        has met none of the lens gates."""
+        taught = _taught_completions()
+        assert taught, "no skill file teaches how to complete a lens"
+        for where, args in taught:
+            refused = run.sah(*args, check=False)
+            said = refused.stdout + refused.stderr
+            assert refused.returncode != 0, f"{where} completed a lens ungated:\n{said}"
+            assert "two clean iterations required" in said, (
+                f"{where} was refused, but not by the lens gates:\n{said}"
+            )
+        assert _completions(run) == []
+
     def test_the_completion_row_cannot_be_written_by_hand(self, run):
         refused = run.sah(
             "event", "set_member_complete", "--field", "set=perspective",
@@ -421,6 +438,159 @@ class TestCompletingALensRunsItsGates:
         )
         assert refused.returncode != 0, refused.stdout + refused.stderr
         assert _completions(run) == []
+
+
+# ── From one lens to the next ─────────────────────────────────────────────────
+
+
+def _args(text: str, lens: str = LENS) -> list[str]:
+    """A taught command as arguments, with the placeholders filled in."""
+    text = re.sub(r"\s+#.*$", "", text)
+    text = text.replace('--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"', "")
+    for spelling, value in (
+        ("<name>", lens), ("{lens}", lens), ("{type}", "full"), ("run=N", "run=1"),
+        ("{resolved}", "0"), ("{remaining}", "0"), ("{tests}", "1"),
+    ):
+        text = text.replace(spelling, value)
+    assert not re.search(r"[<>{}]", text), f"an unfilled placeholder: {text}"
+    words = text.split()
+    assert words[0] == "sahjhan", text
+    return words[1:]
+
+
+def _spans(path: str) -> list[tc.CommandSpan]:
+    return tc.command_spans(os.path.join(REPO_ROOT, path))
+
+
+def _taught_completions() -> list[tuple[str, list[str]]]:
+    return [
+        (f"{span.source}:{span.line}", _args(span.text))
+        for path in tc.markdown_files() for span in _spans(path)
+        if re.search(r"\bset complete perspective\s+\S", span.text)
+    ]
+
+
+FIX_LOOP_DOC = "skills/holtz/references/phase-fix-loop.md"
+CONVERGENCE_DOC = "skills/holtz/references/phase-convergence.md"
+
+#: What a lens after the first goes through, in the order it is run.
+CYCLE = (
+    "event lens_sweep_started", "transition fix_loop_start", "transition resume",
+    "event iteration_complete", "set complete perspective", "transition lens_rotate",
+)
+
+
+def _step_14_cycle() -> dict[str, str]:
+    """Each command of the cycle as Step 14 spells it, in the order it does."""
+    with open(os.path.join(REPO_ROOT, FIX_LOOP_DOC), encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    start = next(i for i, ln in enumerate(lines, 1) if ln.startswith("### Step 14"))
+    found: dict[str, str] = {}
+    for span in _spans(FIX_LOOP_DOC):
+        if span.line < start:
+            continue
+        for name in CYCLE:
+            if name in span.text and name not in found:
+                found[name] = span.text
+    return found
+
+
+def _drop_gates(transitions: str, command: str, *needles: str) -> str:
+    """Remove a transition's gates that hold one of ``needles``, each once."""
+    start = transitions.index(f'command = "{command}"')
+    opened = transitions.index("gates = [\n", start) + len("gates = [\n")
+    closed = transitions.index("\n]\n", opened)
+    lines = transitions[opened:closed].splitlines()
+    for needle in needles:
+        hits = [ln for ln in lines if needle in ln and not ln.lstrip().startswith("#")]
+        assert len(hits) == 1, f"{command}: {len(hits)} gates hold {needle!r}"
+        lines.remove(hits[0])
+    return transitions[:opened] + "\n".join(lines) + transitions[closed:]
+
+
+@pytest.fixture
+def rotation(tmp_path, tmp_path_factory):
+    """A run in the fix loop, past the merge, on the shipped gates less those
+    only a hook or a wait can meet: the quiz, the recorded suite, the linter,
+    the 120 s spacing, and the `/clear` that `resume` asks for."""
+    from _resolve import ensure_sahjhan
+
+    binary = ensure_sahjhan()
+    if not binary:
+        pytest.skip("sahjhan binary not available")
+    config = make_seeded_plugin(tmp_path_factory.mktemp("plugin")) / "enforcement"
+    path = config / "transitions.toml"
+    text = _drop_gates(
+        path.read_text(encoding="utf-8"), COMPLETION,
+        "quiz_answered", "quiz_posed", "verify_suite.py", "HOLTZ_LINT", "min_elapsed",
+    )
+    path.write_text(_drop_gates(text, "resume", "context_reset"), encoding="utf-8")
+
+    def sah(*args, check=True):
+        result = subprocess.run(
+            [binary, "--config-dir", str(config), *args],
+            cwd=tmp_path, capture_output=True, text=True, timeout=60,
+        )
+        if check:
+            assert result.returncode == 0, f"{args}\n{result.stdout}\n{result.stderr}"
+        return result
+
+    sah("init")
+    sah("ledger", "create", "--from", "run", "1", "--activate")
+    sah("transition", "run_start")
+    sah(*seed("merge_done"))
+    sah("event", "reference_read", "--field", "project=t", "--field", "run=1",
+        "--field", "auditor=holtz", "--field", "path=step-10-fix-loop.md")
+    sah("transition", "fix_loop_start")
+    sah("transition", "resume")
+    return sah
+
+
+def _state(sah) -> str:
+    return json.loads(sah("--json", "status").stdout)["data"]["state"]
+
+
+class TestTheTaughtRouteBetweenLenses:
+
+    def test_step_14_teaches_the_cycle_in_the_order_it_is_run(self):
+        assert list(_step_14_cycle()) == list(CYCLE)
+
+    def test_it_walks_all_thirteen_lenses_and_on_to_convergence(self, rotation):
+        """Step 14's own commands, in its order, once per lens; then the first
+        command of Step 15."""
+        with open(os.path.join(CONFIG_DIR, "protocol.toml"), "rb") as fh:
+            lenses = tomllib.load(fh)["sets"]["perspective"]["values"]
+        cycle = _step_14_cycle()
+        assert len(cycle) == len(CYCLE), f"Step 14 teaches only {list(cycle)}"
+
+        for number, lens in enumerate(lenses, 1):
+            assert _state(rotation) == ("fix_loop" if number == 1 else "audit")
+            for name in CYCLE:
+                if number == 1 and name in ("transition fix_loop_start", "transition resume"):
+                    continue  # the first lens is swept in the fix loop
+                if number == len(lenses) and name == "transition lens_rotate":
+                    continue  # nothing to rotate to
+                rotation(*_args(cycle[name], lens))
+                if name == "event iteration_complete":
+                    rotation(*_args(cycle[name], lens))  # two per lens
+                if name == "transition resume":
+                    assert _state(rotation) == "fix_loop"
+
+        assert _state(rotation) == "perspective_clean"
+        onward = [s.text for s in _spans(CONVERGENCE_DOC) if "transition all_perspectives" in s.text]
+        rotation(*_args(onward[0]))
+        assert _state(rotation) == "all_perspectives_clean"
+
+    def test_a_run_in_audit_after_a_rotation_is_not_sent_to_restart_the_audit(self):
+        """`lens_rotate` leaves the run in `audit`, the state the first audit
+        pass is in. The file for that pass begins by dispatching Justine."""
+        with open(os.path.join(REPO_ROOT, "skills/holtz/references/phase-audit.md"),
+                  encoding="utf-8") as fh:
+            before_step_5 = fh.read().split("### Step 5", 1)[0]
+        assert "set status perspective" in before_step_5, (
+            "phase-audit.md starts the audit without asking whether a lens is complete"
+        )
+        assert "Step 14" in before_step_5 and "phase-fix-loop.md" in before_step_5
 
 
 # ── Non-vacuity ──────────────────────────────────────────────────────────────

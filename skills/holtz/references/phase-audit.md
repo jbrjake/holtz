@@ -2,6 +2,8 @@
 
 > Core rules, rationalization red flags, and quick reference are in [../SKILL.md](../SKILL.md). Read that first if this is a fresh context.
 
+**Check which pass this is.** Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" set status perspective`. If any lens is complete, the run is between lenses: go to Step 14 in [phase-fix-loop.md](phase-fix-loop.md) and do nothing on this page.
+
 ### Step 5: Dispatch Justine
 
 After Steps 0-4 complete, dispatch Justine as a background subagent to run her own parallel audit. Use the Agent tool with the `justine` agent:

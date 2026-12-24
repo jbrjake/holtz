@@ -45,6 +45,15 @@ def test_a_completed_lens_goes_straight_to_the_all_lenses_check() -> None:
     )
 
 
+@pytest.mark.parametrize("sweep", ["gap_fill", "focused", "full_sweep"])
+def test_a_rotated_sweep_reaches_the_fixes_through_fix_loop_start(sweep: str) -> None:
+    """`lens_rotate` leaves the run in `audit`, which `iteration_boundary` has
+    no edge out of."""
+    after = {b for a, b in _edges() if a == sweep}
+    assert len(after) == 1, after
+    assert "fix_loop_start" in _labels()[after.pop()]
+
+
 @pytest.mark.parametrize("edge", [
     ("all_done", "harden"),
     ("harden", "final"),

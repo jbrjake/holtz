@@ -88,6 +88,16 @@ class TestTheDocumentSaysSomething:
         assert "`engine:emit:defer_low`" in evidence
         assert "`hook:hooks/theoretical_courier.py`" in evidence
 
+    def test_a_lens_completion_is_the_engine_s_and_cannot_be_typed(self, rendered: str) -> None:
+        """`converge` rests on these rows. tqdm run 2 made all 13 by hand."""
+        section = rendered.split("### `all_perspectives` — perspective_clean")[1]
+        row = next(
+            line for line in section.splitlines()
+            if line.startswith("|") and "`set_member_complete`" in line
+        )
+        assert "`engine:emit:set complete perspective`" in row
+        assert "**yes**" not in row, row
+
     def test_the_gated_and_ungated_resume_are_distinguishable(
         self, rendered: str
     ) -> None:

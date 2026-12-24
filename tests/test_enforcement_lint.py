@@ -1841,7 +1841,36 @@ class TestWritePathDiscovery:
             },
         )
         model = el.build_model(tree)
-        assert "set_member_complete" in model.writers
+        assert [w.producer_id for w in model.writers["set_member_complete"]] == [
+            "agent:skills/SKILL.md"
+        ]
+
+    def test_a_set_s_transition_is_what_writes_its_completions(self, tmp_path: Path) -> None:
+        """With a `set complete <set>` transition declared, typing the command
+        takes it, and the engine writes the row once the gates have passed."""
+        tree = build_tree(
+            tmp_path,
+            events="""
+            [events.set_member_complete]
+            description = "A completion set member passed clean"
+            fields = []
+            """,
+            transitions="""
+            [[transitions]]
+            from = "fix_loop"
+            to = "perspective_clean"
+            command = "set complete perspective"
+            args = ["current_perspective"]
+            gates = []
+            """,
+            skills={
+                "SKILL.md": "Run `sahjhan set complete perspective <name>` when clean.\n"
+            },
+        )
+        model = el.build_model(tree)
+        assert [w.producer_id for w in model.writers["set_member_complete"]] == [
+            "engine:emits:set complete perspective"
+        ]
 
     def test_an_alias_is_a_real_write_path(self, tmp_path: Path) -> None:
         tree = build_tree(
