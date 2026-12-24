@@ -47,6 +47,13 @@ Launch up to **3** Agent subagents at once, one finding each, with `isolation: "
 
 The subagent runs the enforced TDD sequence itself, in its worktree:
 
+0. **Before you read any code,** put your worktree on the branch you were given:
+   ```bash
+   git reset --keep <branch>
+   git diff --stat --exit-code <branch>
+   ```
+   The second line prints nothing when the worktree holds that branch's code. If either line fails, record nothing and return what it printed.
+
 1. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event fix_start --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN`
 2. Write a failing test that reproduces the finding. Run it. Confirm it FAILS. (Files under `tests/**` are exempt from the pre-edit gate, so this write is allowed.)
 3. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_failed_before_fix --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN --field test_name=...` — alone on its own Bash line; chaining records nothing.

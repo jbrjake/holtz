@@ -528,6 +528,23 @@ class TestTheGateSurvivesRealAuthentication:
         }
 
     @pytest.mark.hook_e2e
+    def test_a_fixer_may_put_its_worktree_on_the_branch_with_no_failing_test(self, two_actors):
+        """Step 0 of the fix loop comes before the failing test, and rewrites source."""
+        from test_fix_loop_worktree_merge import _taught_start  # noqa: PLC0415
+
+        start = {
+            "tool_name": "Bash", "agent_id": "agent_a",
+            "tool_input": {"command": _taught_start()[1]},
+        }
+        for hook in ("_daemon_lifecycle.py", "_sahjhan_bootstrap.py", "commit_gate.py"):
+            out = two_actors.hook(hook, start)
+            assert out.get("hookSpecificOutput", {}).get("permissionDecision") != "deny", (hook, out)
+        # The gate is on: the same actor's own source write is refused.
+        write = {**self._write_event(two_actors.project_root), "agent_id": "agent_a"}
+        out = two_actors.hook("_sahjhan_bootstrap.py", write)
+        assert out["hookSpecificOutput"]["permissionDecision"] == "deny", out
+
+    @pytest.mark.hook_e2e
     def test_source_written_by_an_interpreter_heredoc_is_stopped_at_fix_commit(
         self, two_actors, monkeypatch,
     ):
