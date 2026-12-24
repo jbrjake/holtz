@@ -158,7 +158,7 @@ Python hooks in two locations:
 | Hook | Event | Purpose |
 |------|-------|---------|
 | `_daemon_lifecycle.py` | PreToolUse | Detects daemon death, terminates audit. Matcher: `Bash\|Write\|Edit\|NotebookEdit`. Read-only tools and recovery commands (`sahjhan daemon start/stop`) pass through so the session remains usable for diagnosis. |
-| `_sahjhan_bootstrap.py` | PreToolUse | Protects enforcement infrastructure from modification. Refuses the sahjhan subcommands and events the agent may not use, and a call that would run on any config but the audit's own |
+| `_sahjhan_bootstrap.py` | PreToolUse | Protects enforcement infrastructure from modification, and the audit's rendered documents and ledgers from being moved or deleted. Refuses the sahjhan subcommands and events the agent may not use, and a call that would run on any config but the audit's own |
 | `pre_tool_hook.py` | PreToolUse | Managed-path guard, TDD gate |
 | `commit_gate.py` | PreToolUse | Blocks commits with pending obligations |
 | `post_tool_hook.py` | PostToolUse | Auto-records tool use events |

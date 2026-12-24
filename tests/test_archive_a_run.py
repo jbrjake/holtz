@@ -59,6 +59,36 @@ def test_the_skill_moves_nothing_the_engine_tracks():
     assert "runs/" in _named_after("Leave")
 
 
+@pytest.mark.contract
+@pytest.mark.hook_e2e
+def test_the_guard_agrees_with_what_the_skill_says_to_move(tmp_path):
+    """Moving what the item moves is allowed; moving the rest is refused."""
+    docs = tmp_path / "docs" / "holtz"
+    names = {verb: _named_after(verb) for verb in ("Copy", "Move", "Leave")}
+    for name in set().union(*names.values()):
+        path = docs / name
+        if name.endswith("/"):
+            path.mkdir(parents=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n", encoding="utf-8")
+
+    def decision(command: str) -> str:
+        output = run_hook(
+            "enforcement/hooks/_sahjhan_bootstrap.py",
+            {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)},
+        )
+        return output["hookSpecificOutput"]["permissionDecision"]
+
+    target = "docs/holtz/archive/2026-01-01-run01/"
+    for name in names["Move"]:
+        assert decision(f"mv docs/holtz/{name} {target}") == "allow", name
+    for name in names["Copy"]:
+        assert decision(f"cp docs/holtz/{name} {target}") == "allow", name
+    for name in names["Copy"] | names["Leave"]:
+        assert decision(f"mv docs/holtz/{name} {target}") == "deny", name
+
+
 @pytest.mark.slow
 @pytest.mark.hook_e2e
 class TestTheNextRunAfterAnArchive:

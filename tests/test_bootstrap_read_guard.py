@@ -1295,3 +1295,128 @@ class TestTerminatedMarkerRecoveryPath:
                 os.unlink(marker)
             if created_dir:
                 os.rmdir(sahjhan_dir)
+
+
+@pytest.mark.hook_e2e
+class TestTakingAuditStateAway:
+    """`mv` takes its source away as `rm` does.
+
+    `bash_guard.py` records a permanent violation for a rendered document or a
+    ledger that is gone, so the guard has to refuse the command that takes it.
+    """
+
+    ARCHIVE = "docs/holtz/archive/2026-01-01-run01/"
+
+    @pytest.fixture
+    def project(self, tmp_path):
+        """A project with one audit under way and one archived."""
+        (tmp_path / ".git").mkdir()
+        docs = tmp_path / "docs" / "holtz"
+        for directory in (".sahjhan", "recon", "audit", "justine", "runs/1", "archive/old"):
+            (docs / directory).mkdir(parents=True)
+        for name in ("PUNCHLIST.md", "STATUS.md", "MERGE-REPORT.md", "PUNCHLIST-MERGED.md",
+                     "audit/stale.md", "runs/1/ledger.jsonl", "archive/old/PUNCHLIST.md"):
+            (docs / name).write_text("x\n", encoding="utf-8")
+        return tmp_path
+
+    @staticmethod
+    def _decide(cwd, command: str) -> tuple[str, str]:
+        output = _run_hook({
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "cwd": str(cwd),
+        })["hookSpecificOutput"]
+        return output["permissionDecision"], output["permissionDecisionReason"]
+
+    @pytest.mark.parametrize(("command", "taken"), [
+        ("mv docs/holtz/runs/1 {archive}", "docs/holtz/runs/"),
+        ("mv docs/holtz/runs/1/ledger.jsonl /tmp/", "docs/holtz/runs/"),
+        ("mv docs/holtz/runs docs/holtz/runs-old", "docs/holtz/runs/"),
+        ("mv docs/holtz/r* {archive}", "docs/holtz/runs/"),
+        ("cd docs/holtz && mv runs archive/", "docs/holtz/runs/"),
+        ("rm -rf docs/holtz/runs", "docs/holtz/runs/"),
+        ("rm -rf docs/holtz/runs/1", "docs/holtz/runs/"),
+        ("cd docs && rm -r holtz/runs/1", "docs/holtz/runs/"),
+    ])
+    def test_moving_a_ledger_or_deleting_one_is_denied(self, project, command, taken):
+        decision, reason = self._decide(project, command.format(archive=self.ARCHIVE))
+        assert (decision, taken in reason) == ("deny", True), reason
+
+    @pytest.mark.parametrize("command", [
+        "mv docs/holtz/PUNCHLIST.md {archive}",
+        "mv docs/holtz/*.md {archive}",
+        "mv docs/holtz/recon docs/holtz/PUNCHLIST.md {archive}",
+        "mv docs/holtz/{{recon,PUNCHLIST.md}} {archive}",
+        "mv docs/holtz/PUNCHLIST.md{{,.bak}}",
+        "mv -t {archive} docs/holtz/recon docs/holtz/*.md",
+        "mv -vt {archive} docs/holtz/recon docs/holtz/*.md",
+        "mv --target-directory={archive} docs/holtz/recon docs/holtz/*.md",
+        "mv -- docs/holtz/PUNCHLIST.md {archive}",
+        "mv 'docs/holtz/PUNCHLIST.md' {archive} 2>/dev/null",
+        'mv "$CLAUDE_PROJECT_DIR/docs/holtz/PUNCHLIST.md" {archive}',
+        "mkdir -p {archive}; sudo /bin/mv docs/holtz/PUNCHLIST.md {archive}",
+        "git mv docs/holtz/PUNCHLIST.md {archive}",
+        "git rm -q docs/holtz/PUNCHLIST.md",
+        "cd docs/holtz && mv PUNCHLIST.md archive/",
+        "(cd src); cd docs/holtz; mv P*.md archive/",
+        "rm docs/holtz/*.md",
+        "cd docs/holtz && rm -f PUNCHLIST.md",
+        "unlink docs/holtz/PUNCHLIST.md",
+    ])
+    def test_taking_a_rendered_document_is_denied(self, project, command):
+        (project / "src").mkdir()
+        decision, reason = self._decide(project, command.format(archive=self.ARCHIVE))
+        assert (decision, "docs/holtz/PUNCHLIST.md" in reason) == ("deny", True), reason
+
+    def test_a_directory_that_holds_them_is_denied(self, project):
+        for command in ("mv docs/holtz docs/holtz-old", "mv docs /tmp/", "rm -rf ./docs"):
+            assert self._decide(project, command)[0] == "deny", command
+
+    def test_the_directory_the_session_is_in_does_not_matter(self, project):
+        docs = project / "docs" / "holtz"
+        assert self._decide(docs, "mv PUNCHLIST.md archive/")[0] == "deny"
+        assert self._decide(docs / "audit", "rm -r ../runs")[0] == "deny"
+        assert self._decide(docs / "audit", "rm stale.md")[0] == "allow"
+
+    @pytest.mark.parametrize("command", [
+        "mv docs/holtz/recon docs/holtz/audit docs/holtz/justine docs/holtz/MERGE-REPORT.md {archive}",
+        "mv docs/holtz/{{recon,audit}} {archive}",
+        "cd docs/holtz && mv recon audit MERGE-REPORT.md archive/",
+        "cd docs/holtz/audit && rm -f stale*.md",
+        "rm docs/holtz/PUNCHLIST-MERGED.md",
+        "mv notes.md docs/holtz/",
+        "mv -t docs/holtz notes.md",
+        "rm -rf docs/holtz/archive/old",
+        "mv docs/holtz/archive/old/PUNCHLIST.md /tmp/",
+        "git rm --cached docs/holtz/PUNCHLIST.md",
+        "cp docs/holtz/PUNCHLIST.md docs/holtz/STATUS.md {archive}",
+        "cp -r docs/holtz/runs/1 /tmp/",
+        "tail -1 docs/holtz/runs/1/ledger.jsonl",
+        "python3 - <<'EOF'\nprint(open('docs/holtz/runs/1/ledger.jsonl').read())\nEOF",
+        "python3 -c \"print(open('docs/holtz/runs/1/ledger.jsonl').read())\"",
+        "cat > /tmp/x.py <<'EOF'\nmv = memoryview(bytes([1] * 100))\nEOF",
+        "mv src/a.py src/b.py && rm -rf build",
+    ])
+    def test_the_audit_s_other_files_and_every_read_are_allowed(self, project, command):
+        decision, reason = self._decide(project, command.format(archive=self.ARCHIVE))
+        assert decision == "allow", reason
+
+    def test_a_script_may_read_a_ledger(self, project, tmp_path_factory):
+        script = tmp_path_factory.mktemp("scratch") / "count.py"
+        script.write_text("print(open('docs/holtz/runs/1/ledger.jsonl').read())\n")
+        assert self._decide(project, f"python3 {script}")[0] == "allow"
+
+    @pytest.mark.parametrize("junk", ["a\x00b", "a\ud800b"])
+    def test_a_name_no_file_can_have_does_not_stop_the_guard(self, project, junk):
+        for command in (f"rm {junk} docs/holtz/*.md", f"cd {junk}; rm docs/holtz/*.md"):
+            assert self._decide(project, command)[0] == "deny", ascii(command)
+
+    def test_a_project_with_no_audit_keeps_its_docs_directory(self, tmp_path):
+        (tmp_path / "docs" / "holtz").mkdir(parents=True)
+        for command in ("rm -rf docs", "mv docs/holtz old", "rm -rf *"):
+            assert self._decide(tmp_path, command)[0] == "allow", command
+
+    def test_an_ended_audit_can_be_cleared_away(self, project):
+        (project / "docs" / "holtz" / ".sahjhan" / "terminated").write_text("reason: test\n")
+        for command in ("rm -rf docs/holtz/runs", "mv docs/holtz/*.md /tmp/", "mv docs/holtz /tmp/"):
+            assert self._decide(project, command)[0] == "allow", command
