@@ -871,6 +871,22 @@ class TestCliContract:
         assert "$PYTEST_ADDOPTS is ignored" in result.stderr
         assert "test_excluded" in result.stderr, "the note names the way through"
 
+    def test_a_green_run_prints_a_summary_and_not_the_suite(self, repo):
+        """7 KB of pytest is what sent agents to `| tail`, which records nothing."""
+        _write(repo, "tests/test_app.py", "def test_add():\n    print('noise')\n")
+        result = _run_verify(repo, "--record", env=_REAL_PYTHON)
+        assert result.returncode == 0, result.stderr
+        assert "1 passed" in result.stdout
+        assert "test_app.py" not in result.stdout, "pytest's own progress"
+        assert "not recorded yet" in result.stdout, "the script cannot know that it was"
+        assert len(result.stdout.splitlines()) == 3, result.stdout
+
+    def test_a_red_run_prints_the_failure(self, repo):
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert 'left' == 'right'\n")
+        result = _run_verify(repo, "--record", env=_REAL_PYTHON)
+        assert result.returncode == 1
+        assert "'left' == 'right'" in result.stdout
+
     def test_the_evidence_names_the_interpreter_that_ran(self, repo):
         _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
         result = _run_verify(repo, "--record", env=_REAL_PYTHON)

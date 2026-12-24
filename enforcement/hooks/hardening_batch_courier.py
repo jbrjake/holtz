@@ -109,7 +109,10 @@ def _warn_if_it_meant_to_record(command: str, event: dict) -> None:
         return
     if not looks_like_a_record(command, SCRIPT_TAIL):
         return
-    exit_warn(not_the_taught_form('hardening batch', TAUGHT_PREFIX), "PostToolUse")
+    exit_warn(
+        not_the_taught_form("hardening batch", TAUGHT_PREFIX, command, SCRIPT_TAIL, _module),
+        "PostToolUse",
+    )
 
 
 def main() -> None:

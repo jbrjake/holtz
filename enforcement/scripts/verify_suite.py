@@ -756,13 +756,20 @@ def _swallowed_tests(python: str, excluded: Sequence[str], cwd: str) -> list[str
 
 
 def _run_suite(command: str, cwd: str) -> subprocess.CompletedProcess:
-    """Run the suite command, echoing its output as it is a user's evidence."""
+    """Run the suite command. Print its output when it fails, its last line when not.
+
+    An agent pipes a green run's pages of progress into `tail`, and a piped run
+    is not recorded.
+    """
     print(f"verify_suite: running {command}", file=sys.stderr)
     proc = subprocess.run(
         command, shell=True, cwd=cwd, env=_suite_env(), capture_output=True, text=True,
     )
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
+    if proc.returncode:
+        sys.stdout.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+    elif lines := proc.stdout.strip().splitlines():
+        print(lines[-1])
     return proc
 
 
@@ -852,7 +859,10 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
     # green. Claude Code 2.x omits `exit_code` from the event and fires
     # PostToolUse only on success, so on its own that signal has no second
     # opinion; this is the second opinion.
-    print(f"PASS: suite green scope={scope} tree_hash={tree_hash}")
+    print(
+        f"PASS: suite green scope={scope} tree_hash={tree_hash} — not recorded yet; "
+        "`suite_green recorded` follows when it is"
+    )
     print(f"{RECORD_MARKER} {json.dumps(evidence, sort_keys=True)}")
     return 0
 

@@ -34,7 +34,12 @@ Two halves live here so the four cannot drift apart on either:
 from __future__ import annotations
 
 import argparse
+import os
+import re
 import shlex
+import sys
+from collections.abc import Callable
+from types import ModuleType
 
 #: How a recorded command may be launched. Deliberately not widened to
 #: `poetry run` / `uv run` / `conda run` / a venv shim: those put a wrapper in
@@ -62,6 +67,28 @@ def _tokens(command: str) -> list[str]:
         return command.split()
 
 
+def _reader() -> ModuleType:
+    """``enforcement/hooks/_shell_norm``, which reads a Bash line as bash does."""
+    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+    import _shell_norm  # noqa: PLC0415
+
+    return _shell_norm
+
+
+def _the_run(command: str, script_tail: str) -> str | None:
+    """The command of this line that names ``script_tail`` and asks it to record.
+
+    A heredoc's body is left out: a note that quotes the command does not run it.
+    """
+    for segment in _reader().shell_segments(command, heredoc_bodies=False):
+        tokens = _tokens(segment)
+        if "--record" in tokens and any(t.endswith(script_tail) for t in tokens):
+            return str(segment)
+    return None
+
+
 def looks_like_a_record(command: str, script_tail: str) -> bool:
     """Does this Bash line name ``script_tail`` and ask it to record?
 
@@ -75,20 +102,72 @@ def looks_like_a_record(command: str, script_tail: str) -> bool:
     enforcement/scripts/stale_sweep.py` names the script and asks it for
     nothing.
     """
-    tokens = _tokens(command)
-    return "--record" in tokens and any(t.endswith(script_tail) for t in tokens)
+    return _the_run(command, script_tail) is not None
 
 
-def not_the_taught_form(event_label: str, taught: str) -> str:
-    """The warning for a line that asked to record in an unrecognised shape."""
+#: ``VAR=value`` words in front of a command, with the blanks after them.
+_ENV_PREFIX = re.compile(r"""(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)*""")
+_REDIRECT = re.compile(r"\s*(?:&|\d*)>>?(?:&\d+|\s*[^\s&|;]+)")
+
+
+def _fault(command: str, run: str) -> str:
+    """What keeps this line's record from being taken."""
+    reader = _reader()
+    into = reader.piped_into(command, run)
+    if into is not None:
+        return f"its output is piped into `{into}`"
+    words = reader.shell_words(run, redirects=True)
+    if any(
+        isinstance(word, reader.Redirect) and ">" in word and not target.isdigit()
+        for word, target in zip(words, [*words[1:], ""], strict=True)
+    ):
+        return "its output is redirected"
+    if len(reader.shell_segments(command, heredoc_bodies=False)) > 1:
+        return "other commands share its line"
+    launcher = _tokens(run[_env_prefix(run):])[0]
+    if os.path.basename(launcher) not in INTERPRETERS:
+        return f"it is launched through `{launcher}`"
+    return "it carries an argument the recorder does not take"
+
+
+def _env_prefix(run: str) -> int:
+    """How much of ``run`` is variable assignments before its command."""
+    match = _ENV_PREFIX.match(run)
+    return match.end() if match else 0
+
+
+def _alone(run: str, script_tail: str) -> str:
+    """``run`` as it has to be typed: same environment, script and arguments."""
+    script = re.search(r"""(["']?)[^\s"']*""" + re.escape(script_tail) + r"\1", run)
+    if script is None:
+        return ""
+    env = run[:_env_prefix(run)]
+    return f"{env}python3 {_REDIRECT.sub('', run[script.start():]).strip()}"
+
+
+def not_the_taught_form(
+    event_label: str,
+    taught: str,
+    command: str,
+    script_tail: str,
+    recognise: Callable[[str], object],
+) -> str:
+    """The warning for a line that asked to record in an unrecognised shape.
+
+    It offers the caller's own command without what was wrong. ``recognise`` is
+    the courier's own test of a Bash line, so a line it would refuse again is not
+    offered; the taught form is.
+    """
+    run = _the_run(command, script_tail) or command
+    offered = _alone(run, script_tail)
+    if recognise(offered) is None:
+        offered = taught
     return (
-        f"{event_label} NOT recorded: this line names the script and passes "
-        "--record, but it is not the form the courier recognises, so nothing "
-        f"was written. Run it exactly as:\n    {taught}\n"
-        "— alone on its own Bash line, launched with python3, and without "
-        "--cwd. The suite already runs under an in-tree venv; for an "
-        "interpreter outside the tree, set $HOLTZ_PYTHON rather than wrapping "
-        "this command."
+        f"{event_label} NOT recorded: {_fault(command, run)}. It is recorded only "
+        "when it runs alone on its own Bash line, launched with python3. "
+        f"Run:\n    {offered}\n"
+        "The suite already runs under an in-tree venv; for an interpreter outside "
+        "the tree, set $HOLTZ_PYTHON in front of python3."
     )
 
 

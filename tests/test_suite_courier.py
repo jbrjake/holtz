@@ -270,6 +270,32 @@ class TestScopeUpgradeIsDerived:
 
 
 @pytest.mark.hook_e2e
+class TestTheRunIsToldWhatHappened:
+
+    def test_a_recorded_green_says_it_was_recorded(self, tmp_path, mock_daemon):
+        root = _git_repo(tmp_path)
+        _, output, _ = run_enforcement_hook("suite_courier.py", _event(root), cwd=root)
+        said = output.get("hookSpecificOutput", {}).get("additionalContext", "")
+        fields = _recorded(mock_daemon)
+        assert said.startswith("suite_green recorded: "), output
+        assert f"scope={fields['scope']}" in said and "42 passed" in said
+        assert fields["tree_hash"][:12] in said
+
+    def test_a_run_moved_to_the_background_is_not_called_truncated(self, tmp_path, mock_daemon):
+        """Claude Code 2.1.358 answers at once with an empty stdout and a task id."""
+        root = _git_repo(tmp_path)
+        event = _event(root)
+        event["tool_response"] = {
+            "stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": "baoq9h6w1",
+        }
+        _, output, _ = run_enforcement_hook("suite_courier.py", event, cwd=root)
+        said = output.get("hookSpecificOutput", {}).get("additionalContext", "")
+        assert _recorded(mock_daemon) is None
+        assert "NOT recorded: the run moved to the background" in said, output
+        assert "timeout" in said and "truncated" not in said
+
+
+@pytest.mark.hook_e2e
 class TestBothSignalsRequired:
 
     def test_a_nonzero_exit_records_nothing(self, tmp_path, mock_daemon):

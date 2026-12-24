@@ -240,7 +240,10 @@ def _warn_if_it_meant_to_record(command: str, event: dict) -> None:
         return
     if not looks_like_a_record(command, SCRIPT_TAIL):
         return
-    exit_warn(not_the_taught_form('suite_green', TAUGHT_PREFIX), "PostToolUse")
+    exit_warn(
+        not_the_taught_form("suite_green", TAUGHT_PREFIX, command, SCRIPT_TAIL, _scope),
+        "PostToolUse",
+    )
 
 
 def main() -> None:
@@ -261,6 +264,16 @@ def main() -> None:
     problem = _script_problem(_split_shell_segments(command)[0], cwd)
     if problem:
         exit_warn(f"suite_green NOT recorded: {problem}", "PostToolUse")
+
+    if (event.get("tool_response") or {}).get("backgroundTaskId"):
+        # Claude Code answers at once for a call it backgrounds, with nothing on
+        # stdout yet.
+        exit_warn(
+            "suite_green NOT recorded: the run moved to the background, and the "
+            "recorder saw no result from it, green or not. Run the same command "
+            "again in the foreground, with the Bash tool's timeout at 600000.",
+            "PostToolUse",
+        )
 
     evidence = _evidence(bash_output(event))
     if evidence is None:
@@ -342,7 +355,11 @@ def main() -> None:
             "PostToolUse",
         )
 
-    exit_ok()
+    exit_warn(
+        f"suite_green recorded: scope={fields['scope']}, {count} passed, "
+        f"tree {fields['tree_hash'][:12]}.",
+        "PostToolUse",
+    )
 
 
 if __name__ == "__main__":

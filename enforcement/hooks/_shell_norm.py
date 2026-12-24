@@ -1005,6 +1005,17 @@ def names_sahjhan(word: str) -> bool:
     return _SAHJHAN_NAME_RE.fullmatch(word) is not None
 
 
+def piped_into(cmd: str, segment: str) -> str | None:
+    """The command that reads ``segment``'s output through a pipe, or None.
+
+    ``segment`` is one of ``shell_segments(cmd)``.
+    """
+    after = resolve_indirection(cmd).partition(segment)[2].lstrip()
+    if not after.startswith("|") or after.startswith("||"):
+        return None
+    return next(iter(shell_words(after.lstrip("|&"))), "")
+
+
 def shell_segments(cmd: str, *, resolve: bool = True, heredoc_bodies: bool = True) -> list[str]:
     """Split ``cmd`` into the commands the shell would run, in order.
 

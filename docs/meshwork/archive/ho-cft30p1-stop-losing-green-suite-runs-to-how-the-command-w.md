@@ -7,7 +7,7 @@ seq: 42
 verify: contains tests/test_recorded_command_shapes.py /def test_[a-z0-9_]*names_the_pipe/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f10-green-suite-runs-are-lost-to-the-recorders-spelling
-status: open
+status: done
 created: 2026-12-23T18:06Z
 ---
 53 of 305 green `--record` runs were not recorded, 51 of them piped or
@@ -28,3 +28,8 @@ green says it was recorded.
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-24T20:14Z open→doing — claimed by claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)
+- 2026-12-24T20:14Z doing→done — verify exit 0 @ b165793+12
+
+## comments
+- 2026-12-24T20:14Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] Not built: refusing the line before the suite runs, which the body floats to save suite time. It would be a new block on every Bash call, and short green output plus a warning that names the pipe should leave little to save. Measure it on the next run. Replayed over run 2's 52 lost lines: every fault named, every offered line taken by the recorder, no scope changed.
