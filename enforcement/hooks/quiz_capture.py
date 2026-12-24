@@ -71,11 +71,11 @@ def main() -> None:
             if not isinstance(question, dict):
                 problems.append("QUIZ-QUESTION payload is not an object")
                 continue
-            # Data hygiene: only stage questions answerable against real source.
-            if not verify_answer_freshness(question, cwd):
+            # Data hygiene: only stage questions decided by real source.
+            if not question.get("evidence") or not verify_answer_freshness(question, cwd):
                 problems.append(
-                    f"dropped unverifiable question for lens "
-                    f"'{question.get('lens', '?')}' (source {question.get('source', '?')})"
+                    f"NOT staged, its evidence is not in {question.get('source', '?')}: "
+                    f"{str(question.get('q', '?'))[:80]!r}"
                 )
                 continue
             try:

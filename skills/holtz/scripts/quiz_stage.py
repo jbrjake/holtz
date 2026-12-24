@@ -24,7 +24,12 @@ Usage (one question):
     --option "shutil.copy2" --option "tempfile + os.replace" \\
     --option "open() mode 'w'" --option "json.dump direct to path" \\
     --source "skills/holtz/scripts/impact_graph.py::ImpactGraph.save" \\
+    --evidence "os.replace(tmp_path, self.path)" \\
     --keyword ImpactGraph --keyword save --keyword atomic
+
+``--evidence`` is the code that decides the answer, copied from the anchored
+symbol; repeat it for more than one piece. The courier stages a question only if
+its evidence is there, and scoring drops one whose evidence a fix has changed.
 
 Usage (after all questions):
   python3 quiz_stage.py --finalize
@@ -38,6 +43,9 @@ import sys
 QUESTION_MARKER = "QUIZ-QUESTION:"
 FINALIZE_MARKER = "QUIZ-BANK-FINALIZE:"
 VALID_ANSWERS = set("ABCD")
+
+#: Shorter evidence is in most functions, so it would not show the code changed.
+MIN_EVIDENCE = 10
 
 
 def build_question(args: argparse.Namespace) -> dict:
@@ -63,6 +71,12 @@ def build_question(args: argparse.Namespace) -> dict:
     keywords = [k.strip() for k in (args.keyword or []) if k.strip()]
     if len(keywords) < 3:
         raise ValueError(f"at least 3 --keyword values required, got {len(keywords)}")
+    evidence = [e.strip() for e in (args.evidence or []) if e.strip()]
+    if not evidence or any(len("".join(e.split())) < MIN_EVIDENCE for e in evidence):
+        raise ValueError(
+            "--evidence is required: the code that decides the answer, copied from "
+            f"the anchored symbol, at least {MIN_EVIDENCE} characters"
+        )
     # Answer index must be within the option list.
     if ord(answer) - ord("A") >= len(opts):
         raise ValueError("--answer refers to an option beyond the 4 provided")
@@ -72,6 +86,7 @@ def build_question(args: argparse.Namespace) -> dict:
         "a": answer,
         "opts": opts,
         "source": source,
+        "evidence": evidence,
         "keywords": keywords,
     }
 
@@ -84,6 +99,8 @@ def main() -> None:
     parser.add_argument("--answer")
     parser.add_argument("--option", action="append", help="Answer option (provide exactly 4)")
     parser.add_argument("--source", help="Target-source anchor: file.py::symbol")
+    parser.add_argument("--evidence", action="append",
+                        help="Code that decides the answer, copied from the symbol (repeatable)")
     parser.add_argument("--keyword", action="append", help="Lens keyword (provide >=3)")
     args = parser.parse_args()
 

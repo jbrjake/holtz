@@ -234,6 +234,24 @@ Per-file lenses run during initial file audits (Steps 7-8). Cross-file lenses ge
 
 The lens quiz system exists because subagents will rubber-stamp "looks fine" if nobody checks. During recon a generation subagent derives per-lens questions from the impact graph and stages them, one at a time, through a trusted courier (`quiz_capture.py`) into the sahjhan daemon's in-memory **vault** — never to disk (the ledger is `cat`-readable, so on-disk answers would leak). The `quiz-bank` vault key is `writable_in_states = ["recon"]` (`enforcement/vault.toml`), so the daemon slams the staging channel shut at `recon_complete`; the `recon_complete` gate requires `quiz_bank_generated`, so you cannot leave recon without a bank. On a later lens sweep — after a `/clear` has wiped the graph and answers from context — `lens_quiz.py` reads the vault and quizzes the subagent, which must actually re-read the code to answer. The protection is temporal integrity, not answer secrecy from the recon author. See issue #73.
 
+Each question carries its **evidence**: the code that decides the answer, copied from the symbol it is anchored to. The courier stages a question only if its evidence is there, and scoring drops one whose evidence a fix has since changed. The answer itself need not appear in the source, because an answer that can be found there as text can usually be guessed.
+
+### What the lens quiz proves
+
+That an agent has seen the code its lens asks about. A pass is four of five, with three attempts. Measured on tqdm with one model, giving it the questions with no tools and then again after it had read the files:
+
+| Questions | No tools | After reading |
+|---|---|---|
+| Answer had to be text in the source (run 2's quiz) | 64 of 64 | not measured |
+| Written to the instructions in `phase-recon.md` | 26 of 75 | 25 of 25 |
+| Written as a one-off to be as hard as possible | 12 of 40 | 20 of 20 |
+
+Blind guessing gets one in four. What it does not prove:
+
+- **That no lens can be guessed.** Difficulty is uneven: one of the five lenses in the second row was passed blind in two of three tries. The author of a question knows its answer, so it cannot tell which ones give themselves away.
+- **That the code was read before the question was asked.** An agent can look an answer up once it has seen the question. Three of run 2's thirteen sweeps did.
+- **That the sweep was thorough.** Five questions touch five places.
+
 ---
 
 ## Pattern library

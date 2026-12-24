@@ -13,7 +13,7 @@
 [callers]
 "hooks/_common.py" = "sha256:25a3821679204db3379b9a759576b98edb55be3ac737ae4b020964ff0a5c404e"
 "hooks/_sahjhan_bootstrap.py" = "sha256:454e9416c9cd0fbe8c5a5da4079d42b7291e250edfe3c0d6aa2501d9393f0178"
-"hooks/lens_quiz.py" = "sha256:ca2d84e87cb598f3f0880d706b4ad719da71a885bbf565b8011c36eb49b45e89"
+"hooks/lens_quiz.py" = "sha256:7a79739f33a2b842a56366af80fcff86394db154414fbdf37746230975ad4b7c"
 "hooks/stop_hook.py" = "sha256:a3b41ac00a24ac52d1f633ab58c39fc4cdced9ebf5404c9cde6d59b3dfa218ea"
 "hooks/primer.py" = "sha256:223bc317bded28c382c4890d7a09e348061e33abc1dad40f68138ff78464cd23"
 "hooks/sandbox_control.py" = "sha256:fbe4d1f413ab242a4d47e3adb833b2248fd840e61bdff32d8de97c5a27c8fa2a"
@@ -23,7 +23,7 @@
 "hooks/commit_gate.py" = "sha256:42ce46563673e7472dc91ea97e0c4ec5875673e7cd1438f077bd6a187e56598d"
 "hooks/bash_guard.py" = "sha256:ee3d580fb69b0907929df1f75aa4e29e12576df75e5468c558ebd634feddd1ed"
 "hooks/protocol_tracker.py" = "sha256:3c7113707a2c9e407e65a87d5930be69e97aac3354626a724938728807404926"
-"hooks/quiz_capture.py" = "sha256:79d988eafb5f054064238d7cd3329f29ad376625f9c5ccdb170b58a64a936cc8"
+"hooks/quiz_capture.py" = "sha256:4bc87c0291575b3192f22dd9cf60c5ee242c2768aa983b566c7897417dc009c4"
 "hooks/suite_courier.py" = "sha256:89ac36bed5f79ff783636b1793987f912a88cd6afe59f32b9413ec6733dc1248"
 "hooks/pattern_courier.py" = "sha256:aba4613f8209e18df60a3a7a0b21ad79b9ddf941da194b7583182128e07d9a21"
 "hooks/stale_sweep_courier.py" = "sha256:32ef8b57a4e9756ee3dbd48982781a0a91941cc1b57ff8e3c76e33920f87bc20"

@@ -356,6 +356,41 @@ def test_parse_lens_name_at_start():
 # ── Test: verify_answer_freshness ──
 
 
+def test_a_symbol_ends_where_python_ends_it(tmp_path):
+    """A line at column 0 inside a string is not the end of the function, and a
+    constant is its whole statement. `tqdm/cli.py::main` has the first."""
+    (tmp_path / "m.py").write_text(
+        "class C:\n    def go(self):\n        usage = '''\nUsage: go\n'''\n        return usage.strip()\n\n"
+        "    def stop(self):\n        return 'stopped now'\n\n"
+        "TABLE = {\n" + "".join(f"    'key{n}': 'value{n}',\n" for n in range(20)) + "}\n")
+    q = {"a": "A", "opts": ["a", "b", "c", "d"]}
+    for source, evidence, held in (
+        ("C.go", "return usage.strip()", True), ("C.go", "return 'stopped now'", False),
+        ("TABLE", "'key19': 'value19'", True), ("C.gone", "return usage.strip()", False),
+    ):
+        question = {**q, "source": f"m.py::{source}", "evidence": [evidence]}
+        assert verify_answer_freshness(question, str(tmp_path)) is held, source
+
+
+def test_evidence_decides_freshness_and_the_answer_does_not(tmp_path):
+    """A fix that changes the deciding line retires the question. One that changes
+    the rest of the function, or only the layout, does not."""
+    q = {"source": "m.py::load", "a": "A", "opts": ["an empty list", "None", "it raises", "{}"],
+         "evidence": ["except (OSError, ValueError):", "return []"]}
+    source = tmp_path / "m.py"
+    body = ("def load(p):\n    try:\n        return parse(p)\n"
+            "    except (OSError, ValueError):\n        return []\n")
+    source.write_text(body)
+    assert verify_answer_freshness(q, str(tmp_path)) is True
+    source.write_text(body.replace("parse(p)", "parse(open(p))").replace(
+        "(OSError, ValueError)", "(OSError,\n            ValueError)"))
+    assert verify_answer_freshness(q, str(tmp_path)) is True
+    source.write_text(body.replace("return []", "return None  # an empty list"))
+    assert verify_answer_freshness(q, str(tmp_path)) is False
+    source.write_text("def other():\n    return []\n" + body.replace("def load", "def loads"))
+    assert verify_answer_freshness(q, str(tmp_path)) is False
+
+
 def test_verify_freshness_file_missing(tmp_path):
     """Missing source file means stale."""
     q = {"source": "nonexistent.py:10", "a": "A", "opts": ["foo", "bar", "baz", "qux"]}

@@ -51,8 +51,13 @@ _QUESTION = {
     "a": "B",
     "opts": ["shutil.copy2", "tempfile + os.replace", "open() mode w", "json.dump direct"],
     "source": "src/thing.py::save",
+    "evidence": ["os.replace(tmp, path)"],
     "keywords": ["save", "atomic", "thing"],
 }
+
+
+def _bank(mock_daemon) -> list[dict]:
+    return json.loads(mock_daemon.vault.get("quiz-bank", "[]"))
 
 
 def _bash_event(output: str, cwd: str) -> dict:
@@ -138,6 +143,26 @@ def test_stale_question_is_dropped(tmp_path, mock_daemon):
     code, _ = _run(_bash_event(marker, str(tmp_path)), str(tmp_path))
     assert code == 0
     assert "quiz-bank" not in mock_daemon.vault
+
+
+def test_an_answer_the_source_never_spells_is_staged(tmp_path, mock_daemon):
+    """Asking for a behaviour is what makes a question hard to guess. 1 in 20 of
+    the questions no blind reader could answer had its answer in the source."""
+    _target_source(tmp_path)
+    behaviour = {**_QUESTION, "q": "What is left behind when os.replace raises?", "a": "C",
+                 "opts": ["nothing", "a truncated target", "the temporary file", "a .bak copy"]}
+    _run(_bash_event("QUIZ-QUESTION: " + json.dumps(behaviour), str(tmp_path)), str(tmp_path))
+    assert [q["q"] for q in _bank(mock_daemon)] == [behaviour["q"]]
+
+
+def test_a_question_without_its_evidence_is_refused_by_name(tmp_path, mock_daemon):
+    _target_source(tmp_path)
+    for evidence in (["os.rename(tmp, path)"], ["os.replace(tmp, path)", "os.fsync(fd) here"], [], None):
+        _, out = _run(_bash_event(
+            "QUIZ-QUESTION: " + json.dumps({**_QUESTION, "evidence": evidence}), str(tmp_path),
+        ), str(tmp_path))
+        assert "NOT staged" in out and "src/thing.py::save" in out, (evidence, out)
+    assert _bank(mock_daemon) == []
 
 
 def test_non_bash_event_is_noop(tmp_path, mock_daemon):

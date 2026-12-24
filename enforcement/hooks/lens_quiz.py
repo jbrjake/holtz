@@ -10,6 +10,7 @@ Degrades gracefully if sahjhan binary or quiz bank is unavailable.
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import hashlib
 import json
@@ -151,12 +152,43 @@ def questions_hash(questions: list[dict]) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def _python_symbol(content: str, symbol: str) -> str | None:
+    """The source of a function, class or assigned name, as Python's parser bounds
+    it, or None if this is not Python or has no such symbol."""
+    try:
+        node: ast.AST = ast.parse(content)
+    except (SyntaxError, ValueError):
+        return None
+    for name in symbol.split("."):
+        for child in ast.walk(node):
+            if child is node:
+                continue
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                named = child.name == name
+            elif isinstance(child, (ast.Assign, ast.AnnAssign)):
+                targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                named = any(isinstance(t, ast.Name) and t.id == name for t in targets)
+            else:
+                named = False
+            if named:
+                node = child
+                break
+        else:
+            return None
+    return ast.get_source_segment(content, node)
+
+
 def _extract_symbol_body(file_content: str, symbol: str) -> str | None:
     """Extract the body of a function/class/constant from file content by symbol name.
 
     Handles 'ClassName.method', 'function_name', and 'CONSTANT_NAME'.
     Returns the relevant source region as a string, or None if not found.
+    Indentation bounds it only where Python's parser cannot read the file.
     """
+    parsed = _python_symbol(file_content, symbol)
+    if parsed is not None:
+        return parsed
+
     lines = file_content.split("\n")
 
     # For dotted symbols like ClassName.method, search for 'def method' inside 'class ClassName'
@@ -274,7 +306,19 @@ def verify_answer_freshness(
 
 
 def _check_answer_in_text(question: dict, text: str) -> bool:
-    """Check if the correct answer's keywords appear in the given text."""
+    """Check if the code that decides the answer is still in the given text.
+
+    A staged question carries that code as ``evidence``, one or more verbatim
+    pieces of it, compared without regard to whitespace. The answer itself is not
+    looked for: a question whose answer can be found in the source as text can be
+    guessed by someone who has not read it. A question with no evidence, which only
+    a bank file has, is checked by its answer's keywords.
+    """
+    evidence = question.get("evidence")
+    if evidence:
+        flat = " ".join(text.split())
+        return all(" ".join(str(piece).split()) in flat for piece in evidence)
+
     answer_key = question.get("a", "")
     if not answer_key or len(answer_key) != 1:
         return False

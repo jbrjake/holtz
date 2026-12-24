@@ -35,6 +35,7 @@ def _ns(**kw) -> argparse.Namespace:
         "answer": "B",
         "option": ["shutil", "tempfile + os.replace", "open w", "json.dump"],
         "source": "src/thing.py::save",
+        "evidence": ["os.replace(tmp, path)"],
         "keyword": ["save", "atomic", "thing"],
         "finalize": False,
     }
@@ -48,6 +49,7 @@ def test_build_question_valid():
     assert q["a"] == "B"
     assert len(q["opts"]) == 4
     assert q["source"] == "src/thing.py::save"
+    assert q["evidence"] == ["os.replace(tmp, path)"]
     assert len(q["keywords"]) == 3
 
 
@@ -66,6 +68,8 @@ def test_answer_lowercased_and_validated():
         ({"option": ["a", "b", "c", ""]}, "4 non-empty"),
         ({"source": "no-anchor"}, "anchor"),
         ({"keyword": ["only", "two"]}, "3 --keyword"),
+        ({"evidence": None}, "--evidence"),
+        ({"evidence": ["return x"]}, "at least 10"),
         ({"answer": "D", "option": ["a", "b", "c", "d"]}, None),  # D within 4 opts → ok
     ],
 )
@@ -91,12 +95,14 @@ def test_cli_emits_question_marker():
         "--lens", "security", "--question", "What is validated?", "--answer", "A",
         "--option", "path", "--option", "b", "--option", "c", "--option", "d",
         "--source", "src/x.py::validate",
+        "--evidence", "if not path.is_absolute():",
         "--keyword", "validate", "--keyword", "path", "--keyword", "security",
     )
     assert out.startswith("QUIZ-QUESTION:")
     payload = json.loads(out[len("QUIZ-QUESTION:"):].strip())
     assert payload["lens"] == "security"
     assert payload["a"] == "A"
+    assert payload["evidence"] == ["if not path.is_absolute():"]
 
 
 def test_cli_finalize_marker():

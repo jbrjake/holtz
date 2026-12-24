@@ -138,16 +138,22 @@ The lens quiz is what stops a later sweep from rubber-stamping "I looked again."
 Dispatch a **quiz-generation subagent** (its context is discarded — the main context never sees the answers). Instruct it to:
 
 1. Read `docs/holtz/impact-graph.json` and the recon summary. For each of the 13 lenses (`python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/parse_lens_registry.py` for the list), pick anchor points from the graph — high-risk nodes, hot edges, the specific functions/classes/constants that lens cares about **in this project**.
-2. For each anchor, author one multiple-choice question whose correct answer is only knowable by reading that source, with the answer text verifiably present in the anchored symbol. Aim for ~5 questions per lens.
+2. For each anchor, author one multiple-choice question that someone who has not read that source gets wrong. Aim for ~5 questions per lens.
+   - Ask what the code does in a specific case, an exact literal, an order of operations, a condition, or which branch runs. Pick details where a reader going by names, documentation or general knowledge would choose a wrong option.
+   - Take the three wrong options from real identifiers, values and behaviours in the same file or its neighbours, each plausible to an expert who has not read it.
+   - Keep the four options alike in length and detail. Spread the correct letters evenly over A to D. Do not give the answer away in the question.
+   - Before staging one, answer it by elimination, general knowledge and good engineering sense. If that gets it right, replace it.
+   - Check the answer against the lines that decide it.
 3. Stage each question as it goes (one Bash call per question):
    ```
    python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/quiz_stage.py \
      --lens <lens> --question "<q>" --answer <A-D> \
      --option "<opt1>" --option "<opt2>" --option "<opt3>" --option "<opt4>" \
      --source "path/to/file.py::symbol" \
+     --evidence '<the line of that symbol that decides the answer, copied exactly>' \
      --keyword <k1> --keyword <k2> --keyword <k3>
    ```
-   A trusted courier hook (`quiz_capture.py`) captures each and appends it to the vault. Questions whose answer is **not** verifiable against the current source are silently dropped — so anchor to real symbols. Nothing is written to disk; the bank lives only in the daemon vault.
+   A trusted courier hook (`quiz_capture.py`) captures each and appends it to the vault. Repeat `--evidence` when more than one line decides the answer. A question whose evidence is not in the symbol is not staged, and the hook says so: correct it and stage it again. Nothing is written to disk; the bank lives only in the daemon vault.
 4. When done, finalize once: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/quiz_stage.py --finalize` (this records `quiz_bank_generated`, which unblocks `recon_complete`).
 
 The subagent knows the answers because it wrote them — that is fine. The protection is temporal: the answers leave context at the next `/clear`, and the vault is unreadable by any Claude tool. A later sweep must re-read the code to pass. See [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) (Lens quiz) and issue #73.
