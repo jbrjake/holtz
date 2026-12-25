@@ -657,18 +657,18 @@ def _is_test_file(path: str, patterns: Sequence[str]) -> bool:
     return False
 
 
-def _a_test_may_read(rel: str, root: str, settings: dict) -> bool:
-    """Whether a changed README could turn a test red.
+def _tests_reading(rel: str, root: str, settings: dict) -> tuple[set[str] | None, str]:
+    """The test files a changed README could turn red: the ones that name it.
 
-    pytest collects prose when its options say so, and a ``conftest.py`` can
-    collect it by a glob. Otherwise a Python file beside the project's tests has
-    to name it.
+    ``(None, reason)`` when that cannot be told. pytest collects prose when its
+    options say so, a ``conftest.py`` can collect it by a glob, and what a helper
+    beside the tests reads may reach any of them.
     """
     if re.search(r"doctest-glob|markdown", str(settings.get("addopts", ""))):
-        return True
+        return None, f"{rel} changed, and pytest's options collect prose"
     listed = _git(["ls-files", "-z", "-co", "--exclude-standard"], root)
     if listed is None:
-        return True
+        return None, f"{rel} changed, and git could not list what may read it"
     files = [path for path in listed.split("\0") if path.endswith(".py")]
     patterns = _python_files(settings)
     beside_tests = {
@@ -678,6 +678,7 @@ def _a_test_may_read(rel: str, root: str, settings: dict) -> bool:
     names = [os.path.basename(rel)]
     if suffix := os.path.splitext(rel)[1]:
         names.append(f"*{suffix}")
+    readers = set()
     for path in files:
         if os.path.dirname(path) not in beside_tests and os.path.basename(path) != "conftest.py":
             continue
@@ -686,9 +687,12 @@ def _a_test_may_read(rel: str, root: str, settings: dict) -> bool:
                 text = fh.read()
         except OSError:
             continue  # listed by git and deleted from the tree
-        if any(name.encode() in text for name in names):
-            return True
-    return False
+        if not any(name.encode() in text for name in names):
+            continue
+        if not _is_test_file(os.path.join(root, path), patterns):
+            return None, f"{rel} changed, and any test may use {path}, which reads it"
+        readers.add(path)
+    return readers, ""
 
 
 def _load_graph(cwd: str) -> tuple[dict, list] | None:
@@ -801,8 +805,10 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
         nodes, edges = graph
         covering = _covering_tests(rel, nodes, edges)
         if not covering and _README_RE.match(os.path.basename(rel)):
-            if _a_test_may_read(rel, root, settings):
-                return None, f"{rel} changed, and a test may read it"
+            readers, reason = _tests_reading(rel, root, settings)
+            if readers is None:
+                return None, reason
+            selected |= readers
             continue
         if not covering:
             return None, (

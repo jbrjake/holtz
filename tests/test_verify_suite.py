@@ -720,13 +720,12 @@ class TestSelectAffected:
         assert self._with_a_new_test(baselined, name) == (["tests/test_new.py"], "")
 
     @pytest.mark.parametrize(("reader", "text"), [
-        ("tests/test_docs.py", "TEXT = open('README.md').read()\n"),
         ("tests/helpers.py", "TEXT = open('README.md').read()\n"),
         ("conftest.py", "collect = Sybil(patterns=['*.md']).pytest()\n"),
         ("pytest.ini", "[pytest]\naddopts = --doctest-glob=*.md\n"),
         ("pyproject.toml", "[tool.pytest.ini_options]\naddopts = ['--markdown-docs']\n"),
     ])
-    def test_a_readme_a_test_may_read_widens(self, repo, monkeypatch, reader, text):
+    def test_a_readme_read_by_nobody_knows_which_test_widens(self, repo, monkeypatch, reader, text):
         _write(repo, reader, text)
         _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
         _git(repo, "add", "-A")
@@ -736,6 +735,32 @@ class TestSelectAffected:
         files, reason = self._with_a_new_test(repo, "README.md")
         assert files is None
         assert "README.md" in reason
+
+    @pytest.mark.parametrize("text", [
+        "TEXT = open('README.md').read()\n", "DOCS = list(ROOT.glob('*.md'))\n",
+    ])
+    def test_a_changed_readme_runs_the_test_that_names_it(self, repo, monkeypatch, text):
+        """And only that one, even when nothing else changed."""
+        _write(repo, "tests/test_docs.py", text)
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "reader")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        _write_graph(repo, {}, [])
+        _write(repo, "README.md", "Changed.\n")
+        assert verify_suite.select_affected(repo, repo) == (["tests/test_docs.py"], "")
+
+    def test_a_readme_both_a_test_and_a_helper_name_widens(self, repo, monkeypatch):
+        for reader in ("tests/test_docs.py", "tests/helpers.py"):
+            _write(repo, reader, "TEXT = open('README.md').read()\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "readers")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        files, reason = self._with_a_new_test(repo, "README.md")
+        assert files is None
+        assert "tests/helpers.py" in reason
 
     def test_a_readme_named_outside_the_tests_does_not_widen(self, repo, monkeypatch):
         """Nearly every setup.py reads it for the long description."""

@@ -218,8 +218,8 @@ quietly drop out of it:
 | any `conftest.py` | **widens** — its reach is every test below it, and no edge says so |
 | a source file with a `tests` edge | selects the covering tests |
 | a source file with no `tests` edge | **widens** |
-| a README with no `tests` edge | left out, unless a test may read it: a Python file beside the tests names it, a `conftest.py` globs its kind, or pytest's options collect prose. Then it **widens** |
-| nothing but a README | **widens** |
+| a README with no `tests` edge | selects the test files that name it, if any. **Widens** when any test may read it: a helper beside the tests or a `conftest.py` names it or globs its kind, or pytest's options collect prose |
+| nothing but a README no test names | **widens** |
 | an edge naming a test file that no longer exists | **widens** |
 | no readable graph | **widens** |
 | nothing changed since the baseline | **widens** (never "run zero tests") |

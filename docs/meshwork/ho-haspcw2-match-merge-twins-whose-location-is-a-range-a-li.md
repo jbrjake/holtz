@@ -9,14 +9,8 @@ docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f12-the-merge-misses-twins-it-should-match
 status: open
 created: 2026-12-23T18:06Z
-handoff: | # 2026-12-25T02:24Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
+handoff: | # 2026-12-25T02:59Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
   Not started. The parsing half needs no ruling.
-  
-  **One question is held for the owner and leads `prime`:** whether an
-  affected
-  suite run may include just the test that names a changed README
-  (ho-earbrhv). Put
-  it first.
   
   **Where.** `enforcement/scripts/merge_punchlists.py`: `parse_location`
   returns
@@ -55,9 +49,11 @@ handoff: | # 2026-12-25T02:24Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
   different
   category. `merge-protocol.md:55` rules that out on purpose.
   
-  **State.** dev is at v0.171.6. The full suite passed on c362129: 4103
-  passed, 8
-  skipped, one process per file. Nothing is pushed and CI has not run.
+  **State.** The full suite passed on c362129: 4103 passed, 8 skipped, one
+  process
+  per file. One change has landed since, to `verify_suite.py`, with that
+  file's and
+  the courier's own tests run. Nothing is pushed and CI has not run.
 ---
 `parse_location` reads one path and one trailing line. "`a.py:39` and `a.py:51`"
 becomes a path with a backtick in it, `std.py:10, 20` has no line, and a range
@@ -77,3 +73,4 @@ pairs above.
 - 2026-12-23T18:06Z created
 - 2026-12-25T00:59Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
 - 2026-12-25T02:24Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
+- 2026-12-25T02:59Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
