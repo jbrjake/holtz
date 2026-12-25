@@ -29,7 +29,7 @@ If one auditor stalls, the parent proceeds with the merge using whatever finding
 
 ## Merge Classification Rules
 
-For each item in either punchlist, classify it into exactly one of the five categories below. Process all items from both punchlists — do not skip any.
+Classify each item in either punchlist by the table below. Process all items from both punchlists — do not skip any.
 
 | Classification | Condition | Action |
 |----------------|-----------|--------|
@@ -37,13 +37,16 @@ For each item in either punchlist, classify it into exactly one of the five cate
 | **Holtz-only** | Found by Holtz, not by Justine | Nothing to record. |
 | **Justine-only** | Found by Justine, not by Holtz | One `sahjhan event finding`, keeping her `BJ-NNN` id. |
 | **Severity disagreement** | Same bug found by both, different severity | If Justine's is higher, re-file Holtz's id at her severity. List in the report. |
+| **Reachability disagreement** | Same bug found by both, different reachability | If Justine's is more reachable, re-file Holtz's id at her reachability. If Holtz's is already deferred, record hers under her `BJ-NNN` id instead, and both stay. List in the report. |
 | **Contradictory** | One auditor says X is a bug, the other explicitly verified X as correct | Record per its class, and flag: `**Contradictory:** Holtz says {X}, Justine says {Y}`. Do not auto-resolve. |
+
+From most to least reachable: `user_reachable`, `fault_injected`, `theoretical`.
 
 Keep ids as filed. Re-filing an existing id supersedes it: the punchlist keeps the last filing per id.
 
 Every recorded finding carries the `**Lens:**` its punchlist item states, so a merged finding is gated by that lens's completion check like any other.
 
-**Note:** Severity disagreement is a sub-case of Agreement — both auditors found the same bug, they just disagree on severity. In the merge report, severity disagreements are counted in the Agreement section total (e.g., "5 items found by both auditors, including 2 with severity disagreements") and listed individually in the Severity Disagreements section for visibility. They are NOT double-counted in the merged total.
+**Note:** Severity disagreement is a sub-case of Agreement — both auditors found the same bug, they just disagree on severity. In the merge report, severity disagreements are counted in the Agreement section total (e.g., "5 items found by both auditors, including 2 with severity disagreements") and listed individually in the Severity Disagreements section for visibility. They are NOT double-counted in the merged total. A reachability disagreement is counted the same way, unless hers was recorded as her own finding: that pair is one Holtz-only and one Justine-only.
 
 Contradictions stay OPEN. Do not run a deferral transition on one.
 
@@ -94,7 +97,7 @@ One of Justine's findings can be the same bug as one of Holtz's, not two. Severa
      --justine docs/holtz/justine/PUNCHLIST.md --same BH-006:BJ-063 BH-004:BJ-001
    ```
 
-   A named pair is an Agreement, or a Severity disagreement if the severities differ. Every other finding is Holtz-only or Justine-only. It records them, and writes the report and the merged impact graph. Add `--dry-run` to write the report without touching the ledger.
+   A named pair is an Agreement, and a Severity or Reachability disagreement if those grades differ. Every other finding is Holtz-only or Justine-only. It records them, and writes the report and the merged impact graph. Add `--dry-run` to write the report without touching the ledger.
 
    It refuses a name that `SAME-PLACE.md` does not list, and records nothing. Correct the name and run it again.
 
@@ -135,6 +138,13 @@ The merge's only file. `merge_complete` gates on it existing with all four secti
 
 {For each:}
 - **BH-{NNN}:** Holtz={severity}, Justine={severity}. Using {higher severity}.
+
+## Reachability Disagreements
+{N} items — listed with both grades
+
+{For each, one of:}
+- **BH-{NNN}:** Holtz={reachability}, Justine={reachability}. Using {the more reachable}.
+- **BH-{NNN}:** Holtz={reachability}, Justine={reachability}. BH-{NNN} is closed, so BJ-{NNN} is filed as its own finding.
 
 ## Contradictions
 {N} items — flagged for human review

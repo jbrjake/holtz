@@ -13,6 +13,8 @@ The tests are organised around the parts a green suite would not notice:
   list, or one of hers given to two of his, is refused before anything is filed.
 * **A severity disagreement is an Agreement.** The protocol says so twice and
   says explicitly it is *not* double-counted. Two counts that must agree.
+* **The wider reach survives a join.** Her proof that a user can reach a bug is
+  carried onto his finding, or stays on hers when his is already closed.
 * **Every place counts.** A location is a list, a range or prose; reading its
   first line hides the twin.
 * **Contradictions are candidates, never verdicts.** The script may not resolve
@@ -428,6 +430,24 @@ class TestClassification:
             [("BH-001", "BJ-001")]
         assert result.holtz_only == [] and result.justine_only == []
 
+    @pytest.mark.parametrize("his,hers", [
+        ("fault_injected", "user_reachable"), ("user_reachable", "theoretical"),
+    ])
+    def test_a_reachability_disagreement_is_also_an_agreement(self, his, hers):
+        result = _classify([holtz("BH-001", reachability=his)],
+                           [justine("BJ-001", reachability=hers)], "BH-001:BJ-001")
+        assert len(result.agreements) == 1
+        assert [(h.id, j.id) for h, j in result.reachability_disagreements] == \
+            [("BH-001", "BJ-001")]
+        assert result.severity_disagreements == [] and result.filed_apart == []
+
+    def test_the_reachability_order_ranks_every_grade_the_ledger_takes(self):
+        """A grade missing from the order ranks last and never wins a join."""
+        assert sorted(mp.REACHABILITY_ORDER) == sorted(
+            vp.read_event_field_pattern("finding", "reachability"))
+        assert mp.REACHABILITY_ORDER[0] == "user_reachable"
+        assert mp.REACHABILITY_ORDER[-1] == "theoretical"
+
 
 # ── Contradictions stay the agent's job ──────────────────────────────────────
 
@@ -829,6 +849,15 @@ class _Board:
         result = self.sah("query", "--type", "finding", "--format", "jsonl")
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
 
+    def defer(self, finding_id):
+        """The row the theoretical courier writes when such a finding is filed."""
+        self.sah("event", "finding_deferred", "--field", f"id={finding_id}",
+                 "--field", "reason=theoretical", *_COMMON)
+
+    def resolve(self, finding_id):
+        self.sah("event", "finding_resolved", "--field", f"id={finding_id}",
+                 "--field", "commit_hash=0123abc", *_COMMON)
+
     def deferrals(self):
         result = self.sah("query", "--type", "finding_deferred", "--format", "jsonl")
         return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
@@ -1101,6 +1130,95 @@ class TestEndToEnd:
                    if (f.get("id") or f.get("fields", {}).get("id")) == "BH-001"]
         assert len(filings) == 1
 
+    def test_a_more_reachable_grade_refiles_holtz_id(self, board):
+        """Hers says a user can reach it, so his leaves the hardening batch."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security",
+                   reachability="fault_injected", pattern_id="PAT-007")
+        result = board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG)
+        assert result.returncode == 0, result.stderr
+        before, after = (_declared(f) for f in board.findings() if _flat(f)["id"] == "BH-001")
+        changed = {key for key in set(before) | set(after) if before.get(key) != after.get(key)}
+        assert changed == {"reachability", "phase", "step"}
+        assert after["reachability"] == "user_reachable"
+        assert "BJ-001" not in {_flat(f)["id"] for f in board.findings()}
+        assert ("- **BH-001:** Holtz=fault_injected, Justine=user_reachable. "
+                "Using user_reachable.") in board.report()
+
+    def test_each_grade_is_raised_on_its_own(self, board):
+        """The worse severity comes from one of hers, the wider reach from the
+        other, and one filing carries both."""
+        both = _stated(_stated(_JUSTINE_VALIDATED,
+                               "**Location:** `README.md:34`", "**Location:** `app/auth.py:48`"),
+                       "**Reachability:** user_reachable", "**Reachability:** fault_injected")
+        both = _stated(both, "**Reachability:** theoretical", "**Reachability:** user_reachable")
+        board.file("BH-001", location="app/auth.py:47", category="bug/security",
+                   severity="MEDIUM", reachability="fault_injected")
+        result = board.run_merge(both, "--same", "BH-001:BJ-001", "BH-001:BJ-002")
+        assert result.returncode == 0, result.stderr
+        assert [(_flat(f)["id"], _flat(f)["severity"], _flat(f)["reachability"])
+                for f in board.findings()] == [
+            ("BH-001", "MEDIUM", "fault_injected"), ("BH-001", "HIGH", "user_reachable")]
+
+    def test_an_open_theoretical_finding_she_found_more_reachable_is_raised(self, board):
+        """Not deferred yet, so the raise takes it out of the courier's reach."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security",
+                   reachability="theoretical")
+        assert board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG).returncode == 0
+        rows = json.loads(board.sah(
+            "query", _named_query("open_theoretical_findings"), "--format", "json").stdout)
+        assert [r["id"] for r in rows] == ["BJ-002"]
+
+    @pytest.mark.parametrize("close", [_Board.defer, _Board.resolve],
+                             ids=lambda close: close.__name__)
+    def test_a_more_reachable_twin_of_a_closed_finding_is_filed(self, board, close):
+        """A closed id stays closed whatever its last filing says."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security",
+                   severity="LOW", reachability="theoretical")
+        close(board, "BH-001")
+        result = board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG)
+        assert result.returncode == 0, result.stderr
+        assert sorted((_flat(f)["id"], _flat(f)["reachability"]) for f in board.findings()) == [
+            ("BH-001", "theoretical"), ("BJ-001", "user_reachable"), ("BJ-002", "theoretical")]
+        report = board.report()
+        assert ("- **BH-001:** Holtz=theoretical, Justine=user_reachable. BH-001 is "
+                "closed, so BJ-001 is filed as its own finding.") in report
+        assert "## Agreement\n0 item(s)" in report
+        assert "1 other pair(s) at the same place" in report
+        assert "**Merged total:** 3\n" in report
+
+    def test_a_twin_of_a_closed_finding_graded_the_same_is_not_filed(self, board):
+        board.file("BH-001", location="README.md:34", reachability="theoretical")
+        board.defer("BH-001")
+        result = board.run_merge(_JUSTINE_VALIDATED, "--same", "BH-001:BJ-002")
+        assert result.returncode == 0, result.stderr
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001", "BJ-001"]
+
+    def test_a_less_reachable_grade_refiles_nothing(self, board):
+        board.file("BH-001", location="README.md:34", reachability="user_reachable")
+        result = board.run_merge(_JUSTINE_VALIDATED, "--same", "BH-001:BJ-002")
+        assert result.returncode == 0, result.stderr
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001", "BJ-001"]
+
+    def test_a_name_filed_apart_is_taken_again_on_a_second_run(self, board):
+        """The first run files BJ-001 and stops at BJ-002. The agent mends the
+        punchlist and repeats its command, names included."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security",
+                   reachability="theoretical")
+        board.defer("BH-001")
+        assert board.run_merge(_JUSTINE, *_ONE_BUG).returncode == 1
+        result = board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG)
+        assert result.returncode == 0, result.stderr
+        assert "BH-001:BJ-001 stays two findings" in result.stderr
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001", "BJ-001", "BJ-002"]
+
+    def test_none_beside_a_name_is_refused(self, board):
+        """It says both that no pair is one bug and that one is."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security")
+        result = board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG, "none")
+        assert result.returncode == 1
+        assert "none: not a pair the pairs file lists" in result.stderr
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001"]
+
     def test_dry_run_writes_nothing_to_the_ledger(self, board):
         board.file("BH-001", location="a.py:10")
         before = len(board.findings())
@@ -1177,7 +1295,7 @@ class TestTheDocsTeachTheScript:
 
     @pytest.mark.parametrize("his,hers", [
         ("BH-011", "BJ-004"), ("BH-022", "BJ-008"), ("BH-031", "BJ-022"),
-        ("BH-040", "BJ-031"), ("BH-040", "BJ-032"),
+        ("BH-040", "BJ-031"), ("BH-040", "BJ-032"), ("BH-052", "BJ-040"),
     ])
     def test_a_worked_example_is_a_pair_the_script_lists(self, his, hers):
         text = self._read("skills", "holtz", "references", "merge-examples.md")

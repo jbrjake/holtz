@@ -25,3 +25,6 @@ Done when a converged run with new patterns and no working `gh` reaches
 
 ## log
 - 2026-12-23T18:06Z created
+
+## comments
+- 2026-12-25T05:26Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Owner, 2026-12-25, in session: chose "Add a 'staged' outcome (Recommended)": "Holtz writes the scrubbed pattern files and a draft PR body to docs/holtz/pattern-submissions/, records 'staged', finalizes, and names the files in its last message. You submit them whenever you like, or never."

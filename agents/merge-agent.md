@@ -27,9 +27,9 @@ Read the classification rules, "Same Place" and "Same Bug" at `${CLAUDE_PLUGIN_R
      --justine docs/holtz/justine/PUNCHLIST.md --same BH-{NNN}:BJ-{NNN} BH-{NNN}:BJ-{NNN}
    ```
 
-   It classifies both punchlists, records each Justine-only finding under her `BJ-NNN` id, re-files Holtz's id where her severity is higher, merges the impact graphs, and writes `docs/holtz/MERGE-REPORT.md`.
+   It classifies both punchlists, records each Justine-only finding under her `BJ-NNN` id, re-files Holtz's id where her severity is higher or her grade more reachable, merges the impact graphs, and writes `docs/holtz/MERGE-REPORT.md`.
 
-4. Adjudicate the contradiction candidates it prints. For each, read the Holtz finding and the Justine finding it names. A contradiction is one auditor explicitly verifying as correct what the other filed as a defect — not a severity difference and not two findings about one file. Rewrite the `## Contradictions` section of `docs/holtz/MERGE-REPORT.md` with the ones that hold, each as: `**BH-{NNN}:** Holtz says {X}. Justine says {Y}.`
+4. Adjudicate the contradiction candidates it prints. For each, read the Holtz finding and the Justine finding it names. A contradiction is one auditor explicitly verifying as correct what the other filed as a defect — not a severity or reachability difference and not two findings about one file. Rewrite the `## Contradictions` section of `docs/holtz/MERGE-REPORT.md` with the ones that hold, each as: `**BH-{NNN}:** Holtz says {X}. Justine says {Y}.`
 5. Archive Justine's output: move `docs/holtz/justine/` to `docs/holtz/archive/justine-{ISO date}/`.
 6. Return a summary: merged total, agreement count, Holtz-only count, Justine-only count, contradiction count.
 
@@ -39,7 +39,7 @@ If the script refuses a name you gave it, correct the name and run it again. If 
 
 - Every finding from both auditors ends up on the ledger, under its own id or as the same bug as one that is.
 - Flag contradictions in the report, leave them OPEN, never defer one.
-- Higher severity always wins.
+- Higher severity always wins, and so does the more reachable grade.
 - Use Holtz's description for Agreement items.
 - Never renumber.
 

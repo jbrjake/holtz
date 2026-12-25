@@ -27,3 +27,4 @@ Done when the files give one rule and a test ties them together.
 
 ## comments
 - 2026-12-25T04:28Z [claude (6db27e46-b936-4c52-9a0b-097cb7982f68)] ho-haspcw2 rewrote merge-protocol.md's Overview: the merge agent now reads every same-place pair and judges whether the two are one bug. It still does not check a finding against the code, so the three files disagree as before.
+- 2026-12-25T05:26Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Owner, 2026-12-25, in session. Asked which rule the three files state for checking Justine's findings at the merge: chose "Spot-check disagreements": "Read the code for contradictions and for pairs graded differently, and nothing else."

@@ -61,6 +61,7 @@ MERGE_PHASE = "merge"
 MERGE_STEP = "9"
 
 SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
+REACHABILITY_ORDER = ["user_reachable", "fault_injected", "theoretical"]
 
 # `merge-protocol.md`, "Same Place": "within 5 of each other (inclusive)".
 LINE_PROXIMITY = 5
@@ -155,6 +156,8 @@ class Finding:
     # the engine's `^PAT-\d+$` refuses an empty string, so a blank one is a
     # rejected event, not an absent field.
     pattern_id: str = ""
+    # Resolved or deferred. A later filing does not reopen an id.
+    closed: bool = False
 
 
 @dataclass
@@ -165,10 +168,17 @@ class Merge:
     class: `merge-protocol.md:56` counts it inside the Agreement total and says
     explicitly that it is not double-counted. Keeping one list and a view of it
     is what makes the two numbers unable to disagree.
+    ``reachability_disagreements`` is a second view of the same list.
+
+    ``filed_apart`` holds the pairs that are one bug and stay two findings: she
+    graded it more reachable, and his is closed, so raising his would leave the
+    bug off the board. They are not in ``agreements``.
     """
 
     agreements: list[tuple[Finding, Finding]] = field(default_factory=list)
     severity_disagreements: list[tuple[Finding, Finding]] = field(default_factory=list)
+    reachability_disagreements: list[tuple[Finding, Finding]] = field(default_factory=list)
+    filed_apart: list[tuple[Finding, Finding]] = field(default_factory=list)
     holtz_only: list[Finding] = field(default_factory=list)
     justine_only: list[Finding] = field(default_factory=list)
     contradiction_candidates: list[tuple[Finding, str]] = field(default_factory=list)
@@ -366,6 +376,26 @@ def _severity_rank(severity: str) -> int:
         return len(SEVERITY_ORDER)
 
 
+def _reachability_rank(reachability: str) -> int:
+    try:
+        return REACHABILITY_ORDER.index(reachability)
+    except ValueError:
+        return len(REACHABILITY_ORDER)
+
+
+def _raised(finding: Finding, twin: Finding) -> Finding:
+    """``finding`` at the higher severity and the wider reach of the two.
+
+    Each grade on its own, and nothing else: every other value is the finding's
+    and is carried through. ``min`` keeps the finding's own on a tie.
+    """
+    return replace(
+        finding,
+        severity=min(finding.severity, twin.severity.upper(), key=_severity_rank),
+        reachability=min(finding.reachability, twin.reachability, key=_reachability_rank),
+    )
+
+
 def _sort_key(finding: Finding) -> tuple[str, str, int, str]:
     """File, then category, then location: the order the lists are printed in.
 
@@ -400,11 +430,19 @@ def classify(
     ``same`` is the merge agent's reading, through `named_pairs`. A pair it does
     not name is two findings, and both stay on the board.
     """
-    result = Merge(agreements=list(same))
+    result = Merge()
+    for h, j in same:
+        more_reachable = _reachability_rank(j.reachability) < _reachability_rank(h.reachability)
+        apart = h.closed and more_reachable
+        (result.filed_apart if apart else result.agreements).append((h, j))
     result.severity_disagreements = [
-        (h, j) for h, j in same if h.severity.upper() != j.severity.upper()
+        (h, j) for h, j in result.agreements if h.severity.upper() != j.severity.upper()
     ]
-    repeated, repeats = {h.id for h, _ in same}, {j.id for _, j in same}
+    result.reachability_disagreements = [
+        (h, j) for h, j in result.agreements if h.reachability != j.reachability
+    ]
+    repeated = {h.id for h, _ in result.agreements}
+    repeats = {j.id for _, j in result.agreements}
     result.holtz_only = [f for f in sorted(holtz, key=_sort_key) if f.id not in repeated]
     result.justine_only = [f for f in sorted(justine, key=_sort_key) if f.id not in repeats]
 
@@ -462,6 +500,10 @@ SELECT id, severity, category, location, perspective, description,
 FROM events WHERE type='finding' ORDER BY seq
 """
 
+_CLOSED_SQL = """
+SELECT DISTINCT id FROM events WHERE type IN ('finding_resolved', 'finding_deferred')
+"""
+
 _CONTEXT_SQL = """
 SELECT project, run FROM events
 WHERE project IS NOT NULL AND run IS NOT NULL ORDER BY seq DESC LIMIT 1
@@ -486,6 +528,10 @@ def holtz_findings(binary: str, config_dir: str, cwd: str) -> tuple[list[Finding
     rows, problem = query_ledger(binary, config_dir, cwd, _HOLTZ_SQL)
     if rows is None:
         return [], problem
+    closed_rows, problem = query_ledger(binary, config_dir, cwd, _CLOSED_SQL)
+    if closed_rows is None:
+        return [], problem
+    closed = {str(row.get("id") or "") for row in closed_rows}
     by_id: dict[str, Finding] = {}
     for row in rows:
         finding_id = str(row.get("id") or "")
@@ -505,6 +551,7 @@ def holtz_findings(binary: str, config_dir: str, cwd: str) -> tuple[list[Finding
             # is what item 25 was.
             reachability=str(row.get("reachability") or DEFAULT_REACHABILITY),
             pattern_id=_optional(row.get("pattern_id")),
+            closed=finding_id in closed,
         )
     return list(by_id.values()), ""
 
@@ -561,11 +608,12 @@ def apply_merge(
 ) -> list[str]:
     """Record what the merge owes the ledger. Returns the problems.
 
-    Two writes, both from `merge-protocol.md:38-39`: every unmatched Justine
+    Two writes, both from `merge-protocol.md`'s table: every unmatched Justine
     finding under her own id, and Holtz's id re-filed where her severity is
-    higher. An Agreement records nothing. Several of hers can repeat one of
-    his, so he is re-filed once, at the highest: the board keeps the last
-    filing per id. ``recorded`` holds her ids an earlier run already filed.
+    higher or her reachability wider. Any other Agreement records nothing.
+    Several of hers can repeat one of his, so he is re-filed once, raised by all
+    of them: the board keeps the last filing per id. ``recorded`` holds her ids
+    an earlier run already filed.
     """
     problems = []
     for finding in merge.justine_only:
@@ -574,19 +622,15 @@ def apply_merge(
         if problem := _record(binary, config_dir, cwd, finding, "justine", project, run):
             problems.append(problem)
 
-    highest: dict[str, tuple[Finding, Finding]] = {}
-    for holtz_finding, justine_finding in merge.severity_disagreements:
-        _, worst = highest.get(holtz_finding.id, (holtz_finding, holtz_finding))
-        if _severity_rank(justine_finding.severity) < _severity_rank(worst.severity):
-            highest[holtz_finding.id] = (holtz_finding, justine_finding)
+    his = {h.id: h for h, _ in merge.agreements}
+    raised = dict(his)
+    for holtz_finding, justine_finding in merge.agreements:
+        raised[holtz_finding.id] = _raised(raised[holtz_finding.id], justine_finding)
 
-    for holtz_finding, justine_finding in highest.values():
-        # Her severity, and Holtz's everything-else. The escalation decides
-        # exactly one field; every other value is the finding's own and is
-        # carried through rather than re-derived — item 25 was three of them
-        # being silently re-derived as defaults.
-        raised = replace(holtz_finding, severity=justine_finding.severity.upper())
-        if problem := _record(binary, config_dir, cwd, raised, "holtz", project, run):
+    for finding_id, finding in raised.items():
+        if finding == his[finding_id]:
+            continue
+        if problem := _record(binary, config_dir, cwd, finding, "holtz", project, run):
             problems.append(problem)
     return problems
 
@@ -722,6 +766,15 @@ def render_report(merge: Merge, date: str, holtz_total: int | None = None,
         f"{h.severity if _severity_rank(h.severity) <= _severity_rank(j.severity) else j.severity}."
         for h, j in merge.severity_disagreements
     ]
+    reachability_rows = [
+        f"- **{h.id}:** Holtz={h.reachability}, Justine={j.reachability}. "
+        f"Using {_raised(h, j).reachability}."
+        for h, j in merge.reachability_disagreements
+    ] + [
+        f"- **{h.id}:** Holtz={h.reachability}, Justine={j.reachability}. "
+        f"{h.id} is closed, so {j.id} is filed as its own finding."
+        for h, j in merge.filed_apart
+    ]
     candidate_rows = [f"- **{f.id}** (`{f.location}`): \"{quote}\" — review required."
                       for f, quote in merge.contradiction_candidates]
 
@@ -754,6 +807,11 @@ def render_report(merge: Merge, date: str, holtz_total: int | None = None,
 {len(merge.severity_disagreements)} item(s) — higher severity wins
 
 {_lines(severity_rows)}
+
+## Reachability Disagreements
+{len(reachability_rows)} item(s) — wider reach wins
+
+{_lines(reachability_rows)}
 
 ## Contradictions
 {len(merge.contradiction_candidates)} candidate(s) — not adjudicated by the merge
@@ -855,7 +913,13 @@ def main(argv: list[str] | None = None) -> int:
               file=sys.stderr)
         return 1
     names = [] if args.same in (None, [NO_PAIR]) else args.same
-    same, problems = named_pairs(names, pairs)
+    # An earlier run can have filed hers apart from a closed finding of his, and
+    # the agent repeats that name with the rest.
+    settled = [name for name in names if name.partition(":")[2] in recorded]
+    for name in settled:
+        print(f"NOTE: {name} stays two findings — {name.partition(':')[2]} is "
+              "already on the ledger.", file=sys.stderr)
+    same, problems = named_pairs([n for n in names if n not in settled], pairs)
     if problems:
         print("FAIL: nothing recorded — --same names what it cannot:", file=sys.stderr)
         for entry in problems:
@@ -883,12 +947,14 @@ def main(argv: list[str] | None = None) -> int:
     with open(report_path, "w", encoding="utf-8") as fh:
         fh.write(render_report(merge, date.today().isoformat(),
                                holtz_total=len(holtz), justine_total=len(justine),
-                               kept_apart=len(pairs) - len(same)))
+                               kept_apart=len(pairs) - len(merge.agreements)))
 
     print(
         f"merged: {len(merge.agreements)} agreement(s), "
         f"{len(merge.holtz_only)} Holtz-only, {len(merge.justine_only)} Justine-only, "
-        f"{len(merge.severity_disagreements)} severity disagreement(s)",
+        f"{len(merge.severity_disagreements)} severity disagreement(s), "
+        f"{len(merge.reachability_disagreements) + len(merge.filed_apart)} "
+        "reachability disagreement(s)",
         file=sys.stderr,
     )
     if merge.contradiction_candidates:

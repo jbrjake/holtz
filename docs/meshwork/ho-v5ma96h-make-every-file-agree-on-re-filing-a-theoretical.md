@@ -21,3 +21,6 @@ Done when a test ties the text of all three to what the queries do.
 
 ## log
 - 2026-12-23T18:06Z created
+
+## comments
+- 2026-12-25T05:26Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Owner, 2026-12-25, in session: offered "Make re-filing reopen" as one answer to what the merge does with a more reachable grade, and did not choose it. A deferred id stays deferred, so this task corrects SKILL.md and phase-fix-loop.md to say file a new finding.

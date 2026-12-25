@@ -164,3 +164,31 @@ newline.
 
 **BH-040 and BJ-031:** BJ-031 is item (b). Fixing BH-040 as written fixes it. **Same bug.**
 **BH-040 and BJ-032:** BH-040 does not list `delay`. **Not the same bug.** Leave it unnamed.
+
+### Example 8: Reachability disagreement
+
+**Holtz finding:**
+```markdown
+### BH-052: Export leaves a half-written file when the disk fills
+**Severity:** MEDIUM
+**Reachability:** fault_injected
+**Category:** bug/error-handling
+**Location:** `app/export.py:61`
+**Problem:** `write_csv` writes straight to the final path. Making `write` raise leaves a
+truncated file that the next import reads as complete.
+```
+
+**Justine finding:**
+```markdown
+### BJ-040: Cancelling an export leaves a truncated file
+**Severity:** MEDIUM
+**Reachability:** user_reachable
+**Category:** bug/state
+**Location:** `app/export.py:58-66`
+**Problem:** Pressing Cancel during an export stops `write_csv` part way. The partial CSV
+stays at the final path.
+```
+
+**Same place:** 61 is inside 58-66.
+**Same bug:** writing to a temporary file and renaming it fixes both.
+**Name it:** `--same BH-052:BJ-040`. **Reachability disagreement.** The script re-files BH-052 as `user_reachable`. Had BH-052 been `theoretical` and already deferred, the script would record BJ-040 under that id and leave BH-052 deferred.
