@@ -6,12 +6,16 @@ every rule in it is a comparison of two records. It ran 36.7 minutes as a
 subagent hand-writing throwaway ``python3 -c`` scripts over 354 findings. This
 is that protocol, executed.
 
-What stays with the agent is the one classification the protocol itself excepts:
-a contradiction, where one auditor verified as correct what the other filed as a
-bug. That is a judgment about two prose arguments, so the script surfaces
-*candidates* — a verification phrase over a file both auditors named — and
-records each finding under its ordinary class regardless. Nothing here defers,
-drops or resolves a candidate.
+Two judgments about two prose arguments stay with the agent:
+
+- **Whether two findings at one place are one bug.** Two bugs can share a line, a
+  range and a category, and a pair joined wrongly drops Justine's copy. So
+  ``--pairs`` writes every same-place pair to a file, and ``--same`` takes the
+  ones the agent read as one bug. A pair nobody names stays two findings.
+- **A contradiction**, where one auditor verified as correct what the other filed
+  as a bug. The script surfaces *candidates* — a verification phrase over a file
+  both auditors named — and records each finding under its ordinary class
+  regardless. Nothing here defers, drops or resolves a candidate.
 
 Reads the ledger through ``sahjhan query`` (daemon-free, so it runs in the
 agent's sandboxed shell) and writes through ``sahjhan event finding``, which is
@@ -20,8 +24,9 @@ the restricted events ``stale_sweep.py`` and ``pattern_round.py`` produce.
 
 Usage::
 
-    python3 merge_punchlists.py --justine docs/holtz/justine/PUNCHLIST.md
-    python3 merge_punchlists.py --justine <path> --dry-run
+    python3 merge_punchlists.py --justine docs/holtz/justine/PUNCHLIST.md --pairs
+    python3 merge_punchlists.py --justine <path> --same BH-006:BJ-063 BH-004:BJ-001
+    python3 merge_punchlists.py --justine <path> --same none --dry-run
 """
 from __future__ import annotations
 
@@ -57,8 +62,14 @@ MERGE_STEP = "9"
 
 SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
 
-# `merge-protocol.md:67`: "within 5 of each other (inclusive)".
+# `merge-protocol.md`, "Same Place": "within 5 of each other (inclusive)".
 LINE_PROXIMITY = 5
+
+# Beside her punchlist, so archiving her directory archives what was read.
+PAIRS_FILE = "SAME-PLACE.md"
+
+# What ``--same`` takes when no pair is one bug.
+NO_PAIR = "none"
 
 # A finding that never stated its reachability has not established one, which
 # is `theoretical`'s own definition — the same answer `migrate_legacy.py` gives
@@ -96,12 +107,32 @@ _LOCATION_SYMBOL = re.compile(
     r"\(\s*(?:function|method|class)\s+`?([A-Za-z_][\w.]*)`?\s*\)", re.I
 )
 
+# One line or range. The lookahead keeps `10, 2048.py:3` from reading 2048 as a
+# line of the file before it.
+_SPAN = r"\d+(?:\s*[-–]\s*\d+)?(?![\w/]|\.\w)"
+_SPANS = rf"{_SPAN}(?:\s*(?:[,;]|,?\s*\band\b)\s*{_SPAN})*"
+_PATH_AT_LINES = re.compile(rf"(?P<path>[^\s,;:()]+):(?P<lines>{_SPANS})")
+# A path with no line is known by its extension, so prose around it is not one.
+_PATH_ALONE = r"(?<![\w./])(?P<alone>[\w.@+*{}/-]*\.[A-Za-z]\w*)"
+_PLACE = re.compile(rf"{_PATH_AT_LINES.pattern}|{_PATH_ALONE}")
+_INNERMOST_PARENS = re.compile(r"\([^()]*\)")
+
 
 class Location(NamedTuple):
     """What a `location` string locates: a file, maybe a line, maybe a symbol."""
 
     path: str
     line: int | None
+    symbol: str | None
+
+
+class Place(NamedTuple):
+    """One of the places a `location` names. ``start`` and ``end`` are both
+    lines or both None."""
+
+    path: str
+    start: int | None
+    end: int | None
     symbol: str | None
 
 
@@ -146,13 +177,61 @@ class Merge:
 # ── Locations ────────────────────────────────────────────────────────────────
 
 
-def parse_location(raw: str) -> Location:
-    """Split a `location` into path, line and symbol.
+def parse_places(raw: str) -> list[Place]:
+    """Every place a `location` names, in the order it names them.
 
-    Runs write ``file.py:88``, ``` `file.py:88` ``` and
-    ``file.py:88 (function save_order)``; all three appear in this repo's own
-    archived ledgers and in `merge-examples.md`.
+    `location` is free text. The spellings runs write are in
+    ``TestPlaces``: lists (``a.py:10, 20-25``), several files
+    (``a.py:1;b.py:2``, ``a.py:39 and a.py:51``), and a comment after each
+    (``a.py:10 (why), 20 (why)``). A line named only inside a comment belongs to
+    no file; a ``path:line`` inside one is a place of its own.
     """
+    text = (raw or "").replace("`", "")
+    symbols = {match.start(): match.group(1) for match in _LOCATION_SYMBOL.finditer(text)}
+
+    # Blank each comment in place, so an offset still points into `text`.
+    outside, comments = text, []
+    while match := _INNERMOST_PARENS.search(outside):
+        comments.append(match.group(0))
+        outside = outside[:match.start()] + " " * len(match.group(0)) + outside[match.end():]
+
+    places = []
+    for match in _PLACE.finditer(outside):
+        next_word = len(text) - len(text[match.end():].lstrip())
+        places += _places_of(match, symbols.get(next_word))
+    for comment in comments:
+        for match in _PATH_AT_LINES.finditer(comment):
+            places += _places_of(match, None)
+    if places:
+        return places
+
+    only = _whole_location(raw)
+    return [Place(only.path, only.line, only.line, only.symbol)] if only.path else []
+
+
+def _places_of(match: re.Match[str], symbol: str | None) -> list[Place]:
+    """One `Place` per line or range the match lists, or one with no line."""
+    found = match.groupdict()
+    if not found.get("path"):
+        return [Place(found["alone"], None, None, symbol)]
+    places = []
+    for span in re.findall(_SPAN, found["lines"]):
+        lines = [int(n) for n in re.findall(r"\d+", span)]
+        places.append(Place(found["path"], min(lines), max(lines), symbol))
+    return places
+
+
+def parse_location(raw: str) -> Location:
+    """The first place a `location` names, as path, line and symbol."""
+    places = parse_places(raw)
+    if not places:
+        return _whole_location(raw)
+    first = places[0]
+    return Location(first.path, first.start, first.symbol)
+
+
+def _whole_location(raw: str) -> Location:
+    """A `location` read as one place, for a file with no extension or prose."""
     text = (raw or "").strip()
     symbol = None
     match = _LOCATION_SYMBOL.search(text)
@@ -206,31 +285,75 @@ def _symbol_body(cwd: str, path: str, symbol: str) -> tuple[int, int] | None:
     return start + 1, end
 
 
-def same_bug(holtz: Finding, justine: Finding, cwd: str = ".") -> bool:
-    """`merge-protocol.md:62` — all three conditions, in order."""
-    left = parse_location(holtz.location)
-    right = parse_location(justine.location)
-
-    if not left.path or left.path != right.path:
+def _near(left: Place, right: Place, cwd: str) -> bool:
+    """`merge-protocol.md`, "Same Place" — one place of each finding."""
+    if left.path != right.path:
         return False
-    if holtz.category != justine.category:
-        return False
+    if left.symbol and left.symbol == right.symbol:
+        return True
+    if left.start is not None and right.start is not None:
+        assert left.end is not None and right.end is not None
+        return (left.start - right.end <= LINE_PROXIMITY
+                and right.start - left.end <= LINE_PROXIMITY)
 
-    if left.line is not None and right.line is not None:
-        return abs(left.line - right.line) <= LINE_PROXIMITY
-    if left.symbol and right.symbol:
-        return left.symbol == right.symbol
+    # One side names lines, the other a symbol: they must meet inside its body.
+    for lines, named in ((left, right), (right, left)):
+        if lines.start is not None and lines.end is not None and named.symbol:
+            body = _symbol_body(cwd, left.path, named.symbol)
+            return body is not None and lines.start <= body[1] and lines.end >= body[0]
 
-    # One side names a line, the other a symbol: the line must fall inside the
-    # symbol's body.
-    for line_side, symbol_side in ((left, right), (right, left)):
-        if line_side.line is not None and symbol_side.symbol:
-            span = _symbol_body(cwd, left.path, symbol_side.symbol)
-            return span is not None and span[0] <= line_side.line <= span[1]
+    return not (left.start or right.start or left.symbol or right.symbol)
 
-    # `merge-protocol.md:77` — neither locates, so file and category suffice.
-    return (left.line is None and left.symbol is None
-            and right.line is None and right.symbol is None)
+
+def same_place(holtz: Finding, justine: Finding, cwd: str = ".") -> bool:
+    """Whether any place one names is near any place the other names.
+
+    It says the two are worth reading together, not that they are one bug: two
+    bugs can share a line, a range and a category.
+    """
+    return any(
+        _near(left, right, cwd)
+        for left in parse_places(holtz.location)
+        for right in parse_places(justine.location)
+    )
+
+
+def same_place_pairs(
+    holtz: list[Finding], justine: list[Finding], cwd: str = "."
+) -> list[tuple[Finding, Finding]]:
+    """Every pair at one place, for the merge agent to read. Any category."""
+    return [
+        (h, j)
+        for h in sorted(holtz, key=_sort_key)
+        for j in sorted(justine, key=_sort_key)
+        if same_place(h, j, cwd)
+    ]
+
+
+def named_pairs(
+    names: list[str], pairs: list[tuple[Finding, Finding]]
+) -> tuple[list[tuple[Finding, Finding]], list[str]]:
+    """The pairs ``--same`` names, and what is wrong with the names.
+
+    A named pair drops Justine's copy, so a name has to be one the pairs file
+    lists: a mistyped id would drop a finding nobody read. One of hers can
+    repeat one of Holtz's, not two; one of his can be repeated by several.
+    """
+    listed = {(h.id, j.id): (h, j) for h, j in pairs}
+    same: list[tuple[Finding, Finding]] = []
+    problems: list[str] = []
+    taken: dict[str, str] = {}
+    for name in dict.fromkeys(names):
+        holtz_id, _, justine_id = name.partition(":")
+        pair = listed.get((holtz_id, justine_id))
+        if pair is None:
+            problems.append(f"{name}: not a pair the pairs file lists")
+        elif justine_id in taken:
+            problems.append(f"{name}: {justine_id} is already named with {taken[justine_id]}")
+        else:
+            taken[justine_id] = holtz_id
+            same.append(pair)
+    return same, problems
 
 
 # ── Classification ───────────────────────────────────────────────────────────
@@ -243,13 +366,8 @@ def _severity_rank(severity: str) -> int:
         return len(SEVERITY_ORDER)
 
 
-def _item_number(finding_id: str) -> int:
-    match = re.search(r"(\d+)", finding_id)
-    return int(match.group(1)) if match else 0
-
-
 def _sort_key(finding: Finding) -> tuple[str, str, int, str]:
-    """`merge-protocol.md:75` — file, then category, then location.
+    """File, then category, then location: the order the lists are printed in.
 
     Items carrying a line number sort before items carrying only a symbol,
     which is what the ``0``/``1`` discriminator does.
@@ -269,55 +387,36 @@ def _contradiction_quote(text: str) -> str | None:
     return None
 
 
+def _files(finding: Finding) -> set[str]:
+    return {place.path for place in parse_places(finding.location)}
+
+
 def classify(
-    holtz: list[Finding], justine: list[Finding], cwd: str = "."
+    holtz: list[Finding], justine: list[Finding],
+    same: list[tuple[Finding, Finding]],
 ) -> Merge:
-    """Match one-to-one, then bucket by the protocol's five classes.
+    """Bucket by the protocol's five classes, given the pairs that are one bug.
 
-    Matching consumes the pool: `merge-protocol.md:76` says a matched Justine
-    item "is removed from the candidate pool and cannot match another Holtz
-    item". Deciding each Holtz item independently — the natural shape, and the
-    one an LLM merge falls into — lets one Justine finding agree with two
-    Holtz findings and inflates the agreement count.
+    ``same`` is the merge agent's reading, through `named_pairs`. A pair it does
+    not name is two findings, and both stay on the board.
     """
-    result = Merge()
-    pool = sorted(justine, key=_sort_key)
-    taken: set[str] = set()
-
-    for holtz_finding in sorted(holtz, key=_sort_key):
-        candidates = [
-            f for f in pool
-            if f.id not in taken and same_bug(holtz_finding, f, cwd)
-        ]
-        if not candidates:
-            result.holtz_only.append(holtz_finding)
-            continue
-
-        holtz_line = parse_location(holtz_finding.location).line
-
-        def distance(candidate: Finding, _line: int | None = holtz_line) -> int:
-            other = parse_location(candidate.location).line
-            if _line is None or other is None:
-                return 0
-            return abs(_line - other)
-
-        match = min(candidates, key=lambda c: (distance(c), _item_number(c.id)))
-        taken.add(match.id)
-        result.agreements.append((holtz_finding, match))
-        if holtz_finding.severity.upper() != match.severity.upper():
-            result.severity_disagreements.append((holtz_finding, match))
-
-    result.justine_only = [f for f in pool if f.id not in taken]
+    result = Merge(agreements=list(same))
+    result.severity_disagreements = [
+        (h, j) for h, j in same if h.severity.upper() != j.severity.upper()
+    ]
+    repeated, repeats = {h.id for h, _ in same}, {j.id for _, j in same}
+    result.holtz_only = [f for f in sorted(holtz, key=_sort_key) if f.id not in repeated]
+    result.justine_only = [f for f in sorted(justine, key=_sort_key) if f.id not in repeats]
 
     # A contradiction is a disagreement, so a verification phrase only counts
     # against a file the other auditor also named.
-    holtz_files = {parse_location(f.location).path for f in holtz}
-    justine_files = {parse_location(f.location).path for f in justine}
+    holtz_files = set().union(*map(_files, holtz))
+    justine_files = set().union(*map(_files, justine))
     for finding, other_files in (
         [(f, holtz_files) for f in justine] + [(f, justine_files) for f in holtz]
     ):
         quote = _contradiction_quote(finding.description)
-        if quote and parse_location(finding.location).path in other_files:
+        if quote and _files(finding) & other_files:
             result.contradiction_candidates.append((finding, quote))
 
     return result
@@ -458,21 +557,30 @@ def _record(
 
 def apply_merge(
     binary: str, config_dir: str, cwd: str, merge: Merge, project: str, run: str,
+    recorded: set[str] | frozenset[str] = frozenset(),
 ) -> list[str]:
     """Record what the merge owes the ledger. Returns the problems.
 
     Two writes, both from `merge-protocol.md:38-39`: every unmatched Justine
     finding under her own id, and Holtz's id re-filed where her severity is
-    higher. An Agreement records nothing.
+    higher. An Agreement records nothing. Several of hers can repeat one of
+    his, so he is re-filed once, at the highest: the board keeps the last
+    filing per id. ``recorded`` holds her ids an earlier run already filed.
     """
     problems = []
     for finding in merge.justine_only:
+        if finding.id in recorded:
+            continue
         if problem := _record(binary, config_dir, cwd, finding, "justine", project, run):
             problems.append(problem)
 
+    highest: dict[str, tuple[Finding, Finding]] = {}
     for holtz_finding, justine_finding in merge.severity_disagreements:
-        if _severity_rank(justine_finding.severity) >= _severity_rank(holtz_finding.severity):
-            continue
+        _, worst = highest.get(holtz_finding.id, (holtz_finding, holtz_finding))
+        if _severity_rank(justine_finding.severity) < _severity_rank(worst.severity):
+            highest[holtz_finding.id] = (holtz_finding, justine_finding)
+
+    for holtz_finding, justine_finding in highest.values():
         # Her severity, and Holtz's everything-else. The escalation decides
         # exactly one field; every other value is the finding's own and is
         # carried through rather than re-derived — item 25 was three of them
@@ -561,8 +669,36 @@ def _lines(entries: list[str]) -> str:
     return "\n".join(entries) if entries else "_none_"
 
 
+def _heading(finding: Finding) -> str:
+    return (f"{finding.id} — {finding.location.replace('`', '')} "
+            f"({finding.category}, {finding.severity}, {finding.reachability})")
+
+
+def render_pairs(pairs: list[tuple[Finding, Finding]]) -> str:
+    """The pairs file: each Holtz finding, then hers at the same place.
+
+    Hers is written out once, under the first of his it sits beside. A finding
+    that names a long range is beside many, and the agent reads this whole file.
+    """
+    parts = [f"# Same-Place Pairs\n\n{len(pairs)} pair(s). Under each Holtz finding, "
+             "the Justine findings at the same place."]
+    printed: dict[str, str] = {}
+    holtz_id = None
+    for holtz_finding, justine_finding in pairs:
+        if holtz_finding.id != holtz_id:
+            holtz_id = holtz_finding.id
+            parts.append(f"## {_heading(holtz_finding)}\n\n{holtz_finding.description}")
+        if justine_finding.id in printed:
+            parts.append(f"### {_heading(justine_finding)}\n\n"
+                         f"Written out under {printed[justine_finding.id]}.")
+        else:
+            printed[justine_finding.id] = holtz_finding.id
+            parts.append(f"### {_heading(justine_finding)}\n\n{justine_finding.description}")
+    return "\n\n".join(parts) + "\n"
+
+
 def render_report(merge: Merge, date: str, holtz_total: int | None = None,
-                  justine_total: int | None = None) -> str:
+                  justine_total: int | None = None, kept_apart: int = 0) -> str:
     """`merge-protocol.md:89`'s template, filled.
 
     Every section carries a body even at zero, because `merge_complete`'s gate
@@ -570,10 +706,10 @@ def render_report(merge: Merge, date: str, holtz_total: int | None = None,
     agrees on nothing is a real merge.
     """
     if holtz_total is None:
-        holtz_total = len(merge.agreements) + len(merge.holtz_only)
+        holtz_total = len({h.id for h, _ in merge.agreements}) + len(merge.holtz_only)
     if justine_total is None:
         justine_total = len(merge.agreements) + len(merge.justine_only)
-    merged_total = len(merge.agreements) + len(merge.holtz_only) + len(merge.justine_only)
+    merged_total = holtz_total + len(merge.justine_only)
 
     agreement_rows = [f"- **{h.id}** ↔ **{j.id}** — `{h.location}` ({h.category})"
                       for h, j in merge.agreements]
@@ -600,6 +736,7 @@ def render_report(merge: Merge, date: str, holtz_total: int | None = None,
 {len(merge.agreements)} item(s) found by both auditors\
 {f", including {len(merge.severity_disagreements)} with severity disagreements"
  if merge.severity_disagreements else ""}
+{kept_apart} other pair(s) at the same place kept as two findings each
 
 {_lines(agreement_rows)}
 
@@ -644,6 +781,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--justine-graph", default="docs/holtz/justine/impact-graph.json",
                         help="Justine's impact graph, merged into the canonical one")
     parser.add_argument("--cwd", default=".", help="target project directory")
+    parser.add_argument("--pairs", action="store_true",
+                        help=f"write the same-place pairs to {PAIRS_FILE} beside the "
+                             "punchlist, and nothing else")
+    parser.add_argument("--same", nargs="+", metavar="BH-NNN:BJ-NNN",
+                        help=f"the pairs that are one bug, or `{NO_PAIR}`")
     parser.add_argument("--dry-run", action="store_true",
                         help="classify and report without writing the ledger")
     return parser
@@ -684,7 +826,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: cannot reach the ledger — {problem}", file=sys.stderr)
         return 1
 
-    holtz, problem = holtz_findings(binary, config_dir, cwd)
+    board, problem = holtz_findings(binary, config_dir, cwd)
     if problem:
         print(f"FAIL: {problem}", file=sys.stderr)
         return 1
@@ -693,14 +835,40 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL: no items parsed from {justine_path}.", file=sys.stderr)
         return 1
 
-    merge = classify(holtz, justine, cwd)
+    # A run the ledger partly refused is run again, and the board then holds
+    # hers too. Those are neither his nor still owed.
+    recorded = {f.id for f in board} & {f.id for f in justine}
+    holtz = [f for f in board if f.id not in recorded]
+
+    pairs = same_place_pairs(holtz, [f for f in justine if f.id not in recorded], cwd)
+    pairs_path = os.path.join(os.path.dirname(justine_path), PAIRS_FILE)
+    if args.pairs:
+        with open(pairs_path, "w", encoding="utf-8") as fh:
+            fh.write(render_pairs(pairs))
+        print(f"{len(pairs)} pair(s) at the same place, in {pairs_path}")
+        return 0
+
+    if args.same is None and pairs:
+        print(f"FAIL: {len(pairs)} pair(s) are at the same place and nothing says which "
+              f"are one bug. Run with --pairs, read {pairs_path}, then run with "
+              f"--same BH-NNN:BJ-NNN ... naming those, or --same {NO_PAIR}.",
+              file=sys.stderr)
+        return 1
+    names = [] if args.same in (None, [NO_PAIR]) else args.same
+    same, problems = named_pairs(names, pairs)
+    if problems:
+        print("FAIL: nothing recorded — --same names what it cannot:", file=sys.stderr)
+        for entry in problems:
+            print(f"  {entry}", file=sys.stderr)
+        return 1
+    merge = classify(holtz, justine, same)
 
     if not args.dry_run:
         context, problem = run_context(binary, config_dir, cwd)
         if context is None:
             print(f"FAIL: {problem}", file=sys.stderr)
             return 1
-        problems = apply_merge(binary, config_dir, cwd, merge, *context)
+        problems = apply_merge(binary, config_dir, cwd, merge, *context, recorded)
         if problems:
             print("FAIL: the ledger refused " + str(len(problems)) + " filing(s):",
                   file=sys.stderr)
@@ -714,7 +882,8 @@ def main(argv: list[str] | None = None) -> int:
     os.makedirs(os.path.dirname(report_path) or ".", exist_ok=True)
     with open(report_path, "w", encoding="utf-8") as fh:
         fh.write(render_report(merge, date.today().isoformat(),
-                               holtz_total=len(holtz), justine_total=len(justine)))
+                               holtz_total=len(holtz), justine_total=len(justine),
+                               kept_apart=len(pairs) - len(same)))
 
     print(
         f"merged: {len(merge.agreements)} agreement(s), "

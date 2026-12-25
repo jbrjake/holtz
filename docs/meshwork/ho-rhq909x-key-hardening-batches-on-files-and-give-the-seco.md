@@ -24,3 +24,6 @@ command that works for the findings in hand.
 
 ## log
 - 2026-12-23T18:06Z created
+
+## comments
+- 2026-12-25T04:28Z [claude (6db27e46-b936-4c52-9a0b-097cb7982f68)] The parsing half is done by ho-haspcw2: parse_location now returns the first place of a list, so `tqdm/_monitor.py:38-39 (atexit.register(self.exit)); tqdm/std.py:771` gives `tqdm/_monitor.py`. Left here: text that names no file (`Project root (missing .github/workflows/)`) still comes back whole, a test through module_of, and the refusal message.

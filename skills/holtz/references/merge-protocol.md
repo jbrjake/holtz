@@ -2,13 +2,13 @@
 
 This file defines the merge classification rules and protocol for Adversarial Self-Play — the mode where Holtz and Justine audit the same codebase in parallel and their findings are merged into a unified punchlist. The parent process orchestrates the merge after both auditors reach convergence (or one stalls).
 
-> **Note:** This protocol is consumed by the merge-agent (Sonnet model) during automated merges, and by Holtz directly when reviewing merge output. The rules must be precise enough for algorithmic execution without worked examples — see [merge-examples.md](merge-examples.md) for examples when classification is ambiguous.
+> **Note:** This protocol is consumed by the merge-agent (Sonnet model) during automated merges, and by Holtz directly when reviewing merge output. See [merge-examples.md](merge-examples.md) for a worked example of each class.
 
 ## Overview
 
 Adversarial Self-Play dispatches both auditors simultaneously against the same codebase. Each auditor works independently through their full audit methodology — Holtz with depth-first analysis, Justine with breadth-first analysis. Neither auditor sees the other's findings during the audit.
 
-After both auditors reach convergence (or one stalls), the parent process merges their punchlists into a unified result. The merge is mechanical — it follows the classification rules below without judgment calls, except for contradictions which are flagged for human review.
+After both auditors reach convergence (or one stalls), the parent process merges their punchlists into a unified result. `merge_punchlists.py` applies the classification rules below. The merge agent decides two things the script cannot: which findings at the same place are the same bug, and which contradiction candidates hold. Contradictions are flagged for human review.
 
 **Inputs:**
 - Holtz's findings — on the ledger. `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --all`.
@@ -47,41 +47,58 @@ Every recorded finding carries the `**Lens:**` its punchlist item states, so a m
 
 Contradictions stay OPEN. Do not run a deferral transition on one.
 
-### "Same Bug" Matching Criteria
+### Same Place
 
-Two findings are considered the "same bug" when ALL of the following hold:
+Two findings are at the **same place** when both name one file and, for any place the first names and any place the second names, at least one of these holds:
 
-1. **Same file** — both findings reference the same source file path.
-2. **Same category** — both findings use the same category (e.g., `bug/logic`, `test/missing`).
-3. **Location proximity** — at least one of:
-   - Both specify line numbers and the lines are **within 5 of each other** (inclusive).
-   - Both specify a function or class name and the **name matches exactly**.
-   - One specifies a line number, the other specifies a function/class — the line number falls **within the function/class body**.
+- Their lines or ranges overlap, or are **within 5 of each other** (inclusive).
+- They name the same function or class, exactly.
+- One names lines, the other a function or class, and the lines fall within its body.
+- Neither names a line, a function or a class.
 
-If conditions 1 and 2 match but condition 3 does not, the items are **not** the same bug — they are separate findings that happen to be in the same file and category.
+Category plays no part.
 
-### Processing Order
+### Same Bug
 
-1. Sort both punchlists by file path, then by category, then by location (line numbers sort numerically; function names sort alphabetically; items with line numbers sort before items with only function names).
-2. **Matching is one-to-one.** For each Holtz item, scan all unmatched Justine items for a match using the criteria above. If multiple Justine items match, select the closest by line number (smallest absolute difference). If line distances are equal, select the Justine item with the lower item number. Once a Justine item is matched, it is removed from the candidate pool and cannot match another Holtz item.
-3. **Location-free fallback.** If neither finding in a candidate pair specifies a line number or function/class name, they match on file path + category alone (conditions 1 and 2 are sufficient).
-4. Matched pairs are classified as Agreement (or Severity disagreement if severities differ).
-5. Unmatched Holtz items are classified as Holtz-only.
-6. Unmatched Justine items are classified as Justine-only.
-7. Check for contradictions: scan Justine's notes/evidence for explicit statements that a Holtz finding is "not a bug" or "correct behavior" (and vice versa). These override the Holtz-only/Justine-only classification.
+Two findings at the same place are the **same bug** when fixing Holtz's finding as he wrote it also fixes Justine's. Read both descriptions.
+
+| Pair | Same bug? |
+|------|-----------|
+| One defect, described twice, under any two categories | Yes |
+| A defect, and the missing or weak test that lets it through | Yes |
+| Holtz's finding lists several defects and Justine's is one he lists | Yes |
+| Justine's finding names a defect Holtz's does not, or another file that has the same defect | No |
+| Two different wrong behaviors of one function, line or test | No |
+
+When unsure, answer no.
+
+One of Justine's findings can be the same bug as one of Holtz's, not two. Several of hers can be the same bug as one of his.
 
 ## Running the Merge
 
-Steps 1–6 above, the recording, the report and the impact-graph merge are one command:
+1. List the pairs at the same place:
 
-```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/merge_punchlists.py" \
-  --justine docs/holtz/justine/PUNCHLIST.md
-```
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/merge_punchlists.py" \
+     --justine docs/holtz/justine/PUNCHLIST.md --pairs
+   ```
 
-Add `--dry-run` to classify and write the report without touching the ledger.
+   It writes `docs/holtz/justine/SAME-PLACE.md`: each Holtz finding, then the Justine findings at its place. Nothing is recorded.
 
-It prints the contradiction candidates step 7 asks for — a finding whose text calls a defect the other auditor filed correct behavior — to stderr. Each is already recorded under its own class. Read both findings, decide, and rewrite the report's `## Contradictions` section with the ones that hold.
+2. Read all of `SAME-PLACE.md` and decide which pairs are the same bug.
+
+3. Merge, naming those pairs, or `--same none` if there are none:
+
+   ```bash
+   python3 "${CLAUDE_PLUGIN_ROOT}/enforcement/scripts/merge_punchlists.py" \
+     --justine docs/holtz/justine/PUNCHLIST.md --same BH-006:BJ-063 BH-004:BJ-001
+   ```
+
+   A named pair is an Agreement, or a Severity disagreement if the severities differ. Every other finding is Holtz-only or Justine-only. It records them, and writes the report and the merged impact graph. Add `--dry-run` to write the report without touching the ledger.
+
+   It refuses a name that `SAME-PLACE.md` does not list, and records nothing. Correct the name and run it again.
+
+4. Adjudicate the contradiction candidates it prints to stderr: a finding whose text calls a defect the other auditor filed correct behavior. Each is already recorded under its own class. Read both findings, decide, and rewrite the report's `## Contradictions` section with the ones that hold.
 
 ## Output File
 
@@ -99,6 +116,7 @@ The merge's only file. `merge_complete` gates on it existing with all four secti
 
 ## Agreement
 {N} items found by both auditors
+{N} other pairs at the same place kept as two findings each
 
 {List each agreed item with its merged ID and original IDs}
 
@@ -158,12 +176,7 @@ After the merge, delete `docs/holtz/justine/impact-graph.json` — the canonical
 
 ## Worked Examples
 
-See [merge-examples.md](merge-examples.md) for worked examples of each classification type (Agreement, Holtz-only, Justine-only, Severity Disagreement, Contradictory, Near-Miss Location Match).
-
-Consult examples when:
-- A specific item pair is ambiguous under the matching criteria above
-- The 5-line proximity threshold produces a borderline match
-- A contradiction is suspected but not certain
+See [merge-examples.md](merge-examples.md) for a worked example of each class, and of two different bugs at the same place.
 
 ## Rules
 

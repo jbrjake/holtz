@@ -1,22 +1,20 @@
 """P4.1: `merge_punchlists.py` — the merge is a script, not a subagent's prose.
 
-`merge-protocol.md:11` calls the merge *"mechanical — it follows the
-classification rules below without judgment calls, except for contradictions"*,
-and `:165` calls it deterministic. It ran 36.7 minutes as a Sonnet subagent
-hand-writing throwaway `python3 -c` scripts over 354 Holtz findings and 33 of
-Justine's. The clause's remedy is a script plus one residual agent job:
-adjudicating contradiction candidates.
+It ran 36.7 minutes as a Sonnet subagent hand-writing throwaway `python3 -c`
+scripts over 354 Holtz findings and 33 of Justine's. The script does what is a
+comparison of two records. The agent keeps two readings of two texts: which
+pairs at one place are one bug, and which contradiction candidates hold.
 
-The tests are organised around the parts an LLM merge gets wrong and a green
-suite would not notice:
+The tests are organised around the parts a green suite would not notice:
 
-* **One-to-one matching.** "Scan all unmatched Justine items" is a claim about
-  a shrinking pool. A per-item independent decision matches one Justine finding
-  to two Holtz findings and inflates the agreement count.
+* **A location never joins two findings.** Joining drops Justine's copy, and two
+  bugs can share a line and a category. In tqdm run 2 that lost BJ-054, a HIGH.
+* **A name drops a finding, so a name is checked.** A pair the script did not
+  list, or one of hers given to two of his, is refused before anything is filed.
 * **A severity disagreement is an Agreement.** The protocol says so twice and
   says explicitly it is *not* double-counted. Two counts that must agree.
-* **The 5-line threshold is inclusive, and 6 is not a match** — the boundary
-  `merge-examples.md` spends a whole example on.
+* **Every place counts.** A location is a list, a range or prose; reading its
+  first line hides the twin.
 * **Contradictions are candidates, never verdicts.** The script may not resolve
   one; if it ever does, the clause's residual agent job has been deleted.
 """
@@ -24,6 +22,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import sys
 
@@ -174,48 +174,159 @@ class TestLocation:
         assert mp.parse_location("std.py:736-740") == mp.Location("std.py", 736, None)
 
 
-# ── "Same bug" ───────────────────────────────────────────────────────────────
+# ── Every place ──────────────────────────────────────────────────────────────
 
 
-class TestSameBug:
-    """All three of file, category and proximity, per `merge-protocol.md:62`."""
+def _spans(raw):
+    return [(p.path, p.start, p.end) for p in mp.parse_places(raw)]
 
-    def test_a_different_file_is_not_the_same_bug(self):
-        assert not mp.same_bug(holtz("BH-001", location="a.py:10"),
-                               justine("BJ-001", location="b.py:10"))
 
-    def test_a_different_category_is_not_the_same_bug(self):
-        assert not mp.same_bug(holtz("BH-001", category="bug/logic"),
-                               justine("BJ-001", category="test/missing"))
+class TestPlaces:
+    """A `location` can name several places. The spellings are ones runs wrote."""
 
-    def test_five_lines_apart_is_a_match(self):
-        """Inclusive: `merge-protocol.md:67` says "within 5 … (inclusive)"."""
-        assert mp.same_bug(holtz("BH-001", location="a.py:47"),
-                           justine("BJ-001", location="a.py:52"))
+    def test_two_files_joined_by_and(self):
+        """BJ-063, the one CRITICAL of tqdm run 2 whose twin the merge missed."""
+        assert _spans("`tests/tests_utils.py:39` and `tests/tests_utils.py:51`") == [
+            ("tests/tests_utils.py", 39, 39), ("tests/tests_utils.py", 51, 51)]
 
-    def test_six_lines_apart_is_not_a_match(self):
-        """`merge-examples.md:219` Scenario B, the whole point of the example."""
-        assert not mp.same_bug(holtz("BH-001", location="a.py:47"),
-                               justine("BJ-001", location="a.py:53"))
+    def test_a_location_list_of_lines_and_ranges(self):
+        assert _spans("tqdm/cli.py:115,218-219") == [
+            ("tqdm/cli.py", 115, 115), ("tqdm/cli.py", 218, 219)]
+        assert _spans("std.py:10, 20") == [("std.py", 10, 10), ("std.py", 20, 20)]
+        assert _spans("README.rst:961-965 and 976-980") == [
+            ("README.rst", 961, 965), ("README.rst", 976, 980)]
 
-    def test_an_exact_symbol_match_needs_no_lines(self):
-        assert mp.same_bug(holtz("BH-001", location="a.py (function save_order)"),
-                           justine("BJ-001", location="a.py (function save_order)"))
+    def test_several_files_in_one_list(self):
+        assert _spans("tests/a.py:1111-1118,1347;tests/conftest.py:11-15") == [
+            ("tests/a.py", 1111, 1118), ("tests/a.py", 1347, 1347),
+            ("tests/conftest.py", 11, 15)]
+        assert _spans("tqdm/rich.py:111,tqdm/gui.py:102") == [
+            ("tqdm/rich.py", 111, 111), ("tqdm/gui.py", 102, 102)]
 
-    def test_a_different_symbol_is_not_a_match(self):
-        assert not mp.same_bug(holtz("BH-001", location="a.py (function save_order)"),
-                              justine("BJ-001", location="a.py (function load_order)"))
+    def test_a_comment_between_lines_of_one_file(self):
+        """Nested parentheses too: runs quote code in the comment."""
+        assert _spans("std.py:1520-1523 (f: self._dt = g(lambda: (1, 2))), 1487 (update)") == [
+            ("std.py", 1520, 1523), ("std.py", 1487, 1487)]
 
-    def test_neither_side_locates_so_file_and_category_suffice(self):
-        """The location-free fallback, `merge-protocol.md:77`."""
-        assert mp.same_bug(holtz("BH-001", location="a.py"),
-                           justine("BJ-001", location="a.py"))
+    def test_a_line_only_a_comment_names_belongs_to_no_file(self):
+        assert _spans("`tests/s.py:110-149` (same in `test_multi`, line 181)") == [
+            ("tests/s.py", 110, 149)]
 
-    def test_a_line_inside_the_named_function_body_matches(self, tmp_path):
-        """The third proximity option: one side names a line, the other a
-        symbol, and the line falls inside that symbol's body."""
-        source = tmp_path / "a.py"
-        source.write_text(
+    def test_a_path_and_line_inside_a_comment_is_a_place(self):
+        assert _spans("`tests/p.py:86-89` (guarded code `tqdm/std.py:863-878`, `933`)") == [
+            ("tests/p.py", 86, 89), ("tqdm/std.py", 863, 878), ("tqdm/std.py", 933, 933)]
+
+    def test_code_in_a_comment_is_not_a_file(self):
+        assert _spans("tqdm/_monitor.py:38-39 (atexit.register(self.exit))") == [
+            ("tqdm/_monitor.py", 38, 39)]
+
+    def test_a_file_whose_name_starts_with_digits_is_not_a_line(self):
+        assert _spans("a.py:10, 2048.py:3") == [("a.py", 10, 10), ("2048.py", 3, 3)]
+
+    def test_a_symbol_belongs_to_the_file_it_follows(self):
+        places = mp.parse_places("`a.py:88` (function `save`), `b.py` (class Store)")
+        assert [(p.path, p.symbol) for p in places] == [("a.py", "save"), ("b.py", "Store")]
+
+    @pytest.mark.parametrize("raw", ["Makefile", "enforcement/hooks/", "every test file"])
+    def test_text_with_no_line_or_extension_is_one_place(self, raw):
+        assert _spans(raw) == [(raw, None, None)]
+
+    @pytest.mark.parametrize("raw", ["", "   ", ":88"])
+    def test_nothing_is_no_place(self, raw):
+        assert mp.parse_places(raw) == []
+
+    def test_parse_location_is_the_first_place(self):
+        """`hardening_batch.module_of` takes one path, and it must be a path."""
+        assert mp.parse_location("`t/u.py:39` and `v/w.py:51`") == mp.Location("t/u.py", 39, None)
+
+
+# ── Same place ───────────────────────────────────────────────────────────────
+
+# Locations from tqdm run 2 (`runs/1/ledger.jsonl` and Justine's archived
+# punchlist). Each pair is one bug by a later reader: the run joined it, at the
+# merge or by hand in the fix loop.
+_TWINS_AT_ONE_PLACE = {
+    "BH-006/BJ-063": ("tests/tests_utils.py:37",
+                      "`tests/tests_utils.py:39` and `tests/tests_utils.py:51`"),
+    "BH-004/BJ-001": ("tqdm/utils.py:91-92", "`tqdm/utils.py:91-97`"),
+    "BH-004/BJ-084": ("tqdm/utils.py:91-92",
+                      "`tests/tests_utils.py:8-51` (all envwrap tests); guarded code "
+                      "`tqdm/utils.py:91-92`, applied at `tqdm/std.py:952`"),
+    "BH-005/BJ-002": ("tqdm/utils.py:92", "`tqdm/utils.py:73-98`"),
+    "BH-144/BJ-022": ("tqdm/cli.py:115,218-219", "`tqdm/cli.py:218-219`"),
+    "BH-276/BJ-034": ("tqdm/contrib/telegram.py:44,70", "`tqdm/contrib/telegram.py:69-71`"),
+    "BH-185/BJ-012": ("tqdm/contrib/logging.py:82-96", "`tqdm/contrib/logging.py:82,95-96`"),
+    "BH-298/BJ-045": ("tqdm/rich.py:111,tqdm/notebook.py:281,tqdm/gui.py:102,tqdm/tk.py:119",
+                      "`tqdm/notebook.py:281`"),
+    "BH-089/BJ-090": ("tests/tests_asyncio.py:97-111", "`tests/tests_asyncio.py:106-120`"),
+    "BH-295/BJ-058": ("tqdm/keras.py:55-95", "`tqdm/keras.py:96`"),
+    "BH-073/BJ-094": ("tests/tests_tqdm.py:1111-1118,1709-1721,1347,1365;tests/conftest.py:11-15",
+                      "`tests/tests_tqdm.py:1111-1118`"),
+    "BH-224/BJ-023": ("tqdm/asyncio.py:70-81", "`tqdm/asyncio.py:70-81`"),
+}
+
+# Two bugs each, at one place, in one category. Nothing in a location tells
+# these from the twins above.
+_NEIGHBOURS_AT_ONE_PLACE = {
+    "BH-108/BJ-024": ("tqdm/std.py:663-677", "`tqdm/std.py:663-677,1090-1098`"),
+    "BH-210/BJ-054": ("tqdm/rich.py:28-44", "`tqdm/rich.py:32`"),
+    "BH-110/BJ-004": ("tqdm/std.py:878", "`tqdm/std.py:863-878`"),
+}
+
+
+class TestSamePlace:
+    """`merge-protocol.md`, "Same Place". It decides what the agent reads."""
+
+    @pytest.mark.parametrize("name", [*_TWINS_AT_ONE_PLACE, *_NEIGHBOURS_AT_ONE_PLACE])
+    def test_a_pair_from_the_run_is_offered(self, name):
+        his, hers = {**_TWINS_AT_ONE_PLACE, **_NEIGHBOURS_AT_ONE_PLACE}[name]
+        assert mp.same_place(holtz("BH-001", location=his), justine("BJ-001", location=hers))
+
+    def test_a_different_file_is_not_the_same_place(self):
+        assert not mp.same_place(holtz("BH-001", location="a.py:10"),
+                                 justine("BJ-001", location="b.py:10"))
+
+    def test_a_different_category_is_still_the_same_place(self):
+        """A bug and its missing test are often filed under two categories."""
+        assert mp.same_place(holtz("BH-001", category="bug/logic"),
+                             justine("BJ-001", category="test/missing"))
+
+    @pytest.mark.parametrize("his,hers,near", [
+        ("a.py:47", "a.py:52", True),
+        ("a.py:47", "a.py:53", False),
+        ("a.py:53", "a.py:47", False),
+        ("a.py:10-20", "a.py:25-30", True),
+        ("a.py:10-20", "a.py:26-30", False),
+        ("a.py:26-30", "a.py:10-20", False),
+        ("a.py:10-90", "a.py:50", True),
+        ("a.py:10, 200", "a.py:100", False),
+    ])
+    def test_five_lines_apart_is_near_and_six_is_not(self, his, hers, near):
+        """Measured between the nearest edges of the two ranges."""
+        assert mp.same_place(holtz("BH-001", location=his),
+                             justine("BJ-001", location=hers)) is near
+
+    def test_an_exact_symbol_match_needs_no_near_lines(self):
+        assert mp.same_place(holtz("BH-001", location="a.py:88 (function save_order)"),
+                             justine("BJ-001", location="a.py:140 (function save_order)"))
+
+    def test_a_different_symbol_is_not_the_same_place(self):
+        assert not mp.same_place(holtz("BH-001", location="a.py (function save_order)"),
+                                 justine("BJ-001", location="a.py (function load_order)"))
+
+    def test_two_files_with_no_line_or_symbol_are_the_same_place(self):
+        assert mp.same_place(holtz("BH-001", location="a.py"),
+                             justine("BJ-001", location="a.py"))
+
+    def test_a_whole_file_and_a_line_in_it_are_not(self):
+        assert not mp.same_place(holtz("BH-001", location="a.py"),
+                                 justine("BJ-001", location="a.py:10"))
+
+    @pytest.mark.parametrize("lines,inside", [
+        ("5", True), ("1-3", True), ("6-9", True), ("1-2", False), ("8", False),
+    ])
+    def test_lines_and_a_symbol_meet_inside_its_body(self, tmp_path, lines, inside):
+        (tmp_path / "a.py").write_text(
             "import os\n"
             "\n"
             "def save_order(x):\n"
@@ -227,78 +338,95 @@ class TestSameBug:
             "    pass\n",
             encoding="utf-8",
         )
-        assert mp.same_bug(holtz("BH-001", location="a.py:5"),
-                           justine("BJ-001", location="a.py (function save_order)"),
-                           cwd=str(tmp_path))
+        assert mp.same_place(holtz("BH-001", location=f"a.py:{lines}"),
+                             justine("BJ-001", location="a.py (function save_order)"),
+                             cwd=str(tmp_path)) is inside
 
-    def test_a_line_outside_the_named_function_body_does_not_match(self, tmp_path):
-        source = tmp_path / "a.py"
-        source.write_text(
-            "import os\n"
-            "\n"
-            "def save_order(x):\n"
-            "    return 1\n"
-            "\n"
-            "def other():\n"
-            "    pass\n",
-            encoding="utf-8",
-        )
-        assert not mp.same_bug(holtz("BH-001", location="a.py:7"),
-                               justine("BJ-001", location="a.py (function save_order)"),
-                               cwd=str(tmp_path))
+
+# ── What the agent names ─────────────────────────────────────────────────────
+
+
+class TestNamedPairs:
+    """`--same` drops a finding per name, so a name is checked first."""
+
+    def _pairs(self):
+        his = [holtz("BH-001"), holtz("BH-002")]
+        hers = [justine("BJ-001"), justine("BJ-002")]
+        return mp.same_place_pairs(his, hers)
+
+    def test_a_listed_pair_is_taken(self):
+        same, problems = mp.named_pairs(["BH-002:BJ-001"], self._pairs())
+        assert [(h.id, j.id) for h, j in same] == [("BH-002", "BJ-001")]
+        assert problems == []
+
+    @pytest.mark.parametrize("name", ["BH-001:BJ-009", "BJ-001:BH-001", "BH-001", "none"])
+    def test_a_name_the_file_does_not_list_is_refused(self, name):
+        same, problems = mp.named_pairs([name], self._pairs())
+        assert same == []
+        assert problems == [f"{name}: not a pair the pairs file lists"]
+
+    def test_one_of_hers_cannot_repeat_two_of_his(self):
+        _, problems = mp.named_pairs(["BH-001:BJ-001", "BH-002:BJ-001"], self._pairs())
+        assert problems == ["BH-002:BJ-001: BJ-001 is already named with BH-001"]
+
+    def test_several_of_hers_can_repeat_one_of_his(self):
+        """BH-004 was both BJ-001 and BJ-084 in tqdm run 2."""
+        same, problems = mp.named_pairs(["BH-001:BJ-001", "BH-001:BJ-002"], self._pairs())
+        assert len(same) == 2 and problems == []
+
+    def test_a_name_given_twice_is_one_name(self):
+        same, problems = mp.named_pairs(["BH-001:BJ-001"] * 2, self._pairs())
+        assert len(same) == 1 and problems == []
+
+
+class TestPairsFile:
+
+    def test_each_finding_is_written_out_once(self):
+        pairs = mp.same_place_pairs(
+            [holtz("BH-001", description="his one"), holtz("BH-002", description="his two")],
+            [justine("BJ-001", description="her text")])
+        text = mp.render_pairs(pairs)
+        assert [text.count(x) for x in ("his one", "his two", "her text")] == [1, 1, 1]
+        assert "Written out under BH-001." in text.split("## BH-002")[1]
+
+    def test_a_heading_carries_what_the_reader_compares(self):
+        text = mp.render_pairs(mp.same_place_pairs([holtz("BH-001")], [justine("BJ-001")]))
+        assert "## BH-001 — a.py:10 (bug/logic, HIGH, user_reachable)" in text
+        assert "### BJ-001 — a.py:10 (bug/logic, HIGH, user_reachable)" in text
 
 
 # ── Classification ───────────────────────────────────────────────────────────
 
 
+def _classify(his, hers, *names):
+    same, problems = mp.named_pairs(list(names), mp.same_place_pairs(his, hers))
+    assert problems == []
+    return mp.classify(his, hers, same)
+
+
 class TestClassification:
 
-    def test_a_matched_pair_is_an_agreement(self):
-        result = mp.classify([holtz("BH-001")], [justine("BJ-001")])
+    def test_a_named_pair_is_an_agreement(self):
+        result = _classify([holtz("BH-001")], [justine("BJ-001")], "BH-001:BJ-001")
         assert [(h.id, j.id) for h, j in result.agreements] == [("BH-001", "BJ-001")]
         assert result.holtz_only == [] and result.justine_only == []
 
-    def test_an_unmatched_holtz_item_is_holtz_only(self):
-        result = mp.classify([holtz("BH-001", location="a.py:10")],
-                             [justine("BJ-001", location="b.py:10")])
+    def test_a_pair_nobody_names_is_two_findings(self):
+        """The same place, line, category and severity, and still not joined."""
+        result = _classify([holtz("BH-001")], [justine("BJ-001")])
+        assert result.agreements == []
         assert [f.id for f in result.holtz_only] == ["BH-001"]
         assert [f.id for f in result.justine_only] == ["BJ-001"]
 
     def test_a_severity_disagreement_is_also_an_agreement(self):
-        """`merge-protocol.md:56`: counted in the Agreement total, listed
+        """`merge-protocol.md`: counted in the Agreement total, listed
         separately, never double-counted. Two numbers that must agree."""
-        result = mp.classify([holtz("BH-001", severity="CRITICAL")],
-                             [justine("BJ-001", severity="HIGH")])
+        result = _classify([holtz("BH-001", severity="CRITICAL")],
+                           [justine("BJ-001", severity="HIGH")], "BH-001:BJ-001")
         assert len(result.agreements) == 1
         assert [(h.id, j.id) for h, j in result.severity_disagreements] == \
             [("BH-001", "BJ-001")]
         assert result.holtz_only == [] and result.justine_only == []
-
-    def test_matching_is_one_to_one(self):
-        """Two Holtz findings four lines apart both match one Justine item
-        under a per-item decision. The pool shrinks: exactly one wins."""
-        result = mp.classify(
-            [holtz("BH-001", location="a.py:10"), holtz("BH-002", location="a.py:12")],
-            [justine("BJ-001", location="a.py:11")],
-        )
-        assert len(result.agreements) == 1
-        assert len(result.holtz_only) == 1
-        assert result.justine_only == []
-
-    def test_the_closest_by_line_wins(self):
-        result = mp.classify(
-            [holtz("BH-001", location="a.py:10")],
-            [justine("BJ-009", location="a.py:14"), justine("BJ-002", location="a.py:11")],
-        )
-        assert [j.id for _, j in result.agreements] == ["BJ-002"]
-
-    def test_an_equal_distance_breaks_to_the_lower_item_number(self):
-        """`merge-protocol.md:76`, and the reason ordering is not incidental."""
-        result = mp.classify(
-            [holtz("BH-001", location="a.py:10")],
-            [justine("BJ-009", location="a.py:12"), justine("BJ-002", location="a.py:8")],
-        )
-        assert [j.id for _, j in result.agreements] == ["BJ-002"]
 
 
 # ── Contradictions stay the agent's job ──────────────────────────────────────
@@ -308,7 +436,7 @@ class TestContradictionCandidates:
     """The one classification the clause keeps for the agent."""
 
     def test_a_verification_phrase_over_a_shared_file_is_a_candidate(self):
-        result = mp.classify(
+        result = _classify(
             [holtz("BH-009", location="app/client/http.py:23")],
             [justine("BJ-015", location="app/client/http.py:23",
                      description="Verified: timeout=0 is intentional. This is "
@@ -317,7 +445,7 @@ class TestContradictionCandidates:
         assert [f.id for f, _ in result.contradiction_candidates] == ["BJ-015"]
 
     def test_an_ordinary_finding_is_not_a_candidate(self):
-        result = mp.classify(
+        result = _classify(
             [holtz("BH-009", location="app/client/http.py:23")],
             [justine("BJ-015", location="app/client/http.py:23",
                      description="timeout=0 hangs forever.")],
@@ -326,17 +454,25 @@ class TestContradictionCandidates:
 
     def test_a_verification_phrase_about_an_unshared_file_is_not_a_candidate(self):
         """A candidate is a *disagreement*; nobody disagreed about b.py."""
-        result = mp.classify(
+        result = _classify(
             [holtz("BH-009", location="a.py:23")],
             [justine("BJ-015", location="b.py:23",
                      description="Confirmed this is intentional and correct behavior.")],
         )
         assert result.contradiction_candidates == []
 
+    def test_a_file_named_second_is_a_shared_file(self):
+        result = _classify(
+            [holtz("BH-009", location="b.py:4")],
+            [justine("BJ-015", location="`a.py:23` and `b.py:90`",
+                     description="Confirmed this is intentional.")],
+        )
+        assert [f.id for f, _ in result.contradiction_candidates] == ["BJ-015"]
+
     def test_the_script_never_resolves_a_candidate(self):
         """A contradiction candidate is still recorded per its own class —
         `merge-protocol.md:40`. Nothing is dropped or deferred by the script."""
-        result = mp.classify(
+        result = _classify(
             [holtz("BH-009", location="a.py:23", category="bug/logic")],
             [justine("BJ-015", location="b.py:99", category="doc/drift",
                      description="Verified this is correct behavior in a.py.")],
@@ -357,27 +493,37 @@ class TestReport:
     def test_the_gate_passes_on_a_rendered_report(self, tmp_path):
         """The report the script writes must satisfy `merge_complete`'s own
         gate — the four sections, each non-empty."""
-        result = mp.classify(
+        result = _classify(
             [holtz("BH-001"), holtz("BH-002", location="z.py:1")],
             [justine("BJ-001"), justine("BJ-002", location="q.py:1")],
+            "BH-001:BJ-001",
         )
         assert validate_merge_report.validate(str(self._report(tmp_path, result))) == []
 
     def test_the_gate_passes_when_nothing_matched(self, tmp_path):
         """An empty section is a gate failure, so the degenerate merge — no
         agreements at all — is the case that has to render a real body."""
-        result = mp.classify([holtz("BH-001", location="a.py:1")],
-                             [justine("BJ-001", location="b.py:1")])
+        result = _classify([holtz("BH-001", location="a.py:1")],
+                           [justine("BJ-001", location="b.py:1")])
         assert validate_merge_report.validate(str(self._report(tmp_path, result))) == []
 
     def test_the_agreement_total_includes_severity_disagreements(self, tmp_path):
-        result = mp.classify([holtz("BH-001", severity="CRITICAL")],
-                             [justine("BJ-001", severity="HIGH")])
+        result = _classify([holtz("BH-001", severity="CRITICAL")],
+                           [justine("BJ-001", severity="HIGH")], "BH-001:BJ-001")
         body = mp.render_report(result, date="2026-08-25")
         assert "## Agreement\n1 item" in body
 
+    def test_two_of_hers_repeating_one_of_his_count_him_once(self):
+        result = _classify([holtz("BH-001"), holtz("BH-002", location="z.py:1")],
+                           [justine("BJ-001"), justine("BJ-002"),
+                            justine("BJ-003", location="q.py:1")],
+                           "BH-001:BJ-001", "BH-001:BJ-002")
+        body = mp.render_report(result, date="2026-08-25", kept_apart=4)
+        assert "**Holtz findings:** 2\n**Justine findings:** 3\n**Merged total:** 3\n" in body
+        assert "4 other pair(s) at the same place kept as two findings each" in body
+
     def test_blind_spots_name_the_categories_each_auditor_missed(self, tmp_path):
-        result = mp.classify(
+        result = _classify(
             [holtz("BH-001", location="a.py:1", category="bug/state")],
             [justine("BJ-001", location="README.md:3", category="doc/drift")],
         )
@@ -388,7 +534,7 @@ class TestReport:
         assert "bug/state" in justine_line
 
     def test_candidates_are_listed_for_review_not_decided(self, tmp_path):
-        result = mp.classify(
+        result = _classify(
             [holtz("BH-009", location="a.py:23")],
             [justine("BJ-015", location="a.py:23",
                      description="Confirmed intentional — correct behavior.")],
@@ -698,6 +844,14 @@ class _Board:
             capture_output=True, text=True, timeout=120,
         )
 
+    def report(self):
+        with open(os.path.join(self.root, "MERGE-REPORT.md"), encoding="utf-8") as fh:
+            return fh.read()
+
+
+# BJ-001 at `app/auth.py:47`, read as the bug a test files there as BH-001.
+_ONE_BUG = ("--same", "BH-001:BJ-001")
+
 
 @pytest.fixture
 def board(tmp_path):
@@ -779,10 +933,67 @@ class TestEndToEnd:
     def test_a_matched_justine_finding_is_not_refiled(self, board):
         """Agreement records nothing — `merge-protocol.md:36`."""
         board.file("BH-001", location="app/auth.py:47", category="bug/security")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
-        ids = [f.get("id") or f.get("fields", {}).get("id") for f in board.findings()]
+        assert board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG).returncode == 0
+        ids = [_flat(f)["id"] for f in board.findings()]
         assert "BJ-001" not in ids
         assert "BJ-002" in ids
+
+    def test_a_pair_the_agent_does_not_name_is_filed(self, board):
+        """One place, one category, and the agent read two bugs."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security")
+        result = board.run_merge(_JUSTINE_VALIDATED, "--same", "none")
+        assert result.returncode == 0, result.stderr
+        assert sorted(_flat(f)["id"] for f in board.findings()) == ["BH-001", "BJ-001", "BJ-002"]
+        assert "1 other pair(s) at the same place" in board.report()
+
+    def test_pairs_nobody_has_read_stop_the_merge(self, board):
+        """The refusal names both commands, and nothing is filed or reported."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security")
+        result = board.run_merge(_JUSTINE_VALIDATED)
+        assert result.returncode == 1
+        assert "--pairs" in result.stderr and "--same none" in result.stderr
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001"]
+        assert not os.path.exists(os.path.join(board.root, "MERGE-REPORT.md"))
+
+    def test_a_name_that_is_not_a_pair_files_nothing(self, board):
+        board.file("BH-001", location="app/auth.py:47", category="bug/security")
+        result = board.run_merge(_JUSTINE_VALIDATED, "--same", "BH-001:BJ-001", "BH-001:BJ-002")
+        assert result.returncode == 1
+        assert "BH-001:BJ-002: not a pair the pairs file lists" in result.stderr
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001"]
+
+    def test_listing_the_pairs_writes_that_file_and_nothing_else(self, board):
+        board.file("BH-001", location="app/auth.py:47", category="bug/security")
+        result = board.run_merge(_JUSTINE_VALIDATED, "--pairs")
+        assert result.returncode == 0, result.stderr
+        with open(os.path.join(board.root, mp.PAIRS_FILE), encoding="utf-8") as fh:
+            text = fh.read()
+        assert "holtz text" in text and "No email validation." in text
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001"]
+        assert not os.path.exists(os.path.join(board.root, "MERGE-REPORT.md"))
+
+    def test_a_merge_run_again_files_nothing_twice(self, board):
+        """The first run stops at BJ-002, whose lens the engine refuses. The
+        second runs on the mended punchlist, over a board that has BJ-001."""
+        board.file("BH-001", location="app/auth.py:47", category="bug/security")
+        assert board.run_merge(_JUSTINE, "--same", "none").returncode == 1
+        result = board.run_merge(_JUSTINE_VALIDATED)
+        assert result.returncode == 0, result.stderr
+        assert [_flat(f)["id"] for f in board.findings()] == ["BH-001", "BJ-001", "BJ-002"]
+        assert "**Holtz findings:** 1\n**Justine findings:** 2\n" in board.report()
+
+    def test_two_of_hers_refile_him_once_at_the_highest(self, board):
+        """The board keeps the last filing per id, so a second, lower re-file
+        would take back the first."""
+        both = _JUSTINE_VALIDATED.replace(
+            "**Location:** `README.md:34`", "**Location:** `app/auth.py:48`").replace(
+            "**Severity:** LOW\n", "**Severity:** MEDIUM\n")
+        board.file("BH-001", location="app/auth.py:47", category="bug/security",
+                   severity="LOW")
+        result = board.run_merge(both, "--same", "BH-001:BJ-001", "BH-001:BJ-002")
+        assert result.returncode == 0, result.stderr
+        assert [(_flat(f)["id"], _flat(f)["severity"]) for f in board.findings()] == [
+            ("BH-001", "LOW"), ("BH-001", "HIGH")]
 
     def test_a_higher_justine_severity_refiles_holtz_id(self, board):
         """V1 (item 25) — the escalation changes `severity` and **nothing else**.
@@ -798,7 +1009,7 @@ class TestEndToEnd:
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="user_reachable",
                    pattern_id="PAT-007")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG).returncode == 0
         filings = [f for f in board.findings()
                    if (f.get("id") or f.get("fields", {}).get("id")) == "BH-001"]
         assert len(filings) == 2, "the higher severity was not re-filed"
@@ -837,7 +1048,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="user_reachable")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG).returncode == 0
 
         after = _flat([f for f in board.findings()
                        if _flat(f).get("id") == "BH-001"][-1])
@@ -856,7 +1067,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="user_reachable")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG).returncode == 0
 
         rows = json.loads(board.sah(
             "query", _named_query("open_theoretical_findings"),
@@ -876,7 +1087,7 @@ class TestEndToEnd:
         """
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", pattern_id="PAT-007")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG).returncode == 0
 
         after = _flat([f for f in board.findings()
                        if _flat(f).get("id") == "BH-001"][-1])
@@ -885,7 +1096,7 @@ class TestEndToEnd:
     def test_a_lower_justine_severity_changes_nothing(self, board):
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="CRITICAL")
-        assert board.run_merge(_JUSTINE_VALIDATED).returncode == 0
+        assert board.run_merge(_JUSTINE_VALIDATED, *_ONE_BUG).returncode == 0
         filings = [f for f in board.findings()
                    if (f.get("id") or f.get("fields", {}).get("id")) == "BH-001"]
         assert len(filings) == 1
@@ -916,6 +1127,12 @@ class TestEndToEnd:
 # ── The taught sequence ──────────────────────────────────────────────────────
 
 
+_TEACH_THE_MERGE = (
+    ("agents", "merge-agent.md"),
+    ("skills", "holtz", "references", "merge-protocol.md"),
+)
+
+
 class TestTheDocsTeachTheScript:
     """A script nothing invokes never runs — H4's question, asked here too."""
 
@@ -937,9 +1154,44 @@ class TestTheDocsTeachTheScript:
         assert f"Step {mp.MERGE_STEP}" in phase_merge
         assert mp.MERGE_PHASE == "merge"
 
-    def test_the_agent_reviews_only_contradiction_candidates(self):
-        """The clause's second half. If the doc still teaches hand
-        classification, the script saved nothing."""
+    @pytest.mark.parametrize("doc", _TEACH_THE_MERGE, ids=lambda d: d[-1])
+    def test_the_pairs_are_listed_read_and_named_in_that_order(self, doc):
+        """Named first, they are guesses; unread, they are the script's again."""
+        text = self._read(*doc)
+        listed = text.index("PUNCHLIST.md --pairs")
+        read = text.index("Read all of `", listed)
+        named = text.index("PUNCHLIST.md --same BH-", read)
+        assert "--same none" in text[read:named]
+        assert f"docs/holtz/justine/{mp.PAIRS_FILE}`" in text[listed:named]
+
+    @pytest.mark.parametrize("doc", _TEACH_THE_MERGE, ids=lambda d: d[-1])
+    def test_every_taught_command_is_one_the_script_takes(self, doc):
+        taught = re.findall(r"merge_punchlists\.py\" \\\n\s+(--justine .+)", self._read(*doc))
+        assert len(taught) == 2
+        listing, merging = (
+            mp.build_parser().parse_args(shlex.split(args.replace("{NNN}", "001")))
+            for args in taught)
+        assert listing.pairs and listing.same is None
+        assert not merging.pairs and len(merging.same) == 2
+        assert all(re.fullmatch(r"BH-\d+:BJ-\d+", name) for name in merging.same)
+
+    @pytest.mark.parametrize("his,hers", [
+        ("BH-011", "BJ-004"), ("BH-022", "BJ-008"), ("BH-031", "BJ-022"),
+        ("BH-040", "BJ-031"), ("BH-040", "BJ-032"),
+    ])
+    def test_a_worked_example_is_a_pair_the_script_lists(self, his, hers):
+        text = self._read("skills", "holtz", "references", "merge-examples.md")
+
+        def location(finding_id):
+            block = text[text.index(f"### {finding_id}:"):]
+            return re.search(r"^\*\*Location:\*\* (.+)$", block, re.M).group(1)
+
+        assert mp.same_place(holtz(his, location=location(his)),
+                             justine(hers, location=location(hers)))
+
+    def test_the_agent_decides_only_what_the_script_cannot(self):
+        """If the doc still teaches hand classification, the script saved
+        nothing."""
         agent = self._read("agents", "merge-agent.md")
         assert "contradiction" in agent.lower()
         for gone in ("Sort both by file path", "Classify each item pair"):

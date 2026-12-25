@@ -24,3 +24,6 @@ Done when the files give one rule and a test ties them together.
 
 ## log
 - 2026-12-23T18:40Z created
+
+## comments
+- 2026-12-25T04:28Z [claude (6db27e46-b936-4c52-9a0b-097cb7982f68)] ho-haspcw2 rewrote merge-protocol.md's Overview: the merge agent now reads every same-place pair and judges whether the two are one bug. It still does not check a finding against the code, so the three files disagree as before.

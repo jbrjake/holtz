@@ -83,7 +83,7 @@ Four agents. Two have opinions about your code.
 |-------|-------|------|------------|
 | **Holtz** | opus | Primary auditor. Depth-first, methodical. Traces causal chains through three abstraction layers while the obvious bug sits in the next file over. | `agents/holtz.md` |
 | **Justine** | opus | Secondary auditor. Breadth-first, fast. Kicks doors instead of picking locks. Finds what Holtz walks past. | `agents/justine.md` |
-| **merge-agent** | sonnet | Punchlist merger. No opinions. Classifies findings as agreement/Holtz-only/Justine-only/contradictory and moves on. | `agents/merge-agent.md` |
+| **merge-agent** | sonnet | Punchlist merger. Reads the findings both auditors filed at the same place, decides which are the same bug, and moves on. The script does the rest. | `agents/merge-agent.md` |
 | **quiz-blind-reader** | the session's | Has no tools. Answers the staged lens-quiz questions during recon, so the ones that can be guessed are dropped. | `agents/quiz-blind-reader.md` |
 
 Holtz and Justine run in parallel during the audit phase. They write to separate directories (`docs/holtz/` and `docs/holtz/justine/`), maintain separate impact graphs, and don't talk to each other. The merge agent reconciles their findings after both finish.
