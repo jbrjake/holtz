@@ -38,7 +38,7 @@ The fix loop edits code and creates commits. Those edits and commits are **pre-a
 
 - `user_reachable` — fix-loop eligible. This is the only grade `fix_commit` accepts.
 - `fault_injected` — harden in Step 15's batch, one commit per module (`hardening_batch.py --record --module <dir>`). `converge` checks `no_open_fault_injected`.
-- `theoretical` — the courier records the deferral; do not open it in the fix loop. A probe that establishes a path re-files the finding as `user_reachable`, which puts it back on the board.
+- `theoretical` — the courier records the deferral, and the id stays deferred; do not open it in the fix loop. If a probe later establishes a path, file the defect as a new finding at `user_reachable`.
 
 "Keep coming back until convergence" (Rule 6) is the default, not a decision to put to the user.
 

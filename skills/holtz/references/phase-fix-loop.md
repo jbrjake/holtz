@@ -30,7 +30,7 @@ Read [references/impact-graph-operations.md](references/impact-graph-operations.
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --reachability user_reachable
 ```
 
-A `fault_injected` finding is hardened in one commit per module at Step 15; a `theoretical` one is auto-deferred when it is filed. To move a finding onto the workable list, run a reachability probe and re-file it with `--field reachability=user_reachable` — the latest filing decides. Do not re-file to clear the gate without a probe that found a path.
+A `fault_injected` finding is hardened in one commit per module at Step 15; a `theoretical` one is auto-deferred when it is filed. To move a `fault_injected` finding onto the workable list, run a reachability probe and re-file it with `--field reachability=user_reachable` — the latest filing decides. A deferred id stays deferred: when a probe finds a path to a `theoretical` one, file the defect as a new finding at `user_reachable`. Do neither without a probe that found a path.
 
 #### Per-Item Fix Procedure (MANDATORY — do not skip steps)
 

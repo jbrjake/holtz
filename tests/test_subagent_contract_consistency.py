@@ -99,6 +99,20 @@ def test_every_file_states_the_shipped_contract(claim: str, filename: str, requi
     )
 
 
+@pytest.mark.parametrize("path", [
+    REPO_ROOT / "agents" / "holtz.md",
+    SKILL_DIR / "references" / "phase-audit.md",
+    SKILL_DIR / "references" / "phase-merge.md",
+    SKILL_DIR / "references" / "merge-protocol.md",
+], ids=lambda p: p.name)
+def test_every_file_states_one_merge_verification_rule(path: Path) -> None:
+    """What Holtz checks against the code when Justine's findings are merged."""
+    text = " ".join(path.read_text(encoding="utf-8").lower().split())
+    assert "only the contradictions and the pairs graded differently" in text
+    for other_rule in ("verify her findings", "confirm each finding", "spot-check"):
+        assert other_rule not in text
+
+
 @pytest.mark.parametrize("path", _CONTRACT_FILES, ids=lambda p: p.name)
 def test_no_artifact_only_contract(path: Path) -> None:
     text = path.read_text(encoding="utf-8").lower()

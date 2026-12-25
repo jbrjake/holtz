@@ -156,7 +156,7 @@ class Finding:
     # the engine's `^PAT-\d+$` refuses an empty string, so a blank one is a
     # rejected event, not an absent field.
     pattern_id: str = ""
-    # Resolved or deferred. A later filing does not reopen an id.
+    # Resolved or deferred: off the worklist, whatever a later filing says.
     closed: bool = False
 
 

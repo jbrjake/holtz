@@ -140,8 +140,9 @@ gates = [
     # does not gate events (D30). Its escapes had to exist first, one per
     # grade: `fault_injected` is closed by Step 15's hardening batch, and a
     # `theoretical` auto-deferral now clears `all_critical_resolved`. A probe
-    # that establishes a path re-files the finding and this gate opens.
-    { type = "query", query = "item_is_user_reachable", expect = "true", intent = "only user_reachable findings are fix-loop eligible — harden a fault_injected one with Step 15's batch, or re-file it with a path a probe established" },
+    # that establishes a path re-files a `fault_injected` finding and this gate
+    # opens. A deferred one is filed again under a new id.
+    { type = "query", query = "item_is_user_reachable", expect = "true", intent = "only user_reachable findings are fix-loop eligible — harden a fault_injected one with Step 15's batch, or re-file it if a probe established a path; a theoretical one is deferred, so file that defect as a new finding" },
     { type = "query", query = "item_has_failing_test", expect = "true", intent = "this finding needs a failing test of its own — record it with `sahjhan event test_failed_before_fix`, naming this finding_id, alone on its Bash line" },
     # `anchor = "caller"` on both tree-reading gates (sahjhan >= 0.25.0).
     #

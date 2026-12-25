@@ -8,7 +8,7 @@ relates: [ho-haspcw2]
 verify: contains tests/test_subagent_contract_consistency.py /def test_[a-z0-9_]*merge_verification/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f26-three-files-disagree-on-verifying-justines-findings
-status: open
+status: done
 created: 2026-12-23T18:40Z
 ---
 `phase-audit.md:22` says to confirm each Justine finding against the code before
@@ -24,6 +24,8 @@ Done when the files give one rule and a test ties them together.
 
 ## log
 - 2026-12-23T18:40Z created
+- 2026-12-25T05:37Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-25T05:37Z doing→done — verify exit 0 @ 2f0b5bc+16
 
 ## comments
 - 2026-12-25T04:28Z [claude (6db27e46-b936-4c52-9a0b-097cb7982f68)] ho-haspcw2 rewrote merge-protocol.md's Overview: the merge agent now reads every same-place pair and judges whether the two are one bug. It still does not check a finding against the code, so the three files disagree as before.

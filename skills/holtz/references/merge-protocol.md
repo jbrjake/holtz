@@ -8,7 +8,7 @@ This file defines the merge classification rules and protocol for Adversarial Se
 
 Adversarial Self-Play dispatches both auditors simultaneously against the same codebase. Each auditor works independently through their full audit methodology — Holtz with depth-first analysis, Justine with breadth-first analysis. Neither auditor sees the other's findings during the audit.
 
-After both auditors reach convergence (or one stalls), the parent process merges their punchlists into a unified result. `merge_punchlists.py` applies the classification rules below. The merge agent decides two things the script cannot: which findings at the same place are the same bug, and which contradiction candidates hold. Contradictions are flagged for human review.
+After both auditors reach convergence (or one stalls), the parent process merges their punchlists into a unified result. `merge_punchlists.py` applies the classification rules below. The merge agent decides two things the script cannot: which findings at the same place are the same bug, and which contradiction candidates hold. Contradictions are flagged for human review. The merge checks no finding against the code. Afterwards Holtz checks only the contradictions and the pairs graded differently ([phase-merge.md](phase-merge.md), item 4).
 
 **Inputs:**
 - Holtz's findings — on the ledger. `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --all`.
@@ -150,7 +150,7 @@ The merge's only file. `merge_complete` gates on it existing with all four secti
 {N} items — flagged for human review
 
 {For each:}
-- **BH-{NNN}:** Holtz says {X}. Justine says {Y}. Deferred pending human review.
+- **BH-{NNN}:** Holtz says {X}. Justine says {Y}.
 
 ## Blind Spot Analysis
 Based on what each auditor missed:
@@ -192,7 +192,7 @@ See [merge-examples.md](merge-examples.md) for a worked example of each class, a
 
 - **Every finding from both auditors ends up on the ledger.**
 - **Never auto-resolve a contradiction.** Flag in the report, leave OPEN.
-- **Higher severity wins.** Re-file Holtz's id at the higher one.
+- **Higher severity wins, and so does the more reachable grade.** Re-file Holtz's id at them.
 - **Use Holtz's description for agreements.** If Justine observed something he did not, re-file his id with it appended.
 - **Never renumber.**
 - **Do not merge patterns here.** Note any Justine pattern in the report; it enters `docs/holtz/patterns-brief.md` at the next pattern round.

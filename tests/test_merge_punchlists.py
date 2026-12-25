@@ -1171,7 +1171,7 @@ class TestEndToEnd:
     @pytest.mark.parametrize("close", [_Board.defer, _Board.resolve],
                              ids=lambda close: close.__name__)
     def test_a_more_reachable_twin_of_a_closed_finding_is_filed(self, board, close):
-        """A closed id stays closed whatever its last filing says."""
+        """A closed id stays off the worklist whatever its last filing says."""
         board.file("BH-001", location="app/auth.py:47", category="bug/security",
                    severity="LOW", reachability="theoretical")
         close(board, "BH-001")
@@ -1306,6 +1306,22 @@ class TestTheDocsTeachTheScript:
 
         assert mp.same_place(holtz(his, location=location(his)),
                              justine(hers, location=location(hers)))
+
+    def test_the_sections_holtz_checks_are_ones_the_report_has(self):
+        step = self._read("skills", "holtz", "references", "phase-merge.md")
+        after = step[step.index("**After the merge completes:**"):].split("\n5. ")[0]
+        sections = re.findall(r"`(## [^`]+)`", after)
+        assert len(sections) == 3
+        report = mp.render_report(mp.Merge(), date="2026-12-25")
+        for section in sections:
+            assert f"\n{section}\n" in report
+
+    def test_no_contradiction_is_taught_as_deferred(self):
+        """The rule is to leave it open, in the template as well."""
+        protocol = self._read("skills", "holtz", "references", "merge-protocol.md")
+        template = protocol[protocol.index("\n## Contradictions\n"):].split("\n## ")[1]
+        assert "Justine says" in template
+        assert "defer" not in template.lower()
 
     def test_the_agent_decides_only_what_the_script_cannot(self):
         """If the doc still teaches hand classification, the script saved

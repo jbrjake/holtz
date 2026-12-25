@@ -183,10 +183,11 @@ intent = "finding must exist and its latest filing must be MEDIUM"
 # because that is the only place the engine can see fix-loop eligibility —
 # `fix_start` is an event, and the engine does not gate events (D30).
 #
-# The max-seq clause is the escape as much as the filter. `theoretical` means
-# no path has been found, not that none exists; a probe that establishes one
-# re-files the finding and this predicate flips, which is the legitimate way
-# back onto the board. A re-grade the other way takes it off.
+# The max-seq clause is the escape as much as the filter. A probe that
+# establishes a path to a `fault_injected` finding re-files it and this
+# predicate flips. A re-grade the other way takes it off the board. A
+# `theoretical` finding is deferred when it is filed, and a deferred id stays
+# off the worklist whatever its latest grade, so a path to one is a new finding.
 [queries.item_is_user_reachable]
 sql = "SELECT count(*) >= 1 FROM events WHERE type='finding' AND id='{{item_id}}' AND reachability='user_reachable' AND seq = (SELECT MAX(g.seq) FROM events g WHERE g.type='finding' AND g.id='{{item_id}}')"
 intent = "finding must exist and its latest filing must be user_reachable"

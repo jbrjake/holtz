@@ -23,7 +23,7 @@ Then run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition reco
 
 Continue immediately with Step 6. Justine runs in parallel — that is the point. Check for her results before entering Step 9.
 
-**When reviewing Justine's findings during the merge:** Verify her findings by reading actual code and running actual tests. Justine may have flagged false positives (by design — she prefers false positives over missed bugs). Confirm each finding before it enters the merged worklist. If a finding cannot be reproduced, classify it as Justine-only with a note, not as an Agreement.
+**Justine's findings at the merge:** check only the contradictions and the pairs graded differently against the code ([phase-merge.md](phase-merge.md), item 4). Every other finding is recorded as she filed it.
 
 ### Step 6: Doc-to-Implementation Audit
 
