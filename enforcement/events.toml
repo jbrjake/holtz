@@ -313,7 +313,7 @@ fields = [
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
     { name = "patterns_submitted", type = "string", pattern = "^\\d+$" },
-    { name = "outcome", type = "string", pattern = "^(submitted|no_new_patterns|declined_by_user)$" },
+    { name = "outcome", type = "string", pattern = "^(submitted|no_new_patterns|declined_by_user|staged)$" },
 ]
 
 [[events.pattern_contribution_complete.producers]]

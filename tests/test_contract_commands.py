@@ -443,10 +443,11 @@ class TestFinalizeEvents:
             "phase-finalize.md: living_punchlist_updated event after Step 19",
         )
 
-    def test_event_pattern_contribution_complete(self):
+    @pytest.mark.parametrize("outcome", ["staged", "no_new_patterns"])
+    def test_event_pattern_contribution_complete(self, outcome):
         _assert_allowed(
             "sahjhan event pattern_contribution_complete --field project=holtz --field run=1 "
-            "--field auditor=holtz --field patterns_submitted=0 --field outcome=no_new_patterns",
+            f"--field auditor=holtz --field patterns_submitted=0 --field outcome={outcome}",
             "phase-finalize.md: pattern_contribution_complete event in Step 18",
         )
 

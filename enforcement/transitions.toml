@@ -652,5 +652,5 @@ command = "finalize"
 gates = [
     { type = "ledger_has_event", event = "baseline_updated", intent = "architecture baseline must be updated — `sahjhan event baseline_updated`" },
     { type = "ledger_has_event", event = "living_punchlist_updated", intent = "living punchlist must be updated — `sahjhan event living_punchlist_updated`" },
-    { type = "ledger_has_event", event = "pattern_contribution_complete", intent = "pattern contribution must be completed or skipped — `sahjhan event pattern_contribution_complete` with its outcome" },
+    { type = "ledger_has_event", event = "pattern_contribution_complete", intent = "new patterns must be staged, or found not to exist — `sahjhan event pattern_contribution_complete` with outcome `staged` or `no_new_patterns`" },
 ]

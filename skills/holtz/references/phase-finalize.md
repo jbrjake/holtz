@@ -27,7 +27,10 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event baseline_updated --
 
 ### Step 18: Pattern Library Contribution (Subagent)
 
-Read [references/pattern-contribution-protocol.md](references/pattern-contribution-protocol.md) and follow the protocol: discover new patterns from `docs/holtz/patterns-brief.md`, generalize, PII-scrub, ask user permission, then submit via `gh` CLI / MCP / manual staging. Record outcome: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event pattern_contribution_complete --field project=holtz --field run=N --field auditor=holtz --field patterns_submitted=N --field outcome=<submitted|no_new_patterns|declined_by_user>`.
+Read [pattern-contribution-protocol.md](pattern-contribution-protocol.md) and follow sections 1-4: discover new patterns from `docs/holtz/patterns-brief.md`, generalize, PII-scrub, and stage the files in `docs/holtz/pattern-submissions/`. Submit nothing and ask the user nothing. Record `staged`, or `no_new_patterns` if there were none:
+```
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event pattern_contribution_complete --field project=holtz --field run=N --field auditor=holtz --field patterns_submitted=0 --field outcome=<staged|no_new_patterns>
+```
 
 ### Step 19: Living Punchlist Update (Subagent)
 
@@ -50,12 +53,14 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event living_punchlist_up
 
 This is the LAST step — nothing comes after it.
 
-Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition finalize` — this transitions to the terminal `finalized` state. The finalize gate verifies: architecture baseline updated (Step 17), living punchlist updated (Step 19), pattern contribution completed (Step 18).
+Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition finalize` — this transitions to the terminal `finalized` state. The finalize gate verifies: architecture baseline updated (Step 17), living punchlist updated (Step 19), new patterns staged or none found (Step 18).
 
 After finalization, the daemon is stopped automatically by the `stop_hook.py` and `protocol_tracker.py` hooks when the state reaches `finalized`. No manual `daemon stop` command is needed.
 
-**Last thing you say to the user:** tell them to type `holtz-stop`. Until they do, every session in the project stays sandboxed, where `git`, `docker` and some CLIs behave oddly. Say it once:
+**Last thing you say to the user:** tell them to type `holtz-stop`. Until they do, every session in the project stays sandboxed, where `git`, `docker` and some CLIs behave oddly. If Step 18 recorded `staged`, name the pattern files first. Say it once:
 
+> New bug patterns are staged in `docs/holtz/pattern-submissions/`: {file names}. To offer them to the Holtz pattern library, type `holtz-stop`, then ask me to submit them. `PR-BODY.md` there says how to do it by hand.
+>
 > Audit complete. Type `holtz-stop` to unsandbox this project.
 
 Do not try to lift the sandbox yourself. There is no agent-reachable switch.

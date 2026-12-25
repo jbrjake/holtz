@@ -33,7 +33,7 @@ PLUGIN_DIRNAME = "seeded-plugin"
 SEED_FROM = ("idle", "recon", "fix_loop", "awaiting_clear", "all_perspectives_clean")
 SEED_TO = (
     "merge_done", "fix_loop", "awaiting_clear", "pattern_analysis", "perspective_clean",
-    "all_perspectives_clean", "final_sweep", "final_sweep_clean", "finalized",
+    "all_perspectives_clean", "final_sweep", "final_sweep_clean", "converged", "finalized",
 )
 
 

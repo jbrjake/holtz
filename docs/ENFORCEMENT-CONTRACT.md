@@ -406,7 +406,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 |---|---|---|---|---|
 | architecture baseline must be updated — `sahjhan event baseline_updated` | `baseline_updated` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | living punchlist must be updated — `sahjhan event living_punchlist_updated` | `living_punchlist_updated` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
-| pattern contribution must be completed or skipped — `sahjhan event pattern_contribution_complete` with its outcome | `pattern_contribution_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| new patterns must be staged, or found not to exist — `sahjhan event pattern_contribution_complete` with outcome `staged` or `no_new_patterns` | `pattern_contribution_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 
 ## Runtime hooks
 

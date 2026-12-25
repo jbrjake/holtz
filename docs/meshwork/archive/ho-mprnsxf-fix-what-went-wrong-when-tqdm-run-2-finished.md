@@ -9,7 +9,7 @@ relates: [ho-nkq5p22, ho-9sszgx6, ho-c3wabwr]
 docs:
   - skills/holtz/references/phase-finalize.md#step-20-finalize
 verify: children done
-status: open
+status: done
 created: 2026-12-23T15:55Z
 parent: ho-btsj8aa
 ---
@@ -24,3 +24,4 @@ run's ledger. One child per defect, and one ask to sahjhan.
 
 ## log
 - 2026-12-23T15:55Z created
+- 2026-12-25T05:42Z open→done — verify exit 0 @ 392ca5c+12

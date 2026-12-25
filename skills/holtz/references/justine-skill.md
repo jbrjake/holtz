@@ -354,7 +354,7 @@ This keeps recently-resolved items visible for pattern recognition while filteri
 
 ### J6: Write Summary
 
-After convergence, read [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md) and follow the protocol: discover new patterns from `docs/holtz/patterns-brief.md`, generalize, PII-scrub, ask user permission, then submit via `gh` CLI / MCP / manual staging. Use `docs/holtz/justine/pattern-submissions/` for Tier 3 staging.
+After convergence, read [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/pattern-contribution-protocol.md) and follow sections 1-4: discover new patterns from `docs/holtz/patterns-brief.md`, generalize, PII-scrub, and stage the files in `docs/holtz/justine/pattern-submissions/`. Submit nothing and ask the user nothing.
 
 **Final:** Updated punchlist + `docs/holtz/justine/JUSTINE-SUMMARY.md` (totals, patterns, recommendations, before/after metrics).
 
