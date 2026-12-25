@@ -95,7 +95,7 @@ At convergence (after convergence_check.py returns exit 0):
 ═══════════════════════════════════════════════════════════════════════════
   CONVERGED
 
-  {N} findings ({breakdown by severity}) — all resolved
+  {N} findings ({breakdown by severity}) — {resolved} resolved, {deferred} deferred, {open} open
   {tests} tests passing | {linter status} | {type checker status} | {coverage}%
   {N} commits: {short hashes}
 

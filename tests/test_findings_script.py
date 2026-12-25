@@ -15,10 +15,12 @@ having.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -345,6 +347,49 @@ class TestFindingsByCause:
         with open(os.path.join(references, "phase-fix-loop.md"), encoding="utf-8") as fh:
             loop = fh.read()
         assert loop.index("findings.py by-cause") < loop.index("**Step A — Dispatch")
+
+
+@pytest.mark.integration
+class TestTheHandOver:
+    """Step 10 hands over to lens rotation where the gates stop refusing."""
+
+    def _taught(self):
+        doc = os.path.join(REPO_ROOT, "skills", "holtz", "references", "phase-fix-loop.md")
+        with open(doc, encoding="utf-8") as fh:
+            step = fh.read().split("Hand over to [Step 14]", 1)[1].split("**Step A", 1)[0]
+        return [args.split() for args in re.findall(r"findings\.py (list .*--count)$", step, re.M)]
+
+    def _gate(self, name, root):
+        with open(os.path.join(CONFIG_DIR, "protocol.toml"), "rb") as fh:
+            sql = tomllib.load(fh)["queries"][name]["sql"]
+        out = subprocess.run(
+            [_binary(), "--config-dir", CONFIG_DIR, "query", sql, "--format", "json"],
+            capture_output=True, text=True, cwd=root, timeout=30, check=True,
+        ).stdout
+        answer, = json.loads(out)[0].values()
+        assert answer in ("true", "false"), answer
+        return answer == "true"
+
+    @pytest.mark.parametrize(("board", "hands_over"), [
+        ([("CRITICAL", "user_reachable", False)], False),
+        ([("CRITICAL", "fault_injected", False)], False),
+        ([("HIGH", "user_reachable", False)], False),
+        ([("HIGH", "fault_injected", False)], True),
+        ([("MEDIUM", "user_reachable", False), ("LOW", "user_reachable", False)], True),
+        ([("CRITICAL", "user_reachable", True), ("HIGH", "user_reachable", True)], True),
+    ])
+    def test_the_taught_counts_agree_with_the_gates(self, ledger, tmp_path, board, hands_over):
+        file_finding, resolve, _, run, _ = ledger
+        for number, (severity, reachability, closed) in enumerate(board, start=1):
+            file_finding(f"BH-{number:03d}", severity=severity, reachability=reachability)
+            if closed:
+                resolve(f"BH-{number:03d}")
+        taught = self._taught()
+        assert len(taught) == 2
+        assert ([run(*args).stdout.strip() for args in taught] == ["0", "0"]) is hands_over
+        gates = [self._gate(name, tmp_path)
+                 for name in ("all_critical_resolved", "all_user_reachable_high_closed")]
+        assert all(gates) is hands_over
 
 
 class TestAuditedFiles:

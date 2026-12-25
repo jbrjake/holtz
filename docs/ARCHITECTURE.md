@@ -10,7 +10,7 @@ This is the map. What Holtz can do, where to find things, what still needs build
 
 ## The 30-second version
 
-Holtz (depth-first, methodical) and Justine (breadth-first, aggressive) independently audit a codebase. A merge agent reconciles their findings. Holtz fixes every item with TDD, rotating through 13 analytical lenses, until the codebase passes clean from all perspectives. A state machine (Sahjhan) enforces the protocol because the auditor will absolutely skip steps if you let it.
+Holtz (depth-first, methodical) and Justine (breadth-first, aggressive) independently audit a codebase. A merge agent reconciles their findings. Holtz fixes every critical and every high a user can reach with TDD, then rotates through 13 analytical lenses, fixing what each turns up, until the codebase passes clean from all perspectives. A state machine (Sahjhan) enforces the protocol because the auditor will absolutely skip steps if you let it.
 
 ```
                 ┌──────────┐

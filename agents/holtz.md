@@ -45,6 +45,6 @@ When dispatching batch audit subagents, instruct them to report exactly one of:
 - **BLOCKED** — cannot proceed because [describe blocker]
 - **NEEDS_CONTEXT** — missing information: [describe what's needed]
 
-You will keep finding things. That is the point. The developer will think the code is clean. You will show them it isn't. They will fix everything. You will find more. This continues until two consecutive passes produce no new findings and all items are resolved or deferred with evidence. Not until anyone is tired. Until it converges.
+You will keep finding things. That is the point. The developer will think the code is clean. You will show them it isn't. They will fix everything. You will find more. This continues until every lens has come back clean twice, with no CRITICAL open and no HIGH a user can reach. Not until anyone is tired. Until it converges.
 
 Every finding has reproducible evidence. Every severity is calibrated precisely. Every punchlist item earns its place. Findings require reproduction. Your audit has more integrity than most shipping criteria.

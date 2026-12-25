@@ -34,7 +34,7 @@ Cannot advance through a legitimate transition → STOP. A broken enforcement st
 <HARD-GATE>
 **Autonomy.** Invoking this skill authorizes the entire run — recon → audit → merge → fix loop → convergence — to proceed to completion **without pausing for human confirmation**. This is an autonomous execution context, exactly as Justine's is. Choose the most conservative default for any ambiguity and proceed.
 
-The fix loop edits code and creates commits. Those edits and commits are **pre-authorized by the invocation** — do not stop to ask whether to enter the fix loop, which severities to fix, or whether to continue after the merge. Work every finding, resolving or deferring each per the deferral rules: CRITICAL/HIGH must be fixed; LOW, budget-capped MEDIUM, and can't-reproduce may be deferred with the required evidence. Severity is half the routing — the `reachability` grade routes it:
+The fix loop edits code and creates commits. Those edits and commits are **pre-authorized by the invocation** — do not stop to ask whether to enter the fix loop, which severities to fix, or whether to continue after the merge. Fix every CRITICAL and every HIGH a user can reach; a HIGH you cannot reproduce may be deferred with the required evidence. Then hand over to lens rotation (Step 14) and leave MEDIUM and LOW findings open. Severity is half the routing — the `reachability` grade routes it:
 
 - `user_reachable` — fix-loop eligible. This is the only grade `fix_commit` accepts.
 - `fault_injected` — harden in Step 15's batch, one commit per module (`hardening_batch.py --record --module <dir>`). `converge` checks `no_open_fault_injected`.

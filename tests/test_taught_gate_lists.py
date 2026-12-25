@@ -169,6 +169,30 @@ def _step_14() -> str:
     return text.split("### Step 14", 1)[1]
 
 
+def test_step_10_teaches_the_step_14_entry_before_a_dispatch() -> None:
+    """tqdm run 2 fixed MEDIUM and LOW findings for six windows with no lens
+    swept, because nothing said when Step 10 ends."""
+    text = FIX_LOOP_DOC.read_text(encoding="utf-8")
+    step_10 = text.split("### Step 10", 1)[1].split("### Step 11", 1)[0]
+    entry = step_10.index("Hand over to [Step 14]")
+    dispatch = step_10.index("**Step A")
+    assert entry < step_10.index("findings.py by-cause") < dispatch
+    assert "Check before every dispatch" in step_10[entry:dispatch]
+    assert "Leave the MEDIUM and LOW findings open" in step_10[entry:dispatch]
+    assert "The first lens is swept in `fix_loop`" in _step_14()
+
+
+@pytest.mark.parametrize(("path", "clears_the_board"), [
+    (FIX_LOOP_DOC, "Nothing else until convergence"),
+    (SKILL, "Work every finding"),
+    (REPO_ROOT / "agents" / "holtz.md", "all items are resolved or deferred"),
+    (SKILL.parent / "references" / "output-format.md", "all resolved"),
+], ids=lambda value: value.name if isinstance(value, Path) else "")
+def test_nothing_tells_a_run_to_clear_the_board(path: Path, clears_the_board: str) -> None:
+    """MEDIUM and LOW findings may be open when the run converges."""
+    assert clears_the_board not in path.read_text(encoding="utf-8")
+
+
 def test_recon_complete_precedes_the_first_audit_finding() -> None:
     """Its gate needs Justine dispatched and refuses once an audit finding
     exists, and a finding cannot be withdrawn."""

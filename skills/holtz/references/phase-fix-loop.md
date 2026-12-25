@@ -32,6 +32,15 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --reachabili
 
 A `fault_injected` finding is hardened in one commit per module at Step 15; a `theoretical` one is auto-deferred when it is filed. To move a `fault_injected` finding onto the workable list, run a reachability probe and re-file it with `--field reachability=user_reachable` — the latest filing decides. A deferred id stays deferred: when a probe finds a path to a `theoretical` one, file the defect as a new finding at `user_reachable`. Do neither without a probe that found a path.
 
+**Hand over to [Step 14](#step-14-lens-rotation) when no CRITICAL and no `user_reachable` HIGH is open.** Check before every dispatch:
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --severity CRITICAL --count
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py list --severity HIGH --reachability user_reachable --count
+```
+When both print 0, dispatch no more fixes, merge the subagents still in flight, and go to Step 14. Leave the MEDIUM and LOW findings open. They stay on the punchlist to the end of the run; defer them only when a gate asks for it.
+
+A `fault_injected` CRITICAL counts, and `fix_commit` refuses it. Harden its module now, as item 3 of Step 15 in [phase-convergence.md](phase-convergence.md) says.
+
 #### Per-Item Fix Procedure (MANDATORY — do not skip steps)
 
 Fixes are **delegated to subagents; the orchestrator merges and records.** You (the orchestrator) do not read a finding's code or author its test and fix in your own context — that is the subagent's job, and it is what keeps the main context under the ~300K budget (see SKILL.md → Context Survival Protocol). Each subagent does the **whole TDD cycle in its own enforced worktree** — writing the failing test, recording it, writing the fix, running the suite, committing. You keep the **merges and the protocol-state transitions**; those stay linear in one place.
@@ -81,7 +90,7 @@ Merge and record **one subagent at a time** — the ledger is a single hash chai
 Your output should be:
 - Tool calls (test writes, edits, bash commands)
 - One-line status after each fix_commit: "FIX N/M: BH-NNN resolved. Suite: X pass."
-- Nothing else until convergence.
+- Nothing else until the hand-over to Step 14.
 
 If you find yourself writing a summary table, STOP. You are not in the finalize phase.
 
@@ -174,6 +183,8 @@ After each fix: impact graph 2-hop query. Check downstream assumptions. If an as
 
 Read [references/lens-registry.md](references/lens-registry.md) for the full set of analytical lenses. The convergence loop rotates through lenses. True convergence requires ALL lenses clean in the same final sweep.
 
+Step 10 hands over here. The first lens is swept in `fix_loop`, straight away and with no reset. After a `/clear`, `docs/holtz/HANDOFF.md` names the last sweep started: finish that lens if it is not complete, and otherwise take the next one it names.
+
 **Determine sweep strategy per lens.** Run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/parse_lens_registry.py` and read `docs/holtz/audit/lens-coverage.md` (written after Steps 7-8). The sweep strategy depends on lens scope and initial audit coverage:
 
 | Scope | Initial Coverage | Sweep Strategy |
@@ -255,7 +266,7 @@ To see one lens's board: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/fin
 **Circuit Breakers:**
 - **MAX_ITERATIONS:** 15 fixes **per iteration window**. Enforced by Sahjhan's `fix_commit` circuit-breaker gate, which counts `fix_commit`s *since the last `iteration_boundary`* — so the cap resets at each `/clear`. If a single uncleared window hits 15, run `iteration_boundary` + `/clear` to continue (or report remaining items). Whole-run convergence is **not** capped: a long audit fixes >15 findings across multiple windows (fixed in #67; a prior lifetime cap made >15-finding audits unconvergeable).
 - **SAME_ITEM:** 3 attempts on the same punchlist item. After 3, escalate to the user.
-- **NO_PROGRESS:** 3 consecutive iterations with no items resolved. Stop and report.
+- **NO_PROGRESS:** 3 consecutive iterations that close no finding and complete no lens. Stop and report.
 - **CONTEXT_BUDGET:** If context utilization exceeds 60%, wrap up the current item and proceed to the convergence boundary — run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition iteration_boundary` and instruct `/clear`. Do not wait for compaction.
 
 **Answering the user mid-loop (#69).** If the user asks you something that genuinely needs the turn handed back, run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition pause` first. It moves `fix_loop -> awaiting_human`, which is the one non-terminal state the Stop hook lets you stop in — and unlike `holtz-stop` it keeps the daemon and the session key alive, so `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition resume` picks the run straight back up. There is no gate on either direction; pausing to talk to a human is always legitimate.
@@ -277,9 +288,11 @@ digraph {
   node [shape=box]
 
   recover [label="sahjhan status\n+ findings.py list"]
+  handover [label="Open CRITICAL or\nreachable HIGH?" shape=diamond]
   fix_loop [label="Step 10 (next batch)\n→ Step 11 (every 3-5)\n→ suite green + linters"]
   breaker [label="Circuit breaker\ntripped?" shape=diamond]
   escape [label="Take the escape it names\n(/clear, defer batch, merge)\nor report to user"]
+  swept [label="Step 14: current lens.\nSweep fixed? Record\niteration_complete.\nTwo recorded?" shape=diamond]
   lens_clean [label="Current lens:\nCRITICALs fixed AND\nreachable HIGHs closed AND\nquiz passed + suite green?" shape=diamond]
   mark [label="sahjhan set complete\nperspective <lens>"]
   scope_check [label="Lens scope?\n(parse_lens_registry.py)" shape=diamond]
@@ -287,6 +300,7 @@ digraph {
   focused [label="Focused sweep:\ncross-file lens,\naffected paths only"]
   full_sweep [label="Full sweep:\nSteps 6-8 scoped\nto lens"]
   coverage [label="Initial audit\ncoverage?" shape=diamond]
+  swept_in [label="Swept in audit?" shape=diamond]
   all_done [label="All 13 lenses\ncomplete?" shape=diamond]
   harden [label="Step 15: harden fault-injected\nfindings, one commit\nper module"]
   final [label="Step 16 resweep:\nevery lens at once, over\nwhat the run changed (+2 hops)"]
@@ -297,13 +311,19 @@ digraph {
   boundary [label="sahjhan transition\niteration_boundary\nTell user: /clear\nSTOP" shape=octagon style=bold]
   to_fixes [label="sahjhan transition\nfix_loop_start\nTell user: /clear\nSTOP" shape=octagon style=bold]
 
-  recover -> fix_loop
+  recover -> handover
+  handover -> fix_loop [label="yes"]
+  handover -> swept [label="no"]
   fix_loop -> breaker
   breaker -> escape [label="yes"]
-  breaker -> lens_clean [label="no"]
-  escape -> recover [style=dashed]
+  breaker -> handover [label="no"]
+  escape -> boundary [label="/clear"]
+  escape -> recover [style=dashed label="defer batch,\nmerge"]
+  swept -> scope_check [label="no\n(sweep it)"]
+  swept -> lens_clean [label="yes"]
   lens_clean -> mark [label="yes"]
-  lens_clean -> boundary [label="no\n(iteration boundary)"]
+  lens_clean -> scope_check [label="quiz not passed\n(sweep it again)"]
+  lens_clean -> fix_loop [label="suite or\nlinter red"]
   mark -> all_done
   all_done -> scope_check [label="no\n(lens_rotate <lens>,\nthen sweep in audit)"]
   scope_check -> coverage [label="per-file"]
@@ -311,9 +331,11 @@ digraph {
   coverage -> gap_fill [label="per-file\ncovered"]
   coverage -> focused [label="cross-file\ncovered"]
   coverage -> full_sweep [label="not covered"]
-  gap_fill -> to_fixes
-  focused -> to_fixes
-  full_sweep -> to_fixes
+  gap_fill -> swept_in
+  focused -> swept_in
+  full_sweep -> swept_in
+  swept_in -> to_fixes [label="yes"]
+  swept_in -> handover [label="no\n(in fix_loop)"]
   all_done -> harden [label="yes"]
   harden -> final
   final -> clean

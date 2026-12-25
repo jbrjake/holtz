@@ -102,7 +102,7 @@ Do not silently drop the item.
 
 ## Priority Deferral
 
-For LOW and MEDIUM findings where the fix is legitimate but lower priority than the current audit scope. This is not a shortcut — attempt triage before deferring.
+For LOW and MEDIUM findings where the fix is legitimate but lower priority than the current audit scope. This is not a shortcut — attempt triage before deferring. A finding does not have to be deferred to be left: the hand-over to Step 14 leaves LOW and MEDIUM findings open.
 
 **LOW severity:** All LOW findings may be deferred.
 

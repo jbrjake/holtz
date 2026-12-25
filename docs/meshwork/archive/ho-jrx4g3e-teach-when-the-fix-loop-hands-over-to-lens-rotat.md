@@ -9,7 +9,7 @@ seq: 55
 verify: contains tests/test_taught_gate_lists.py /def test_[a-z0-9_]*step_14_entry/
 docs:
   - skills/holtz/references/phase-fix-loop.md#step-14-lens-rotation
-status: open
+status: done
 created: 2026-12-09T19:11Z
 ---
 
@@ -42,6 +42,8 @@ doc's own text and line order.
 
 ## log
 - 2026-12-09T19:11Z created
+- 2026-12-25T05:50Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-25T05:50Z doing→done — verify exit 0 @ d5a293b+12
 
 ## comments
 - 2026-12-09T19:11Z [claude (90b3354c-5e0a-422d-890d-57b5d4eceb16)] Owner, 2026-12-09, in session, verbatim, after asking the tqdm session why it was still fixing MEDIUM and LOW findings with 0 of 13 lenses passed: "i asked the session why it's doing this, so it will probably finish up now, but from your perspective this should be considered a failed run because i should never need to prompt like this"
