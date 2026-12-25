@@ -10,6 +10,50 @@ docs:
   - skills/holtz/references/merge-protocol.md#same-bug
 seq: 46
 created: 2026-12-25T04:27Z
+handoff: | # 2026-12-25T04:45Z claude (6db27e46-b936-4c52-9a0b-097cb7982f68)
+  Not started. It needs one choice from the owner first, and it was put to
+  them at the
+  end of the 2026-12-24 session: check this task's comments for the
+  answer.
+  
+  **The choice.** When Justine graded a bug more reachable than Holtz did
+  and the two
+  are joined: (a) re-file his id at her reachability, as `apply_merge`
+  does for
+  severity, or (b) keep such a pair out of `same_place_pairs`, so both
+  stay.
+  
+  **Where.** `enforcement/scripts/merge_punchlists.py`: `apply_merge`
+  builds `highest`
+  per Holtz id and re-files with `replace(holtz_finding, severity=...)`.
+  Order is
+  `user_reachable`, `fault_injected`, `theoretical`. For (a),
+  `severity_disagreements`
+  only holds pairs whose severities differ, so a pair that differs in
+  reachability alone
+  needs its own path to the re-file, and the report should list it.
+  
+  **Check first for (a).** Whether re-filing an id that
+  `theoretical_courier.py` has
+  already deferred puts it back on the board. `open_theoretical_findings`
+  and the
+  openness queries exclude any id with a `finding_deferred`, whatever its
+  latest filing
+  says, so (a) may do nothing for `theoretical`. If so, (b) is right for
+  that grade.
+  
+  **Tests.** `tests/test_merge_punchlists.py`: the `board` fixture runs
+  the script on a
+  real ledger, `_ONE_BUG` names the pair.
+  `test_the_escalation_keeps_the_grading_that_routes_it`
+  is the opposite case and must stay green.
+  
+  **State.** Full suite on 7648745: 4183 passed, 8 skipped, one process
+  per file. Dev is
+  not pushed and CI has not run on anything since the last push. The ask
+  to sahjhan
+  (refuse an event type the config does not declare, ho-m0ywync) is still
+  unanswered.
 ---
 
 A join keeps Holtz's finding as it is graded and drops Justine's. `apply_merge` in
@@ -32,3 +76,4 @@ Done when a pair he graded less reachable than she did ends as one open,
 
 ## log
 - 2026-12-25T04:27Z created
+- 2026-12-25T04:45Z handoff by claude (6db27e46-b936-4c52-9a0b-097cb7982f68)
