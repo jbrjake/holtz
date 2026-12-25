@@ -50,6 +50,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -101,12 +102,13 @@ def module_of(location: str) -> str | None:
 
     ``None`` when no path can be read out of it — an answer, not a default.
     Bucketing an unplaceable finding into the root module would let a commit
-    that has nothing to do with it close it.
+    that has nothing to do with it close it. `parse_location` hands back text
+    that names no file whole, so a path with a space in it is prose.
     """
-    path = parse_location(location).path
-    if not path.strip():
+    path = parse_location(location).path.strip()
+    if not path or re.search(r"\s", path):
         return None
-    return os.path.dirname(path.strip()) or ROOT_MODULE
+    return os.path.dirname(path) or ROOT_MODULE
 
 
 class Board(NamedTuple):
