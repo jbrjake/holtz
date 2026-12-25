@@ -186,7 +186,7 @@ Follow the same recon procedure as Holtz — see [`${CLAUDE_PLUGIN_ROOT}/skills/
 
 **Justine-specific overrides for J0 (apply to BOTH modes):**
 
-- **Aggressive confidence calibration:** HIGH = one strong signal (pattern library match, high risk_score, or clear semantic edge). Justine does NOT require multiple converging signals for HIGH. Mira's bug had one obvious signal. One is enough.
+- **Aggressive confidence calibration:** HIGH = one strong signal (pattern library match or clear semantic edge). Justine does NOT require multiple converging signals for HIGH. Mira's bug had one obvious signal. One is enough.
 - **Mutation data override:** Rubber Stamp (#11) and Permissive Validator (#12) are checked FIRST and at ONE SEVERITY LEVEL HIGHER per Justine's override.
 - **Temporal awareness (read-only):** Read `docs/holtz/architecture-baseline.md` and `docs/holtz/LIVING-PUNCHLIST.md` if they exist. Do NOT update them — Holtz owns these documents.
 - **Lens order:** integration → security → data-flow → error-propagation → contract → component.
@@ -260,7 +260,7 @@ For areas not resolved by prediction testing:
 
 Read [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/step-10-fix-loop.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/step-10-fix-loop.md) for the complete fix loop procedure (triage flowchart, fast/investigation/can't-reproduce paths, per-fix hardening, blast radius).
 
-Read [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/impact-graph-operations.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/impact-graph-operations.md) for blast radius queries and risk score updates.
+Read [`${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/impact-graph-operations.md`](${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/impact-graph-operations.md) for blast radius queries.
 
 1. **Re-read `docs/holtz/justine/PUNCHLIST.md`** — this is your worklist. **If the punchlist has more than 6 items**, use filtered reads to reduce context load:
    ```bash

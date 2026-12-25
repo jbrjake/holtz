@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![4122 tests](https://img.shields.io/badge/tests-4122_total-brightgreen.svg)
+![4111 tests](https://img.shields.io/badge/tests-4111_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -75,7 +75,7 @@ Not just your code.
 
 ## The graph
 
-The graph is how Holtz thinks. Every function, class, module, and test in your codebase becomes a node. Every relationship becomes an edge. Seven defined edge types: `imports`, `calls`, `tests`, `assumes`, `diverges_from` — the five in active use — plus `shares_pattern` and `co_fixed` for pattern analysis and blast radius tracking. Each node carries a risk score (0.0 to 1.0) that increases with every bug found nearby and decreases as clean audits accumulate. The graph persists across runs.
+The graph is how Holtz thinks. Every function, class, module, and test in your codebase becomes a node. Every relationship becomes an edge. Seven defined edge types: `imports`, `calls`, `tests`, `assumes`, `diverges_from` — the five in active use — plus `shares_pattern` and `co_fixed` for pattern analysis and blast radius tracking. The graph persists across runs.
 
 The interesting edges are the semantic ones: `assumes` and `diverges_from`. These encode things that don't appear in any import statement or call stack. The implicit contracts between modules that nobody writes down and everybody violates.
 
@@ -85,7 +85,7 @@ Here is the actual impact graph from Holtz's own codebase. Blue nodes are module
 
 That edge between `parse_punchlist` and `count_items` says: "Both split on `### BH-NNN:` headers in masked content — must stay aligned." Change how one of them splits headers, and the other breaks. No import. No call. Just a shared assumption about a markdown format that two functions parse independently. The graph knows about it. When Holtz fixes one, blast radius analysis queries two hops out and checks whether the assumption still holds.
 
-The edge between `ImpactGraph` and `check_convergence` says: "update_risk delta must be finite; risk_score must be valid float for sorting." That assumption turned out to be violated — `update_risk()` accepts `float('nan')`, and Python's `min(1.0, nan)` returns `1.0` because NaN comparisons are always False. Every node's risk score silently pins to maximum. The graph recorded the assumption. Checking the assumption found the bug.
+An edge between `ImpactGraph` and `check_convergence` said: "update_risk delta must be finite; risk_score must be valid float for sorting." That assumption turned out to be violated — `update_risk()` accepted `float('nan')`, and Python's `min(1.0, nan)` returns `1.0` because NaN comparisons are always False. Every node's risk score silently pinned to maximum. The graph recorded the assumption. Checking the assumption found the bug.
 
 The edge between `lens_quiz` and `lens_registry` says: "quiz bank answers must reflect current lens definitions." The quiz stores expected answers about each lens — focus area, failure modes, entry point. When the lens registry changes, the quiz bank has to change with it. This edge caught a real bug: the quiz was testing knowledge about lens configurations that had been updated two runs earlier. Holtz was failing honest answers because the enforcement was asking the wrong questions.
 
@@ -117,7 +117,7 @@ Every 3-5 fixes, he groups resolved items and looks for shared root causes. When
 
 On the next run, that heuristic fires during recon before Holtz reads a line of code. PAT-001 in his own codebase — code-fence-unaware parsing — showed up twelve times across six runs. Same root cause, different disguise each time. By run 4 he was predicting it before finding it.
 
-Predictive recon synthesizes the graph's risk scores, git churn, known patterns, mutation survival rates, and prior findings to rank where bugs are most likely hiding. He writes predictions to disk with confidence levels, and the audit starts with the likeliest. Across the eleven runs on his own codebase that kept score, HIGH-confidence predictions confirmed roughly 69% of the time. MEDIUM at roughly 45%. LOW at 0% — correctly calibrated as speculative. HIGH performs best when converging on a known pattern family: pattern-library-backed predictions confirmed at roughly 80%, while novel predictions confirmed at roughly 40%. MEDIUM predictions were directionally correct more often than the numbers suggest: they pointed to the right code but overestimated severity. What he predicts comes from your project's own failures. Not generic advice. A vulnerability profile that gets sharper every time he comes back.
+Predictive recon synthesizes the graph's edges, git churn, known patterns, mutation survival rates, and prior findings to rank where bugs are most likely hiding. He writes predictions to disk with confidence levels, and the audit starts with the likeliest. Across the eleven runs on his own codebase that kept score, HIGH-confidence predictions confirmed roughly 69% of the time. MEDIUM at roughly 45%. LOW at 0% — correctly calibrated as speculative. HIGH performs best when converging on a known pattern family: pattern-library-backed predictions confirmed at roughly 80%, while novel predictions confirmed at roughly 40%. MEDIUM predictions were directionally correct more often than the numbers suggest: they pointed to the right code but overestimated severity. What he predicts comes from your project's own failures. Not generic advice. A vulnerability profile that gets sharper every time he comes back.
 
 The living punchlist is the institutional memory. It records which bug classes your project is susceptible to, which code areas repeatedly produce bugs, what structural weaknesses exist, and what detection heuristics should run on every new change. Recommendations that go unaddressed in two or more runs stop being optional. They become punchlist items. Holtz tracks what he told you to fix. If you didn't fix it, it stops being a suggestion.
 

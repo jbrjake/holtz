@@ -23,7 +23,7 @@ The same `awaiting_clear` boundary recurs mid-loop via `iteration_boundary` (Ste
 
 ### Step 10: TDD Fix Loop
 
-Read [references/impact-graph-operations.md](references/impact-graph-operations.md) for blast radius queries and risk score updates.
+Read [references/impact-graph-operations.md](references/impact-graph-operations.md) for blast radius queries.
 
 **Re-read worklist.** Query it; do not read `docs/holtz/PUNCHLIST.md`. The fix loop works `user_reachable` findings only — `fix_commit` refuses the rest:
 ```bash

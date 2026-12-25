@@ -77,7 +77,7 @@ Use the returned brief as your working reference for Step 0. Do NOT read the ful
 
 Use the reference reader brief for recon procedures (Steps 0-4, mutation scanning, pattern library, architecture drift, predictive recon). If the brief is insufficient for a specific step, re-read [references/recon-procedures.md](references/recon-procedures.md) directly.
 
-Read [references/impact-graph-operations.md](references/impact-graph-operations.md) for all graph CLI commands (initialization, reconciliation, edge operations, blast radius, risk scores).
+Read [references/impact-graph-operations.md](references/impact-graph-operations.md) for all graph CLI commands (initialization, reconciliation, edge operations, blast radius).
 
 Create `docs/holtz/` and `docs/holtz/recon/`. Read project structure, docs, CLAUDE.md, architecture. Initialize or reconcile the impact graph. Run architecture drift detection.
 
@@ -125,7 +125,7 @@ Output: `docs/holtz/recon/step3-recon-summary.md`
 
 ### Step 4: Predictions
 
-Use extended thinking (ultrathink). Rank where bugs are likely to be found using seven input sources: pattern brief, impact graph risk scores, impact graph edges, git churn, prior run findings, recon observations, and cold file inventory. When `cold_file_ratio` exceeds 40%, add at least 3 cold files to predictions as MEDIUM-confidence targets with basis "never audited — unknown risk," prioritizing files closest to entry points or with the most inbound impact graph edges. Each prediction includes: Target, Predicted Issue, Confidence (HIGH/MEDIUM/LOW), Basis, Lens, Graph Support, Outcome.
+Use extended thinking (ultrathink). Rank where bugs are likely to be found using six input sources: pattern brief, impact graph edges, git churn, prior run findings, recon observations, and cold file inventory. When `cold_file_ratio` exceeds 40%, add at least 3 cold files to predictions as MEDIUM-confidence targets with basis "never audited — unknown risk," prioritizing files closest to entry points or with the most inbound impact graph edges. Each prediction includes: Target, Predicted Issue, Confidence (HIGH/MEDIUM/LOW), Basis, Lens, Graph Support, Outcome.
 
 Output: `docs/holtz/recon/step4-predictions.md`
 

@@ -108,21 +108,6 @@ For each node in the blast radius:
 2. Check: does it still hold correct assumptions about the changed code?
 3. If an `assumes` or `diverges_from` edge exists, pay special attention
 4. If assumption violated → new punchlist item
-5. If assumption holds → update edge metadata with `"verified {date}"`
-
-## Risk Score Updates (Step 10)
-
-After each fix and blast radius check:
-
-```bash
-# Lower risk on fixed node
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py update_risk <fixed_node_id> -0.1
-
-# Lower risk on clean blast radius nodes
-python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py update_risk <clean_node_id> -0.05
-```
-
-Add/update edges if the fix changed relationships (new call, removed import). For architectural fixes, add `assumes` edges for new implicit contracts. Add `co_fixed` edges between functions fixed in the same commit.
 
 ## Justine's Graph (Parallel Dispatch)
 

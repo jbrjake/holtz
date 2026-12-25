@@ -135,8 +135,8 @@ def _paths_in(location: str) -> list[str]:
     return paths
 
 
-def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
-    """Every file path any finding, in any run of this project, has named.
+def _audited_files(binary: str, config_dir: str, cwd: str) -> dict[str, set[str]]:
+    """Every file path any finding, in any run of this project, has named, with the ledgers they are in.
 
     Status is deliberately not consulted: a resolved finding is proof the file
     was audited just as much as an open one, and it is the *converged* run —
@@ -144,7 +144,7 @@ def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
     """
     result = subprocess.run(
         [binary, "--config-dir", config_dir, "query", "--glob", LEDGER_GLOB,
-         "SELECT DISTINCT location FROM events WHERE type='finding'",
+         "SELECT DISTINCT _source, location FROM events WHERE type='finding'",
          "--format", "jsonl"],
         capture_output=True, text=True, cwd=cwd, timeout=120,
     )
@@ -152,11 +152,11 @@ def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
         if "no files matched pattern" in result.stderr:
             # A project with no ledger has audited nothing. That is the answer,
             # not an error: it is the first run, and every file is cold.
-            return []
+            return {}
         print(f"ERROR: sahjhan query failed: {result.stderr.strip()}", file=sys.stderr)
         sys.exit(1)
 
-    paths: set[str] = set()
+    paths: dict[str, set[str]] = {}
     for line in result.stdout.splitlines():
         line = line.strip()
         if not line:
@@ -165,8 +165,9 @@ def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        paths.update(_paths_in(str(row.get("location", ""))))
-    return sorted(paths)
+        for path in _paths_in(str(row.get("location", ""))):
+            paths.setdefault(path, set()).add(str(row.get("_source", "")))
+    return paths
 
 
 #: How a filing names the fix that introduced its defect: `punchlist-format.md`.
@@ -240,8 +241,11 @@ def main() -> None:
     sub.add_parser("by-cause",
                    help="fix commits that caused two or more open findings")
 
-    sub.add_parser("audited-files",
-                   help="every file any run's findings have named, one per line")
+    audited = sub.add_parser("audited-files",
+                             help="every file any run's findings have named, one per line")
+    audited.add_argument("--min-runs", type=int, default=0, metavar="N",
+                         help="only those findings of N or more runs name, most runs first, "
+                              "each after its number of runs")
 
     args = parser.parse_args()
 
@@ -256,8 +260,10 @@ def main() -> None:
         sys.exit(1)
 
     if args.command == "audited-files":
-        for path in _audited_files(binary, config_dir, cwd):
-            print(path)
+        named = _audited_files(binary, config_dir, cwd)
+        for path in sorted(named, key=lambda p: (-len(named[p]) if args.min_runs else 0, p)):
+            if len(named[path]) >= args.min_runs:
+                print(f"{len(named[path])}  {path}" if args.min_runs else path)
         return
 
     findings = _collect(binary, config_dir, cwd)

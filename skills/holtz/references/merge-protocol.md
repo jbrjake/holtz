@@ -148,7 +148,7 @@ Post-merge sequence:
 
 | Conflict | Resolution |
 |----------|-----------|
-| **Same node updated by both** | Keep the higher `risk_score`. Merge `audit_count` by summing both values. Use the most recent `last_audited` timestamp. |
+| **Same node updated by both** | Merge `audit_count` by summing both values. Use the most recent `last_audited` timestamp. |
 | **Same edge added by both with different metadata** | Keep the edge with the more recent timestamp. Append the other auditor's `note` to the metadata. |
 | **Different edges between same nodes** | Keep both edges. Different relationship types or observations are distinct data. |
 | **Node exists in one graph only** | Add it to the canonical graph unchanged. |

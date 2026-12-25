@@ -33,11 +33,11 @@ Read [references/pattern-contribution-protocol.md](references/pattern-contributi
 
 Update `docs/holtz/LIVING-PUNCHLIST.md` (or create it on first run — see [references/living-punchlist-format.md](references/living-punchlist-format.md)):
 
-1. Refresh Risk Hotspots from impact graph (nodes with risk_score > 0.5)
+1. Refresh Risk Hotspots: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py audited-files --min-runs 2`
 2. Add new patterns from this run's pattern brief
 3. Update Architectural Risks from drift log (MEDIUM+ severity entries)
 4. Derive new proactive checks from patterns, hotspots, and drift
-5. Move cooled hotspots (risk_score below 0.3 for two consecutive converged runs) to History with note
+5. Move cooled hotspots (no finding names it in two consecutive converged runs) to History with note
 6. Append run summary to History section
 
 After the subagent completes, record the event (required by the `finalize` gate):

@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
-import math
 import os
 import posixpath
 import re
@@ -125,7 +124,7 @@ class ImpactGraph:
 
         Individual node/edge entries that are not dicts or are missing required
         keys are silently dropped to prevent KeyError crashes in downstream
-        methods (neighbors, blast_radius, stats, risk_hotspots, etc.).
+        methods (neighbors, blast_radius, stats, etc.).
         """
         if not self.path.exists():
             return
@@ -174,7 +173,7 @@ class ImpactGraph:
             raise
 
     def add_node(self, node_id: str, node_type: str, file: str, line: int | None = None) -> dict:
-        """Add or update a node. Preserves risk_score, increments audit_count on update."""
+        """Add or update a node. Increments audit_count on update."""
         today = date.today().isoformat()
         if node_id in self.nodes:
             node = self.nodes[node_id]
@@ -191,7 +190,6 @@ class ImpactGraph:
                 "line": line,
                 "last_audited": today,
                 "audit_count": 1,
-                "risk_score": 0.0,
             }
         return self.nodes[node_id]
 
@@ -347,23 +345,6 @@ class ImpactGraph:
 
         return sorted(result)
 
-    def risk_hotspots(self, top: int = 10) -> list[dict]:
-        """Nodes sorted by risk_score descending, alphabetical ID tiebreaker."""
-        nodes = list(self.nodes.values())
-        nodes.sort(key=lambda n: (-n.get("risk_score", 0.0), n["id"]))
-        return nodes[:max(0, top)]
-
-    def update_risk(self, node_id: str, delta: float) -> dict:
-        """Adjust risk_score, clamped to [0.0, 1.0]."""
-        if not math.isfinite(delta):
-            raise ValueError(f"delta must be finite, got {delta}")
-        if node_id not in self.nodes:
-            raise KeyError(f"Node '{node_id}' does not exist")
-        node = self.nodes[node_id]
-        new_score = node.get("risk_score", 0.0) + delta
-        node["risk_score"] = max(0.0, min(1.0, new_score))
-        return node
-
     def stats(self) -> dict:
         """Return graph statistics."""
         edge_types: dict[str, int] = {}
@@ -468,13 +449,6 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("id")
     p.add_argument("--depth", type=int, default=2)
     p.add_argument("--type", dest="types", default=None, help="Comma-separated edge types")
-
-    p = sub.add_parser("risk_hotspots")
-    p.add_argument("--top", type=int, default=10)
-
-    p = sub.add_parser("update_risk")
-    p.add_argument("id")
-    p.add_argument("delta", type=float)
 
     sub.add_parser("stats")
 
@@ -599,19 +573,6 @@ def main() -> None:
         print(json.dumps(radius, indent=2))
         if warning := _unseen_commits(g, args.id):
             print(warning, file=sys.stderr)
-
-    elif args.command == "risk_hotspots":
-        hotspots = g.risk_hotspots(top=args.top)
-        print(json.dumps(hotspots, indent=2))
-
-    elif args.command == "update_risk":
-        try:
-            result = g.update_risk(args.id, args.delta)
-        except (KeyError, ValueError) as exc:
-            print(json.dumps({"error": str(exc)}), file=sys.stderr)
-            sys.exit(1)
-        g.save()
-        print(json.dumps(result, indent=2))
 
     elif args.command == "stats":
         print(json.dumps(g.stats(), indent=2))

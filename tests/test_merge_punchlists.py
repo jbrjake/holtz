@@ -408,20 +408,6 @@ class TestGraphMerge:
                                  {"nodes": {"a": {"id": "a"}}, "edges": []})
         assert merged["nodes"]["a"] == {"id": "a"}
 
-    def test_the_higher_risk_score_wins(self):
-        merged = mp.merge_graphs(
-            {"nodes": {"a": {"id": "a", "risk_score": 0.2}}, "edges": []},
-            {"nodes": {"a": {"id": "a", "risk_score": 0.7}}, "edges": []},
-        )
-        assert merged["nodes"]["a"]["risk_score"] == 0.7
-
-    def test_the_higher_risk_score_wins_from_either_side(self):
-        merged = mp.merge_graphs(
-            {"nodes": {"a": {"id": "a", "risk_score": 0.9}}, "edges": []},
-            {"nodes": {"a": {"id": "a", "risk_score": 0.1}}, "edges": []},
-        )
-        assert merged["nodes"]["a"]["risk_score"] == 0.9
-
     def test_audit_counts_sum(self):
         merged = mp.merge_graphs(
             {"nodes": {"a": {"id": "a", "audit_count": 3}}, "edges": []},

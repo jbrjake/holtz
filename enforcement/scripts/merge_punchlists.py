@@ -507,8 +507,6 @@ def merge_graphs(canonical: dict, other: dict) -> dict:
             nodes[node_id] = dict(incoming)
             continue
         merged = dict(existing)
-        merged["risk_score"] = max(existing.get("risk_score", 0.0),
-                                   incoming.get("risk_score", 0.0))
         if "audit_count" in existing or "audit_count" in incoming:
             merged["audit_count"] = existing.get("audit_count", 0) + incoming.get("audit_count", 0)
         last = max(str(existing.get("last_audited", "")), str(incoming.get("last_audited", "")))

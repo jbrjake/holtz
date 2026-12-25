@@ -409,6 +409,29 @@ class TestAuditedFiles:
         assert result.returncode == 0, result.stderr
         assert self._paths(result.stdout) == {"src/old.py", "src/new.py"}
 
+    def test_a_hotspot_is_a_file_two_runs_named(self, ledger, tmp_path):
+        """Runs are told apart by their ledgers: `run` is typed, and here it is always 1."""
+        file_finding, _, _, run, _ = ledger
+
+        def next_run(n):
+            subprocess.run(
+                [_binary(), "--config-dir", CONFIG_DIR, "ledger", "create",
+                 "--from", "run", n, "--activate"],
+                capture_output=True, text=True, cwd=str(tmp_path), timeout=30, check=True)
+
+        file_finding("BH-001", "once", location="src/once.py:1")
+        file_finding("BH-002", "once more", location="src/once.py:9")
+        file_finding("BH-003", "b", location="src/b.py:1,src/worst.py:2")
+        next_run("2")
+        file_finding("BH-001", "b again", location="src/b.py:4")
+        file_finding("BH-002", "worst", location="src/worst.py:4")
+        next_run("3")
+        file_finding("BH-001", "worst", location="src/worst.py:5")
+
+        result = run("audited-files", "--min-runs", "2")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == ["3  src/worst.py", "2  src/b.py"]
+
     def test_a_project_with_no_ledger_reports_nothing(self, tmp_path):
         """First run: no ledger anywhere, so every file is cold. An empty
         listing says that; an error would stop recon on the run that needs

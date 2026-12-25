@@ -323,23 +323,6 @@
     ]
   },
   {
-    "lens": "error-propagation",
-    "q": "ImpactGraph.update_risk() raises ValueError for what input?",
-    "a": "A",
-    "opts": [
-      "non-finite delta",
-      "delta > 1.0",
-      "delta < 0",
-      "negative node id"
-    ],
-    "source": "skills/holtz/scripts/impact_graph.py::ImpactGraph.update_risk",
-    "keywords": [
-      "update_risk",
-      "ValueError",
-      "finite"
-    ]
-  },
-  {
     "lens": "data-flow",
     "q": "mask_code_fences() returns a tuple of what two items?",
     "a": "B",
@@ -490,23 +473,6 @@
       "check_artifact",
       "min_bytes",
       "artifact"
-    ]
-  },
-  {
-    "lens": "contract",
-    "q": "ImpactGraph.add_node() sets default risk_score to what?",
-    "a": "D",
-    "opts": [
-      "None",
-      "1.0",
-      "0.5",
-      "0.0"
-    ],
-    "source": "skills/holtz/scripts/impact_graph.py::ImpactGraph.add_node",
-    "keywords": [
-      "add_node",
-      "risk_score",
-      "default"
     ]
   },
   {
@@ -957,7 +923,7 @@
     "a": "A",
     "opts": [
       "audit_count",
-      "risk_score",
+      "confidence",
       "last_audited",
       "line"
     ],

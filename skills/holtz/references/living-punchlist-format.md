@@ -34,15 +34,15 @@ When addressed, move to History with a note explaining the architectural change.
 
 ### Risk Hotspots
 
-{From impact graph nodes with risk_score > 0.5 — code areas that have produced bugs
-repeatedly. A hotspot is a file, function, or module where findings cluster across runs.
+{Files that findings of two or more runs name, from `findings.py audited-files
+--min-runs 2`.
 
-When a hotspot cools (risk_score drops below 0.3 for two consecutive runs), move it
+When a hotspot cools (no finding names it in two consecutive converged runs), move it
 to History: "resolved after {N} clean audits".}
 
-| Node | Risk Score | Last Bug | Audit Count | Notes |
-|------|-----------|----------|-------------|-------|
-| {`path/to/file.py:function_name`} | {0.0–1.0} | {BH-NNN (Run N)} | {how many audits found bugs here} | {brief context} |
+| File | Runs | Last Bug | Notes |
+|------|------|----------|-------|
+| {`path/to/file.py`} | {how many runs found bugs here} | {BH-NNN (Run N)} | {the function, and brief context} |
 
 ### Architectural Risks
 
@@ -121,7 +121,7 @@ If the project is susceptible to a pattern, derive a check that detects new inst
 
 If a code area is a risk hotspot, derive a check that ensures changes to that area receive extra scrutiny.
 
-**Example:** If `parse_punchlist` in `validate_punchlist.py` is a hotspot (risk_score 0.8, bugs in 3 of 4 audits):
+**Example:** If `parse_punchlist` in `validate_punchlist.py` is a hotspot (bugs in 3 of 4 audits):
 
 ```markdown
 ### Check 2: Hotspot change in validate_punchlist.py
@@ -151,9 +151,9 @@ The living punchlist is updated at specific points in the Holtz workflow — nev
 
 | When | Action |
 |------|--------|
-| End of each converged run | Update all sections: refresh hotspots from impact graph, add new patterns from pattern briefs, update architectural risks from drift log, derive new proactive checks from any new model entries, append History entry |
+| End of each converged run | Update all sections: refresh hotspots from the ledgers, add new patterns from pattern briefs, update architectural risks from drift log, derive new proactive checks from any new model entries, append History entry |
 | Start of each run (Steps 0-4) | Read living punchlist. Proactive checks feed into 0h predictions as HIGH-confidence items. Known patterns and hotspots inform where to focus the audit |
-| Risk hotspot cools (risk_score drops below 0.3 for two consecutive clean runs) | Move from Risk Hotspots table to History: "resolved after {N} clean audits" |
+| Risk hotspot cools (no finding names it in two consecutive clean runs) | Move from Risk Hotspots table to History: "resolved after {N} clean audits" |
 | Pattern addressed architecturally | Move from Patterns to History: "addressed by {architectural change}" |
 | Architectural risk resolved | Move from Architectural Risks to History: "resolved — {what changed}" |
 | Persistent gap closed | Move from Persistent Gaps to History: "closed — {what was done}" |
@@ -177,7 +177,7 @@ If no `docs/holtz/LIVING-PUNCHLIST.md` exists when a run starts:
 1. **Do not create it during the run.** Complete the audit normally.
 2. **Create it at the end of the first converged run.** Populate it from the run's findings:
    - Patterns from the punchlist's pattern blocks
-   - Risk hotspots from the impact graph (if generated)
+   - Risk hotspots from the ledgers
    - Architectural risks from the drift log in the architecture baseline
    - Persistent gaps from recommendation escalation
    - Proactive checks derived from the above

@@ -39,7 +39,6 @@ Output: `docs/holtz/recon/step2-code-signals.md` — survival by function (worst
 | Consumer | How it uses mutation data |
 |----------|-------------------------|
 | **Predictions (Step 4)** | Functions with >40% mutation survival become HIGH-confidence predictions for `test/shallow` or `test/missing` findings |
-| **Impact graph** | `update_risk` on nodes based on survival rate: >50% survival → +0.3, 30-50% → +0.2, 10-30% → +0.1 |
 | **Step 7 (test audit)** | When auditing a test file, check whether tests kill mutations. Tests that pass but don't kill mutations are evidence for Rubber Stamp (#11) or Permissive Validator (#12) |
 | **Step 10 (fix loop)** | After writing reproduction test and fix, re-run mutations on changed function to verify improved kill rate. Record before/after score in Resolution notes. Quality check, not gate. |
 
@@ -118,18 +117,17 @@ Write `docs/holtz/recon/step3-recon-summary.md` — a SHORT synthesis (this is w
 
 ## Step 4 — Predictive Recon
 
-Use extended thinking (ultrathink) for this step — synthesizing seven input sources into ranked predictions requires deep reasoning.
+Use extended thinking (ultrathink) for this step — synthesizing six input sources into ranked predictions requires deep reasoning.
 
-After Step 3, produce `docs/holtz/recon/step4-predictions.md` ranking where bugs are likely to be found. Draw from seven input sources:
+After Step 3, produce `docs/holtz/recon/step4-predictions.md` ranking where bugs are likely to be found. Draw from six input sources:
 
 | Input | What it suggests |
 |-------|-----------------|
 | Pattern Brief | Known patterns → predict same pattern in uninspected code with similar structure |
-| Impact Graph risk_score | High-risk nodes → predict bugs in areas that have produced bugs before |
 | Impact Graph `assumes`/`diverges_from` edges | Semantic tensions → predict integration bugs at those seams |
 | Git churn (Step 2) | High-churn files → predict bugs where code changes most |
 | Prior run findings | Categories that recurred → predict same categories in untested areas |
 | Recon observations | Architectural concerns noted during Steps 0-3 → predict specific failure modes |
 | Cold file inventory (Step 2) | Never-audited files → predict unknown risk in uninspected areas. When `cold_file_ratio` > 40%, add at least 3 cold files as MEDIUM-confidence predictions |
 
-Each prediction includes: **Target** (file/function), **Predicted Issue**, **Confidence** (HIGH/MEDIUM/LOW), **Basis** (evidence from recon), **Lens** (which analytical lens), **Graph Support** (relevant edges/risk scores), **Outcome** (CONFIRMED/UNCONFIRMED — filled in after relevant step). Confidence levels: HIGH = multiple converging signals, MEDIUM = two signals or one strong, LOW = single weak signal.
+Each prediction includes: **Target** (file/function), **Predicted Issue**, **Confidence** (HIGH/MEDIUM/LOW), **Basis** (evidence from recon), **Lens** (which analytical lens), **Graph Support** (relevant edges), **Outcome** (CONFIRMED/UNCONFIRMED — filled in after relevant step). Confidence levels: HIGH = multiple converging signals, MEDIUM = two signals or one strong, LOW = single weak signal.
