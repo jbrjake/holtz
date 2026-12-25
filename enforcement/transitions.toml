@@ -17,7 +17,7 @@ gates = [
     { type = "ledger_has_event", event = "justine_dispatched", min_count = 1, intent = "Justine must be dispatched for parallel audit — dispatch her, then record `sahjhan event justine_dispatched`" },
     { type = "ledger_has_event", event = "snapshot", min_count = 1, intent = "pre-audit edge count snapshot needed for comparison — record it with `sahjhan event snapshot` (key=pre_audit_edge_count)" },
     { type = "ledger_lacks_event", event = "finding", filter = { phase = "audit" }, intent = "no audit-phase findings should exist before recon is complete — file recon-time findings with `sahjhan event recon_finding`; an audit-phase finding already on this ledger cannot be withdrawn, so stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },
-    { type = "ledger_has_event", event = "quiz_bank_generated", min_count = 1, intent = "lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later" },
+    { type = "ledger_has_event", event = "quiz_bank_generated", min_count = 1, intent = "lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, dispatch the holtz:quiz-blind-reader agent, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later" },
 ]
 
 # ── Audit ──

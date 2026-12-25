@@ -13,6 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib  # type: ignore[no-redef]
+
 REPO_ROOT = Path(__file__).parent.parent
 _HOOK = REPO_ROOT / "enforcement" / "hooks" / "quiz_capture.py"
 
@@ -122,18 +127,37 @@ def test_multiple_questions_accumulate(tmp_path, mock_daemon):
     assert len(stored) == 2
 
 
-def test_finalize_records_quiz_bank_generated(tmp_path, mock_daemon):
-    _target_source(tmp_path)
-    # Stage one, then finalize.
-    marker = "QUIZ-QUESTION: " + json.dumps(_QUESTION, separators=(",", ":"))
-    _run(_bash_event(marker, str(tmp_path)), str(tmp_path))
-    _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
-    generated = [
-        e for e in mock_daemon.recorded_events
+def _generated(mock_daemon) -> list[dict]:
+    return [
+        e["fields"] for e in mock_daemon.recorded_events
         if e.get("event_type") == "quiz_bank_generated"
     ]
-    assert len(generated) == 1
-    assert generated[0]["fields"]["question_count"] == "1"
+
+
+def test_finalize_records_quiz_bank_generated(tmp_path, mock_daemon):
+    config = tomllib.loads((REPO_ROOT / "enforcement" / "protocol.toml").read_text())
+    mock_daemon.vault["quiz-bank"] = json.dumps([
+        {**_QUESTION, "lens": lens, "checked": True}
+        for lens in config["sets"]["perspective"]["values"] for _ in range(5)
+    ]).encode()
+    _, out = _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
+    assert "finalized" not in out, out
+    assert [g["question_count"] for g in _generated(mock_daemon)] == ["65"]
+
+
+def test_finalize_is_refused_until_every_question_is_checked(tmp_path, mock_daemon):
+    _target_source(tmp_path)
+    marker = "QUIZ-QUESTION: " + json.dumps({**_QUESTION, "checked": True})
+    _run(_bash_event(marker, str(tmp_path)), str(tmp_path))
+    _, out = _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
+    assert "NOT finalized. 1 questions have not been through the blind check" in out
+    assert _generated(mock_daemon) == []
+
+
+def test_finalize_says_so_when_the_daemon_will_not_answer(tmp_path, mock_daemon):
+    mock_daemon.refuse_boundary = "settings_missing"
+    _, out = _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
+    assert "NOT finalized." in out and "More questions" not in out, out
 
 
 def test_stale_question_is_dropped(tmp_path, mock_daemon):

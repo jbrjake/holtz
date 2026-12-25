@@ -4,64 +4,12 @@ title: Make the lens quiz test the sweep instead of prior knowledge
 category: fixes
 parent: ho-07tawnn
 seq: 30
-verify: contains docs/ARCHITECTURE.md /^#+ .*[Ww]hat the lens quiz proves/
+verify: "all(contains docs/ARCHITECTURE.md /^#+ .*[Ww]hat the lens quiz proves/, contains agents/quiz-blind-reader.md /^tools: \\[\\]$/, contains hooks/hooks.json quiz_blind_check.py, contains tests/test_quiz_blind_check.py /def test_stage_check_refill_check_finalize/)"
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f4-the-lens-quiz-does-not-test-the-sweep
-status: open
+status: done
 created: 2026-12-23T18:06Z
 blocked-reason:
-handoff: | # 2026-12-25T00:04Z claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)
-  Approved, not started. No code written. Jon, 2026-12-24, asked whether
-  to add a blind
-  check to recon: "sure".
-  
-  **It should work.** On the questions already measured, dropping what one
-  blind run got
-  right leaves questions the other blind runs get 18 of 158 on (11%),
-  against 35% and 67%
-  before. One check keeps about 16 of 25, so the writer needs a refill
-  pass or two.
-  
-  **Proposed shape, nothing probed yet:**
-  - `agents/quiz-blind-reader.md`, an agent with no tools. Check first, in
-  the installed
-  binary and by running it, how frontmatter says "no tools": `tools:` left
-  out means all
-  of them.
-  - Its SubagentStop hook does what `lens_quiz.py` does for a sweep. First
-  stop: block, with
-  the unchecked questions and options as the reason. Second stop: grade,
-  take the ones it
-  got right out of the vault, mark the rest `checked`, and tell it to
-  reply with how many
-  each lens is short. The `quiz-bank` key is writable in recon only, which
-  is when this
-  runs. Refuse the run if the transcript shows any tool use
-  (`lens_evidence.py` reads
-  transcripts already).
-  - `quiz_capture.py` refuses `--finalize` while a question is unchecked
-  or a lens is short,
-  and names them. `recon_complete` already waits on `quiz_bank_generated`,
-  so no new gate.
-  - It has to end: after the third check, accept a short lens and say so.
-  `PASS_THRESHOLD`
-  in `lens_quiz.py` handles 1 to 5 questions.
-  - Record each check as an event with counts only, so the next run shows
-  the drop rate. No
-  question text may reach the ledger
-  (`test_quiz_stage_stays_off_the_ledger.py`).
-  - `phase-recon.md` steps: stage, blind check, refill, check again,
-  finalize. Then update
-  "What the lens quiz proves" in docs/ARCHITECTURE.md, whose first bullet
-  this answers.
-  
-  A new daemon-calling hook has to be added to `TRUSTED_SCRIPTS` in
-  `scripts/hash-trusted-callers.sh` by hand, or the daemon refuses it
-  silently.
-  
-  The task's verify already passes, because the ARCHITECTURE section
-  shipped. Tighten it to
-  a test of the blind check before closing.
 ---
 An agent with no tools answered 64 of 64 of tqdm run 2's quiz questions. Three of
 the 13 sweeps looked the answers up after being asked. A blocked agent can leave
@@ -89,6 +37,8 @@ saying what the quiz proves and what it does not.
 - 2026-12-25T00:04Z open→doing — claimed by claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)
 - 2026-12-25T00:04Z doing→open
 - 2026-12-25T00:04Z handoff by claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)
+- 2026-12-25T00:06Z open→doing — claimed by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
+- 2026-12-25T00:27Z doing→done — verify exit 0 @ 7b40abc+21
 
 ## comments
 - 2026-12-24T22:19Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] Owner, 2026-12-24, in session. Asked what the lens quiz should prove, with the suggestion of asking about code the run itself changed, after repeating the no-tools control on a less famous project. His words: 'more detailed questions that are harder to guess?' A direction, put as a question: measure whether more detailed questions defeat an agent with no tools before building.
@@ -100,3 +50,15 @@ saying what the quiz proves and what it does not.
   So harder questions do separate the two, but a writer cannot tell which of its questions are guessable, because it knows the answers. 8 of 27 lens-runs of the new kind would still have passed blind (4 of 5 right).
   Built: evidence instead of answer text, the new instructions, docs/ARCHITECTURE.md "What the lens quiz proves". Left: a blind check. An agent type with no tools answers the staged questions during recon, a hook that can read the vault drops the ones it gets right, and the writer refills those lenses.
 - 2026-12-25T00:04Z [claude (b6c1a3ae-7068-40cb-907b-8122f61ae3a5)] director, asked "Add a blind check to recon? An agent with no tools answers the staged quiz questions, a hook drops the ones it gets right, and the writer replaces them. Without it about 3 lens quizzes in 10 can still be guessed; with it, only by luck. Cost: one small no-tools agent per run and a second pass by the writer.": "sure"
+- 2026-12-25T00:28Z [claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)] Built the blind check. Facts later work may need, all measured 2026-12-24 on Claude Code 2.1.358:
+  
+  - `tools: []` or a blank `tools:` gives a subagent no tools. Leaving the key out gives it all of them. No `model:` key means the session's model.
+  - The host ends an agent at its 9th stop in a row that a hook blocks.
+  - A block reason of 30 KB arrives whole. One of 60 KB is cut, and the full text is written to the session's `tool-results/hook-*.txt`, which the orchestrator can read and `spill_guard.py` does not cover (it handles Bash spills only). So the questions go out 20,000 characters at a time.
+  - Live run on a real daemon, headless, 65 made-up questions: 2 batches, 18 s, all 26 known-fact questions dropped, 7 of 39 random ones dropped by luck, no question text in the main session, no tool use, nothing spilled.
+  - Recomputed from the raw answers of the earlier runs: after one check another run gets 10 of 98 and 8 of 60 survivors right.
+  
+  Two choices the approved shape did not cover, reported to the owner in session: on the third check a lens that would be left with no question keeps its last ones, because it could never complete otherwise; and the lens quiz now poses only checked questions, so one staged after finalize is never asked.
+  
+  Not measured: a whole audit. The next real run's `quiz_blind_check` rows (`asked`, `guessed`) give the drop rate.
+- 2026-12-25T00:35Z [claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)] Auto mode, measured the same day on 2.1.358 (`claude -p --permission-mode auto`): the host gives every subagent a `SubagentHandback` tool to report with, even one whose frontmatter says `tools: []`, so the reader's tool-use check ignores that one name. A SubagentStop hook still fires on the hand-back, `last_assistant_message` is the report, and a block comes back to the agent as "Your report wasn't delivered because a SubagentStop hook blocked it". The caller gets only the report that was let through. So the walk-away in the postmortem's F4, seen on an older version, is closed by the host. Live blind check in foreground, background and background auto mode: all three asked 65, dropped all 26 known facts, and left no question text in the orchestrator's transcript.

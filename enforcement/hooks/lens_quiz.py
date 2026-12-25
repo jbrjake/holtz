@@ -483,7 +483,8 @@ def main() -> None:
     # returns [] if the daemon is unreachable or the bank was never generated —
     # graceful degradation, not the #73 silent no-op (which was an always-empty
     # vault because nothing ever wrote it).
-    bank: list[dict] = read_quiz_bank_safe(cwd)
+    # A question staged after the bank was finalized never met the blind check.
+    bank: list[dict] = [q for q in read_quiz_bank_safe(cwd) if q.get("checked")]
 
     questions = select_questions(bank, lens)
     keywords = []

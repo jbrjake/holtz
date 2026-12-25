@@ -16,7 +16,9 @@ current target source* (``verify_answer_freshness``), which forces questions to
 be about real code rather than trivia — a subagent can't stage "what is 2+2".
 
 ``--finalize`` records ``quiz_bank_generated`` (the marker that gates
-``recon_complete``: you cannot leave recon without a bank).
+``recon_complete``: you cannot leave recon without a bank). It is refused, with
+what is missing, while a question has not been through the blind check or a lens
+has too few (``quiz_blind_check.bank_status``).
 """
 from __future__ import annotations
 
@@ -34,7 +36,12 @@ from _common import (  # noqa: E402
     read_event,
 )
 from lens_quiz import verify_answer_freshness  # noqa: E402
-from quiz_vault import append_question, record_bank_generated  # noqa: E402
+from quiz_blind_check import bank_status, blind_checks_done  # noqa: E402
+from quiz_vault import (  # noqa: E402
+    append_question,
+    read_or_empty,
+    record_bank_generated,
+)
 
 QUESTION_MARKER = "QUIZ-QUESTION:"
 FINALIZE_MARKER = "QUIZ-BANK-FINALIZE:"
@@ -78,6 +85,7 @@ def main() -> None:
                     f"{str(question.get('q', '?'))[:80]!r}"
                 )
                 continue
+            question.pop("checked", None)  # quiz_blind_check.py's mark, not the writer's
             try:
                 append_question(question, cwd)
                 staged += 1
@@ -86,7 +94,14 @@ def main() -> None:
                 # write outside recon — surface it verbatim.
                 problems.append(str(exc))
         elif line.startswith(FINALIZE_MARKER):
-            record_bank_generated(cwd, run=get_run_number(cwd), auditor="holtz")
+            try:
+                ready, status = bank_status(read_or_empty(cwd), blind_checks_done(cwd))
+            except (OSError, RuntimeError) as exc:
+                ready, status = False, str(exc)
+            if ready:
+                record_bank_generated(cwd, run=get_run_number(cwd), auditor="holtz")
+            else:
+                problems.append(f"NOT finalized. {status}")
 
     if problems:
         exit_warn(

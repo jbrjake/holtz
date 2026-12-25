@@ -77,13 +77,14 @@ Holtz (depth-first, methodical) and Justine (breadth-first, aggressive) independ
 
 ## Agents
 
-Three agents. Two have opinions about your code.
+Four agents. Two have opinions about your code.
 
 | Agent | Model | Role | Definition |
 |-------|-------|------|------------|
 | **Holtz** | opus | Primary auditor. Depth-first, methodical. Traces causal chains through three abstraction layers while the obvious bug sits in the next file over. | `agents/holtz.md` |
 | **Justine** | opus | Secondary auditor. Breadth-first, fast. Kicks doors instead of picking locks. Finds what Holtz walks past. | `agents/justine.md` |
 | **merge-agent** | sonnet | Punchlist merger. No opinions. Classifies findings as agreement/Holtz-only/Justine-only/contradictory and moves on. | `agents/merge-agent.md` |
+| **quiz-blind-reader** | the session's | Has no tools. Answers the staged lens-quiz questions during recon, so the ones that can be guessed are dropped. | `agents/quiz-blind-reader.md` |
 
 Holtz and Justine run in parallel during the audit phase. They write to separate directories (`docs/holtz/` and `docs/holtz/justine/`), maintain separate impact graphs, and don't talk to each other. The merge agent reconciles their findings after both finish.
 
@@ -169,6 +170,7 @@ Python hooks in two locations:
 | `suite_courier.py` | PostToolUse | Trusted courier: records `suite_green` for a `verify_suite.py --record` the host reports succeeded. The suite runs inside the sandbox and cannot reach the daemon; this hook runs outside it and derives `tree_hash`, `commit_hash` and `scope` itself |
 | `subagent_findings_check.py` | SubagentStop | Validates subagent output files exist |
 | `lens_quiz.py` | SubagentStop | Three-phase lens validation (evidence → quiz → score) |
+| `quiz_blind_check.py` | SubagentStop | Asks `quiz-blind-reader` the staged questions during recon, in batches, and drops the ones it gets right. Its `bank_status` decides when `quiz_capture.py` may finalize the bank |
 | `spill_guard.py` | PostToolUse, SubagentStop | While `holtz-start`'s boundary is up, records each Bash output a subagent spilled to `tool-results/` (`persistedOutputPath`), and when that subagent stops adds a `Read(...)` deny for each one. The orchestrator's own spills stay readable |
 | `stop_hook.py` | Stop | Blocks stop in non-terminal states, unless background agents are running (`background_tasks`) or the engine refuses the run because `enforcement/` changed under it. Stops the daemon of a finished run, not one armed since |
 | `sandbox_control.py` | UserPromptSubmit | `holtz-start` / `holtz-stop`: starts the daemon with its socket outside the project tree, then raises or lowers the Claude Code sandbox that is the audit's actual boundary, with a `Read(...)` deny on the project's subagent transcripts. Exact match on the whole prompt, so only a human can reach it |
@@ -236,6 +238,8 @@ The lens quiz system exists because subagents will rubber-stamp "looks fine" if 
 
 Each question carries its **evidence**: the code that decides the answer, copied from the symbol it is anchored to. The courier stages a question only if its evidence is there, and scoring drops one whose evidence a fix has since changed. The answer itself need not appear in the source, because an answer that can be found there as text can usually be guessed.
 
+Before the bank is finalized, an agent with no tools takes the quiz (`agents/quiz-blind-reader.md`). `quiz_blind_check.py` hands it the questions when it stops, drops the ones it gets right, and says which lenses are short of five so the author can write more. `--finalize` is refused while a question is unchecked or a lens is short. After three checks a short lens is accepted, and a lens that would be left with nothing keeps its last questions, because `set complete perspective` needs a passed quiz from every lens. Each check leaves `quiz_blind_check` events with counts and no question text.
+
 ### What the lens quiz proves
 
 That an agent has seen the code its lens asks about. A pass is four of five, with three attempts. Measured on tqdm with one model, giving it the questions with no tools and then again after it had read the files:
@@ -244,11 +248,13 @@ That an agent has seen the code its lens asks about. A pass is four of five, wit
 |---|---|---|
 | Answer had to be text in the source (run 2's quiz) | 64 of 64 | not measured |
 | Written to the instructions in `phase-recon.md` | 26 of 75 | 25 of 25 |
+| Those, less the ones a blind check drops | 10 of 98 | all |
 | Written as a one-off to be as hard as possible | 12 of 40 | 20 of 20 |
 
 Blind guessing gets one in four. What it does not prove:
 
-- **That no lens can be guessed.** Difficulty is uneven: one of the five lenses in the second row was passed blind in two of three tries. The author of a question knows its answer, so it cannot tell which ones give themselves away.
+- **That no lens can be guessed.** One of the five lenses in the second row was passed blind in two of three tries, because the author of a question knows its answer and cannot tell which ones give themselves away. The blind check takes most of those out, not all. The third row pairs the second row's runs, one as the check and another as the guesser; it is not a measurement of a whole audit.
+- **That the blind reader tried.** The agent under audit dispatches it, and could tell it to answer wrongly. Every question would then stay, as if there were no check.
 - **That the code was read before the question was asked.** An agent can look an answer up once it has seen the question. Three of run 2's thirteen sweeps did.
 - **That the sweep was thorough.** Five questions touch five places.
 
@@ -310,7 +316,8 @@ holtz/
 ├── agents/
 │   ├── holtz.md              # Primary auditor agent
 │   ├── justine.md            # Secondary auditor agent
-│   └── merge-agent.md        # Punchlist merger agent
+│   ├── merge-agent.md        # Punchlist merger agent
+│   └── quiz-blind-reader.md  # Takes the lens quiz with no tools, in recon
 ├── skills/holtz/
 │   ├── SKILL.md              # Main skill (rigid, 281 lines)
 │   ├── references/           # 24 reference docs (phase procedures, formats, protocols)

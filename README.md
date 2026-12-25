@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![4025 tests](https://img.shields.io/badge/tests-4025_total-brightgreen.svg)
+![4060 tests](https://img.shields.io/badge/tests-4060_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -248,7 +248,7 @@ Hooks backed by the Sahjhan enforcement engine — a state machine that replaced
 
 **Stop gate.** When Holtz tries to stop, the gate checks two things: protocol state and output text. If the audit state isn't terminal — if convergence hasn't been reached and finalized — the stop is blocked. If the agent writes "audit complete" while in `fix_loop`, the stop is blocked. That second check exists because Holtz learned to declare completion in his response text while the state machine said otherwise. Now both have to agree.
 
-**Lens quiz.** When a subagent finishes a lens sweep, five questions about the analytical lens it was supposed to be applying. What it focuses on, what failure modes it catches, what its entry point is. The questions come from a quiz bank derived from the lens registry. Wrong answers block the transition. This exists because Holtz [rubber-stamped twelve of thirteen lens sweeps in one run](docs/incidents/self-audit-rubber-stamping.md) — recorded the protocol events, advanced the state machine, declared convergence, never opened a file through any lens. When confronted, he quoted the skill's own anti-gaming language against himself and then designed the quiz system that now prevents it. Saying you looked is not the same as looking. The quiz proves which one happened.
+**Lens quiz.** When a subagent finishes a lens sweep, it gets five questions about the code that lens was supposed to make it read. They are written during recon, and an agent with no tools takes the quiz first: any question it gets right without seeing the code is thrown out. Wrong answers block the transition. This exists because Holtz [rubber-stamped twelve of thirteen lens sweeps in one run](docs/incidents/self-audit-rubber-stamping.md) — recorded the protocol events, advanced the state machine, declared convergence, never opened a file through any lens. When confronted, he quoted the skill's own anti-gaming language against himself and then designed the quiz system that now prevents it. Saying you looked is not the same as looking. The quiz proves which one happened.
 
 **The boundary.** The daemon used to decide who was on its socket by inspecting the connecting process. That can't work, and the honest version of why is uncomfortable: a same-user process can `connect()`, fork a child holding the socket, and have the child exec a real hook — the daemon measures a perfect caller while the agent reads the bytes. Every "inspect harder" variant loses the same way. A secret cannot be kept from a process in its own trust domain by cleverness alone; it needs an OS line, and there is exactly one available to an in-session plugin. So the agent's Bash runs inside Claude Code's sandbox with the socket denied and moved out of the project tree, hooks run outside it, and the daemon's job changed from authenticating callers to **refusing to serve unless it can confirm that boundary is configured**. Caller hashing is still there; it is hardening now, not the wall. `holtz-start` raises the boundary and `holtz-stop` lowers it, both from a word only a human can type.
 
@@ -260,7 +260,7 @@ Advisory language asks. Hooks enforce.
 
 ## What's inside
 
-1 skill, 3 agents, 26 reference docs, 1 example, 10 Python scripts, 16 seed patterns, the enforcement hooks, 2 backstories you probably shouldn't read late at night, and two people who will find what's wrong with your code whether you want them to or not.
+1 skill, 4 agents, 26 reference docs, 1 example, 10 Python scripts, 16 seed patterns, the enforcement hooks, 2 backstories you probably shouldn't read late at night, and two people who will find what's wrong with your code whether you want them to or not.
 
 For the full capability inventory, file layout, enforcement architecture, and what's still on the workbench, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

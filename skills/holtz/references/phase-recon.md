@@ -154,7 +154,17 @@ Dispatch a **quiz-generation subagent** (its context is discarded — the main c
      --keyword <k1> --keyword <k2> --keyword <k3>
    ```
    A trusted courier hook (`quiz_capture.py`) captures each and appends it to the vault. Repeat `--evidence` when more than one line decides the answer. A question whose evidence is not in the symbol is not staged, and the hook says so: correct it and stage it again. Nothing is written to disk; the bank lives only in the daemon vault.
-4. When done, finalize once: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/quiz_stage.py --finalize` (this records `quiz_bank_generated`, which unblocks `recon_complete`).
+4. End when every lens has its questions. Report how many each lens has, and no question text.
+
+Then check the questions blind and finalize, from the main context:
+
+1. Dispatch `Agent(subagent_type="holtz:quiz-blind-reader", prompt="Take the quiz.")`. It has no tools. Its stop hook asks it the staged questions and drops the ones it gets right. Its last line starts `BLIND CHECK:`.
+2. If that line asks for more questions, continue the quiz-generation subagent with the lenses and counts it names, or dispatch a new one with the same instructions. Then dispatch a new blind reader.
+3. When the line says the bank is ready, finalize once:
+   ```bash
+   python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/quiz_stage.py --finalize
+   ```
+   This records `quiz_bank_generated`, which unblocks `recon_complete`. If the hook answers `NOT finalized`, do what it says and finalize again.
 
 The subagent knows the answers because it wrote them — that is fine. The protection is temporal: the answers leave context at the next `/clear`, and the vault is unreadable by any Claude tool. A later sweep must re-read the code to pass. See [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) (Lens quiz) and issue #73.
 

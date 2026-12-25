@@ -80,7 +80,7 @@ def test_quiz_event_types_exist():
     """All quiz-related event types are defined in events.toml."""
     cfg = tomllib.loads(EVENTS_TOML.read_text())
     events = cfg["events"]
-    required = ["quiz_bank_generated", "quiz_posed", "quiz_answered", "quiz_failed", "quiz_exhausted", "quiz_exhausted_resolved"]
+    required = ["quiz_bank_generated", "quiz_blind_check", "quiz_posed", "quiz_answered", "quiz_failed", "quiz_exhausted", "quiz_exhausted_resolved"]
     for name in required:
         assert name in events, f"Missing event type: {name}"
 

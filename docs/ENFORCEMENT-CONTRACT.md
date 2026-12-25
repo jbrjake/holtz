@@ -23,7 +23,7 @@ Every event gets exactly one, declared in `events.toml` and ordered by `[attesta
 
 ## Posture
 
-**22 of 33 gate-consumed events are the agent's own word.**
+**22 of 34 gate-consumed events are the agent's own word.**
 
 This is not a bug — self-attestation is fine for bookkeeping, and a protocol whose every step needed host evidence would not be usable. It is here because it should be a *deliberate, visible* posture rather than an accident nobody had counted. The defect is a **mismatch**: a gate whose purpose is to constrain the agent, fed by evidence the agent controls.
 
@@ -31,7 +31,7 @@ This is not a bug — self-attestation is fine for bookkeeping, and a protocol w
 |---|---|
 | `agent` (22) | `audit_claim`, `baseline_updated`, `blast_radius`, `finding`, `finding_deferred`, `finding_resolved`, `fix_start`, `hardening_complete`, `iteration_complete`, `justine_dispatched`, `lens_sweep_started`, `living_punchlist_updated`, `merge_agent_dispatched`, `pattern_contribution_complete`, `protocol_violation`, `recon_step`, `reference_read`, `set_member_complete`, `snapshot`, `source_edit`, `test_excluded`, `test_failed_before_fix` |
 | `engine` (1) | `state_transition` |
-| `tool` (8) | `pattern_analysis_complete`, `quiz_answered`, `quiz_bank_generated`, `quiz_exhausted`, `quiz_posed`, `stale_sweep_complete`, `suite_green`, `tdd_evidence` |
+| `tool` (9) | `pattern_analysis_complete`, `quiz_answered`, `quiz_bank_generated`, `quiz_blind_check`, `quiz_exhausted`, `quiz_posed`, `stale_sweep_complete`, `suite_green`, `tdd_evidence` |
 | `host` (1) | `context_reset` |
 | `human` (1) | `quiz_exhausted_resolved` |
 
@@ -141,7 +141,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | Justine must be dispatched for parallel audit — dispatch her, then record `sahjhan event justine_dispatched` | `justine_dispatched` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | pre-audit edge count snapshot needed for comparison — record it with `sahjhan event snapshot` (key=pre_audit_edge_count) | `snapshot` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | no audit-phase findings should exist before recon is complete — file recon-time findings with `sahjhan event recon_finding`; an audit-phase finding already on this ledger cannot be withdrawn, so stop and ask the user to start a fresh run (`/holtz`, then 'start fresh') | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
-| lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later | `quiz_bank_generated` | `hook:hooks/quiz_vault.py` | `tool` | no — daemon refuses unauthenticated callers |
+| lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, dispatch the holtz:quiz-blind-reader agent, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later | `quiz_bank_generated` | `hook:hooks/quiz_vault.py` | `tool` | no — daemon refuses unauthenticated callers |
 
 ### `audit_complete` — audit → merge_ready
 
@@ -436,7 +436,8 @@ Every Python writer in the tree, with the registration and pin that decide wheth
 | `enforcement/hooks/lens_quiz.py` | `PostToolUse`, `SubagentStop` | `lens_quiz.py`, `quiz_capture.py` | `quiz_answered`, `quiz_exhausted`, `quiz_failed`, `quiz_posed` |
 | `enforcement/hooks/pattern_courier.py` | `PostToolUse` | `pattern_courier.py` | `pattern_analysis_complete` |
 | `enforcement/hooks/post_tool_hook.py` | `PostToolUse` | `post_tool_hook.py` | `bash_command` |
-| `enforcement/hooks/quiz_vault.py` | `PostToolUse`, `SubagentStop` | `lens_quiz.py`, `quiz_capture.py` | `quiz_bank_generated` |
+| `enforcement/hooks/quiz_blind_check.py` | `PostToolUse`, `SubagentStop` | `quiz_blind_check.py`, `quiz_capture.py` | `quiz_blind_check` |
+| `enforcement/hooks/quiz_vault.py` | `PostToolUse`, `SubagentStop` | `lens_quiz.py`, `quiz_blind_check.py`, `quiz_capture.py` | `quiz_bank_generated` |
 | `enforcement/hooks/session_start.py` | `SessionStart` | `session_start.py` | `context_reset` |
 | `enforcement/hooks/stale_sweep_courier.py` | `PostToolUse` | `stale_sweep_courier.py` | `stale_sweep_complete` |
 | `enforcement/hooks/suite_courier.py` | `PostToolUse` | `suite_courier.py` | `suite_green` |

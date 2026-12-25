@@ -21,8 +21,8 @@ from _shell_norm import names_sahjhan, shell_segments  # noqa: E402
 _ENFORCEMENT_FRESHNESS_MINUTES = 30
 
 
-def _read_perspectives_total() -> int:
-    """Read perspective count from protocol.toml, falling back to 13."""
+def read_perspectives() -> list[str]:
+    """The lens names protocol.toml declares, or [] if it cannot be read."""
     toml_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "protocol.toml")
     try:
         import tomllib  # Python 3.11+
@@ -30,14 +30,18 @@ def _read_perspectives_total() -> int:
         try:
             import tomli as tomllib  # type: ignore[no-redef]  # pip install tomli for <3.11
         except ModuleNotFoundError:
-            return 13
+            return []
     try:
         with open(toml_path, "rb") as f:
             cfg = tomllib.load(f)
-        values = cfg.get("sets", {}).get("perspective", {}).get("values", [])
-        return len(values) if values else 13
+        return list(cfg.get("sets", {}).get("perspective", {}).get("values", []))
     except (OSError, KeyError, ValueError):
-        return 13
+        return []
+
+
+def _read_perspectives_total() -> int:
+    """Read perspective count from protocol.toml, falling back to 13."""
+    return len(read_perspectives()) or 13
 
 
 def empty_cache() -> dict[str, Any]:

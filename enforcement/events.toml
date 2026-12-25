@@ -483,6 +483,25 @@ fields = [
 id = "hook:enforcement/hooks/quiz_vault.py"
 available_in_states = ["recon"]
 
+# One row per batch, counts only: the ledger can be read with `cat`. The rows
+# with `unchecked = "0"` are the finished checks `bank_status` counts.
+[events.quiz_blind_check]
+description = "An agent with no tools answered staged quiz questions; the ones it got right were dropped"
+attestation = "tool"
+restricted = true
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    { name = "asked", type = "string", pattern = "^[1-9]\\d*$" },
+    { name = "guessed", type = "string", pattern = "^\\d+$" },
+    { name = "unchecked", type = "string", pattern = "^\\d+$" },
+]
+
+[[events.quiz_blind_check.producers]]
+id = "hook:enforcement/hooks/quiz_blind_check.py"
+available_in_states = ["recon"]
+
 [events.quiz_posed]
 description = "Quiz questions posed to lens subagent"
 attestation = "tool"
