@@ -9,14 +9,14 @@ docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f12-the-merge-misses-twins-it-should-match
 status: open
 created: 2026-12-23T18:06Z
-handoff: | # 2026-12-25T00:59Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
+handoff: | # 2026-12-25T02:24Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
   Not started. The parsing half needs no ruling.
   
-  **Two questions are held for the owner and lead `prime`:** whether a
-  changed
-  README widens an affected suite run (ho-ky1v1md), and what keeps the
-  impact
-  graph current (ho-wj3a708). Put them first.
+  **One question is held for the owner and leads `prime`:** whether an
+  affected
+  suite run may include just the test that names a changed README
+  (ho-earbrhv). Put
+  it first.
   
   **Where.** `enforcement/scripts/merge_punchlists.py`: `parse_location`
   returns
@@ -55,7 +55,7 @@ handoff: | # 2026-12-25T00:59Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
   different
   category. `merge-protocol.md:55` rules that out on purpose.
   
-  **State.** dev is at v0.171.3. The full suite passed on c66d748: 4077
+  **State.** dev is at v0.171.6. The full suite passed on c362129: 4103
   passed, 8
   skipped, one process per file. Nothing is pushed and CI has not run.
 ---
@@ -76,3 +76,4 @@ pairs above.
 ## log
 - 2026-12-23T18:06Z created
 - 2026-12-25T00:59Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
+- 2026-12-25T02:24Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)

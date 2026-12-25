@@ -15,7 +15,7 @@ director-question: "When a test file names a changed README, may an affected run
 
 A changed README that a test may read widens an `affected` run to the full suite
 (`_a_test_may_read` in `enforcement/scripts/verify_suite.py`), as the owner ruled on
-ho-ky1v1md. When what names it is a test file, that file could be run instead, the way
+ho-ky1v1md: "yes." When what names it is a test file, that file could be run instead, the way
 a `tests` link already works. When a helper or a `conftest.py` names it, nobody knows
 which tests read it, so the run would still widen.
 
