@@ -36,7 +36,7 @@ import re
 
 # ``VAR=value`` / ``export VAR=value`` at the start of a line or a segment.
 _ASSIGN_RE = re.compile(
-    r"""(?:^|(?<=[;&|\n])|(?<=\s))(?:export\s+)?([A-Za-z_]\w*)="""
+    r"""(?:^|(?<=[;&|\n(`])|(?<=\s))(?:export\s+)?([A-Za-z_]\w*)="""
     r"""("(?:[^"]*)"|'(?:[^']*)'|[^\s;&|]*)""",
 )
 
@@ -56,6 +56,9 @@ _WRAPPER_RE = re.compile(
 
 _VAR_RE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 
+# What the text before a word ends with when that word starts a command.
+_ENDS_A_COMMAND = (";", "&", "|", "\n", "(")
+
 # Two passes resolve a variable defined in terms of another variable
 # (``ROOT=…; SAH=$ROOT/bin/sahjhan``). More passes buy nothing and a cycle
 # must not spin, so the count is fixed rather than run to a fixpoint.
@@ -72,14 +75,16 @@ def _collect_assignments(cmd: str) -> dict[str, str]:
     """``VAR=value`` pairs assigned on this line.
 
     A ``k=v`` whose preceding token is an option — ``--field k=v`` — is that
-    option's operand, handed to the program as data, and assigns nothing.
+    option's operand, handed to the program as data, and assigns nothing. An
+    option that ended the command before, as in ``head -5; T=x``, has none here.
     Collecting it made ``$k`` elsewhere on the line resolve to ``v``, so the
     guards reasoned about a command string nobody typed.
     """
     found = {}
     for m in _ASSIGN_RE.finditer(cmd):
-        before = cmd[: m.start()].split()
-        if before and before[-1].startswith("-"):
+        before = cmd[: m.start()].rstrip(" \t")
+        previous = (before.split() or [""])[-1]
+        if previous.startswith("-") and not before.endswith(_ENDS_A_COMMAND):
             continue
         found[m.group(1)] = _unquote(m.group(2))
     return found

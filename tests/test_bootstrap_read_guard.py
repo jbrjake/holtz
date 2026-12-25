@@ -5,6 +5,7 @@ These tests verify the new daemon command blocking and retained write guards.
 """
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -332,6 +333,60 @@ class TestWriteGuardsRetained:
         }
         output = _run_hook(event)
         assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+class TestTheScriptAnInterpreterRuns:
+    """A script outside the plugin is read, and refused when it cannot be."""
+
+    @pytest.fixture
+    def verdict(self, tmp_path):
+        (tmp_path / "docs" / "holtz" / ".sahjhan").mkdir(parents=True)
+        (tmp_path / "writes.py").write_text("open('docs/holtz/STATUS.md', 'w')\n")
+        (tmp_path / "prints.py").write_text("print(1)\n")
+
+        def run(command):
+            output = _run_hook({"tool_name": "Bash", "tool_input": {"command": command},
+                                "cwd": str(tmp_path)})
+            return json.dumps(output)
+
+        return run
+
+    @pytest.mark.parametrize("command", [
+        "/usr/bin/python3 --version 2>&1",
+        "python3 -V 2>/dev/null",
+        "python3 -V >/dev/null 2>&1",
+        "python3 -V &>out.txt",
+        "python3 2>err.txt prints.py",
+        "python3 < prints.py",
+    ])
+    def test_a_redirect_is_not_a_script(self, verdict, command):
+        assert "BLOCKED" not in verdict(command)
+
+    @pytest.mark.parametrize("command", [
+        "python3 writes.py",
+        "python3 2>err.txt writes.py",
+        "2>err.txt python3 writes.py",
+        "python3 < writes.py",
+        "python3 0<writes.py >out.txt",
+        "bash -s < writes.py",
+    ])
+    def test_the_script_is_read_wherever_the_redirects_are(self, verdict, command):
+        assert "that references protected path 'docs/holtz/STATUS.md'" in verdict(command)
+
+    def test_a_script_s_input_is_not_the_script(self, verdict):
+        assert "BLOCKED" not in verdict("python3 prints.py < writes.py")
+
+    @pytest.mark.parametrize("before", ["", "ls docs | head -35; ", "git status --short; "])
+    def test_a_variable_set_on_the_same_line_names_the_script(self, verdict, before):
+        taught = "$CLAUDE_PLUGIN_ROOT/skills/holtz/scripts/findings.py"
+        assert "BLOCKED" not in verdict(f"{before}P={taught}; python3 $P list 2>&1 | head -5")
+        assert "unreadable" in verdict(f"{before}P=/tmp/no-such-script.py; python3 $P")
+
+    def test_a_variable_after_an_option_does_not_hide_a_write(self, verdict):
+        hidden = "T=docs/holtz/.sahjhan; rm -rf $T"
+        assert "BLOCKED" in verdict(hidden)
+        assert "BLOCKED" in verdict(f"ls docs | head -5; {hidden}")
+        assert "BLOCKED" in verdict(f"({hidden})")
 
 
 class TestExtractSahjhanSubcmd:

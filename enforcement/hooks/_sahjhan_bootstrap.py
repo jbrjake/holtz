@@ -16,7 +16,6 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -279,6 +278,10 @@ def _takes_next_token(tok: str, option_args: tuple[frozenset[str], str, str]) ->
     return False
 
 
+# The redirections that open a file on standard input.
+_STDIN_FILE_OPS = frozenset({"<", "0<", "<>", "0<>"})
+
+
 def _script_path_from_command(seg_cmd: str) -> str | None:
     """Return the script-path argument from an interpreter invocation, or None.
 
@@ -292,14 +295,27 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
     - stdin invocation (``bash -``) — no script path
     - no positional arg after the interpreter and its flags
 
+    A redirection is not an argument. A file redirected to stdin is the script
+    when the command line has neither one nor ``-``: ``python3 < x.py`` runs
+    ``x.py``. A heredoc or here-string there is returned as it is written, which
+    no file is named, so the caller refuses it.
+
     We only need this for the out-of-tree-script FN defense, so we err
     on the side of returning None (skip check) when parsing is ambiguous.
     """
-    try:
-        tokens = shlex.split(seg_cmd)
-    except ValueError:
-        return None
-    if len(tokens) < 2:
+    tokens: list[str] = []
+    stdin_file = stdin_text = ""
+    words = iter(shell_words(seg_cmd, redirects=True))
+    for word in words:
+        if not isinstance(word, Redirect):
+            tokens.append(word)
+            continue
+        operand = next(words, "")
+        if word in _STDIN_FILE_OPS:
+            stdin_file = operand
+        elif word.lstrip("0").startswith("<<"):
+            stdin_text = word + operand
+    if not tokens:
         return None
     interp = os.path.basename(tokens[0])
     if interp not in _SCRIPT_INTERPS:
@@ -330,7 +346,7 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
             i += 2 if takes else 1
             continue
         return os.path.join(chdir, tok) if chdir else tok
-    return None
+    return stdin_file or stdin_text or None
 
 
 def _expand_script_path(path: str) -> str:

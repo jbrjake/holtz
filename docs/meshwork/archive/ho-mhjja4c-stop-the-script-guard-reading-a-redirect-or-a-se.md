@@ -7,7 +7,7 @@ seq: 62
 verify: contains tests/test_bootstrap_read_guard.py /def test_[a-z0-9_]*redirect_is_not_a_script/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f24-the-script-guard-reads-a-redirect-as-a-script
-status: open
+status: done
 created: 2026-12-23T18:06Z
 ---
 `_script_path_from_command("/usr/bin/python3 --version 2>&1")` returns `2>&1`, and
@@ -20,3 +20,5 @@ Differential-test the parser before and after.
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-25T06:02Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-25T06:02Z doing→done — verify exit 0 @ b70e3f8+6
