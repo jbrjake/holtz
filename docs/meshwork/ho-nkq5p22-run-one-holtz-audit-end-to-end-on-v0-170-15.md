@@ -13,7 +13,7 @@ verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-1
 relates: [ho-83hj0mk, ho-whmfx2g, ho-mprnsxf, ho-g25jwmk, ho-qh1r52e, ho-ws1mcvk]
 blocked-reason:
 parent: ho-btsj8aa
-handoff: | # 2026-12-23T18:40Z claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
+handoff: | # 2026-12-25T00:44Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
   Another run is owed. The owner ruled on 2026-12-23 that tqdm run 2 does
   not count, though it converged: "it got stuck looping for session after
   session until we intervened" (comment). The next run has to reach lens
@@ -36,12 +36,24 @@ handoff: | # 2026-12-23T18:40Z claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
   (`~/Documents/3rd-party-code/tqdm/docs/holtz/runs/1/ledger.jsonl`):
   
   - GitHub #73's quiz path: posed and passed for 13 of 13 lenses. The
-  issue is closed on the owner's word. An agent that read nothing also
-  scored 64 of 64 on those questions (ho-qh1r52e).
+  issue is closed on the owner's word.
   - `fix_commit` passed its real gates 198 times against a real daemon.
   Whether one of those was the escape W07 / item 3 means is not checked.
   - W11 / item 42, a real per-actor `enforcement_merge`: not checked. The
   ledger does not record that call, so look in the transcripts.
+  
+  What the next run has to show about the quiz, which has changed since
+  and
+  has only been driven in throwaway projects:
+  
+  - Recon sends an agent with no tools through the staged questions. Its
+  `quiz_blind_check` rows give the share that could be guessed (`guessed`
+  of `asked`), and `quiz_bank_generated` follows. Look for more than three
+  checks, or a lens short of five: both mean the refill step is not
+  working.
+  - Every sweep is asked, not only a lens's first. `quiz_posed` and
+  `quiz_answered` should be about two a lens. Any `quiz_exhausted` needs a
+  person, so one means the run failed.
 ---
 No audit has run end to end on this release; the release notes say so under
 "known gaps". P1's band is "before functional testing", and that run is still
@@ -91,6 +103,7 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-23T15:59Z handoff by claude (67a1bc43-aa53-4feb-b0f6-dfbde59dffd1)
 - 2026-12-23T18:07Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
 - 2026-12-23T18:40Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
+- 2026-12-25T00:44Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.

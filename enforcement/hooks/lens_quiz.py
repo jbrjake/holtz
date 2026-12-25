@@ -416,6 +416,11 @@ def _query_events(
     return []
 
 
+def _last_seq(events: list[dict]) -> int:
+    """Where on the ledger the latest of these is, or -1 if there is none."""
+    return max((int(e["seq"]) for e in events), default=-1)
+
+
 # ── Main hook logic ──
 
 
@@ -495,6 +500,8 @@ def main() -> None:
     # When transcript is unavailable, skip the read_count gate — we cannot
     # observe tool calls, so penalising for them inverts graceful degradation.
     min_reads = 5 if transcript_available else 0
+    # A report handed back through a tool is not in the transcript as text.
+    events_list.append({"type": "assistant", "content": message})
     evidence = check_transcript(events_list, keywords=keywords, lens=lens, min_reads=min_reads)
     if not evidence["pass"]:
         exit_stop_block(evidence["reason"])
@@ -523,13 +530,18 @@ def main() -> None:
     if fresh < len(questions) - MAX_STALE_QUESTIONS:
         exit_stop_block(_stale_bank_message(lens, len(questions) - fresh, len(questions)))
 
-    # Check if quiz was already posed for this perspective
     posed_events = _query_events(
         binary, config_dir, cwd, "quiz_posed", lens
     )
+    answered_events = _query_events(
+        binary, config_dir, cwd, "quiz_answered", lens
+    )
 
-    if not posed_events:
-        # Phase 2: Pose the quiz
+    # Use masked_message for PAT-001 defense (BH-008)
+    parsed = parse_answers(masked_message)
+    if not posed_events or not parsed:
+        # Phase 2: Pose the quiz. A message without answers comes from an agent
+        # that has not seen the questions, whatever an earlier sweep was asked.
         qhash = questions_hash(questions)
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             record_authed_event("quiz_posed", {
@@ -538,12 +550,7 @@ def main() -> None:
         quiz_text = format_quiz_questions(questions, lens)
         exit_stop_block(quiz_text)
 
-    # Phase 3: Score answers (use masked_message for PAT-001 defense, BH-008)
-    parsed = parse_answers(masked_message)
-    if not parsed:
-        exit_stop_block(
-            f"Could not parse answers. Format: LENS: {lens} ANSWERS: A,B,C,D,A"
-        )
+    # Phase 3: Score answers
     assert parsed is not None  # for mypy: exit_stop_block calls sys.exit
     # BH-009 run 28: verify lens name consistency between parsers
     parsed_lens, given_answers = parsed
@@ -569,10 +576,7 @@ def main() -> None:
 
     if correct >= threshold:
         # IDP-001: Guard against duplicate quiz_answered on hook retry
-        already_answered = _query_events(
-            binary, config_dir, cwd, "quiz_answered", lens
-        )
-        if not already_answered:
+        if _last_seq(answered_events) < _last_seq(posed_events):
             with contextlib.suppress(OSError, subprocess.TimeoutExpired):
                 record_authed_event("quiz_answered", {
                     **base_fields,
@@ -581,11 +585,12 @@ def main() -> None:
                 }, cwd)
         exit_stop_allow()
 
-    # Failed — check attempt count
+    # Failed — count the attempts since the lens last passed, plus this one
     failed_events = _query_events(
         binary, config_dir, cwd, "quiz_failed", lens
     )
-    attempt = len(failed_events) + 1  # this is the current (failing) attempt
+    passed_at = _last_seq(answered_events)
+    attempt = sum(1 for e in failed_events if int(e["seq"]) > passed_at) + 1
 
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         record_authed_event("quiz_failed", {

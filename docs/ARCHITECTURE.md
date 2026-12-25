@@ -242,7 +242,7 @@ Before the bank is finalized, an agent with no tools takes the quiz (`agents/qui
 
 ### What the lens quiz proves
 
-That an agent has seen the code its lens asks about. A pass is four of five, with three attempts. Measured on tqdm with one model, giving it the questions with no tools and then again after it had read the files:
+That an agent has seen the code its lens asks about. Every sweep of a lens is asked, because each has an agent of its own. A pass is four of five, with three attempts, counted from the lens's last pass. `phase-fix-loop.md` (Sweep brief) tells the agent what the hook wants. Measured on tqdm with one model, giving it the questions with no tools and then again after it had read the files:
 
 | Questions | No tools | After reading |
 |---|---|---|

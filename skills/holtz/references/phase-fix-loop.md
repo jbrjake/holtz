@@ -185,17 +185,29 @@ Read [references/lens-registry.md](references/lens-registry.md) for the full set
 
 For each lens sweep, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event lens_sweep_started --field project=holtz --field run=N --field auditor=holtz --field perspective={lens} --field sweep_type={type}`
 
+**Sweep brief.** Dispatch every sweep, first and second, to a subagent of its own, one lens each. Put this in its prompt with `<lens>` filled in:
+
+```
+Open source files with the Read tool, five times or more. Files read with sed, cat or grep do not count.
+Write what you checked and what you found to docs/holtz/audit/lens-<lens>.md, even when you found nothing.
+End with a report that names the functions and classes you checked. Its first line is:
+LENS: <lens>
+You are then asked up to five questions about the code. End with the report again, its first line now giving one letter for each question, in order:
+LENS: <lens> ANSWERS: A,B,C,D,A
+When you are blocked, the message says what is missing. Do it, then end the same way.
+```
+
 **Gap-fill sweep procedure (per-file lenses with initial coverage):**
 1. Read `docs/holtz/audit/lens-coverage.md` for which files were covered
 2. Identify gaps: files created/modified since initial audit (`git diff --name-only` from audit commit), plus any files not in subagent batches
-3. Dispatch a subagent with the gap files and the lens's audit priorities
+3. Dispatch a subagent with the sweep brief, the gap files and the lens's audit priorities
 4. Write findings to `docs/holtz/audit/lens-{name}.md`
 
 **Focused sweep procedure (cross-file lenses with initial coverage):**
 1. Read the lens's initial audit output at `docs/holtz/audit/lens-{name}.md`
 2. Query impact graph for edges relevant to this lens's entry point
 3. Focus on paths that include nodes modified by fixes since the initial audit
-4. Dispatch a subagent with the focused path list and lens audit priorities
+4. Dispatch a subagent with the sweep brief, the focused path list and lens audit priorities
 5. Write findings to `docs/holtz/audit/lens-{name}.md` (append or replace)
 
 A sweep run in `audit` — every lens after the first — reaches the fix loop through a context reset:
