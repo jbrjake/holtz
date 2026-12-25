@@ -50,6 +50,27 @@ _MESSAGE_ARGV = ("git", "log", "-1", "--format=%B")
 _HASH = re.compile(r"[0-9a-f]{7,40}\Z")
 
 
+def last_commit(places: list[str]) -> str:
+    """The newest commit `git commit` made in any of ``places``, or ``""``.
+
+    Read from HEAD's reflog, so a rebase or a checkout later on the same line
+    does not change the answer.
+    """
+    newest = (0, "")
+    for place in places:
+        try:
+            result = subprocess.run(
+                ["git", "log", "-g", "-1", "--grep-reflog=^commit", "--format=%ct %h"],
+                capture_output=True, text=True, timeout=5, cwd=place,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        made, _, commit_hash = result.stdout.strip().partition(" ")
+        if result.returncode == 0 and _HASH.match(commit_hash):
+            newest = max(newest, (int(made), commit_hash))
+    return newest[1]
+
+
 def commit_message(cwd: str, commit_hash: str) -> str:
     """``commit_hash``'s full message, or ``""`` when git cannot say.
 

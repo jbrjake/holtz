@@ -7,7 +7,7 @@ seq: 59
 verify: contains tests/test_deny_message_quality.py /def test_[a-z0-9_]*advisory_never_says_blocked/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f21-messages-say-blocked-when-nothing-is-blocked
-status: open
+status: done
 created: 2026-12-23T18:06Z
 ---
 Three advisory messages that tqdm run 2's notes tell later windows to ignore:
@@ -26,3 +26,8 @@ the pending count returns to 0 when every commit is registered.
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-25T06:08Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-25T06:08Z doing→done — verify exit 0 @ 9bcf586+11
+
+## comments
+- 2026-12-25T06:08Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Two of three parts done here. The pending count: 172 of tqdm run 2's 209 commits were `git commit -q`, charged as `unknown`, which nothing could discharge; now charged by hash. Advice no longer says BLOCKED. The per-agent edit count needs a filter the engine does not have: asked in ho-6ebhdk5, holtz's side is ho-6af68my.

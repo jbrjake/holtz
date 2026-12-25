@@ -49,8 +49,9 @@ from _protocol_cache import (  # noqa: E402
     stall_patch,
     write_cache,
 )
-from _registered_commits import ledger_resolutions, unregistered  # noqa: E402
+from _registered_commits import last_commit, ledger_resolutions, unregistered  # noqa: E402
 from _resolve import ensure_sahjhan  # noqa: E402
+from _sahjhan_bootstrap import commit_places  # noqa: E402
 from _shell_norm import shell_segments  # noqa: E402
 
 
@@ -87,10 +88,25 @@ def _is_sleep_cmd(cmd: str) -> bool:
     return False
 
 
+UNKNOWN_COMMIT = "unknown"
+
+
 def _parse_commit_hash(output: str) -> str:
     """Extract short commit hash from git commit output."""
     m = re.search(r"\[.*?\s([0-9a-f]{7,})\]", output)
-    return m.group(1) if m else "unknown"
+    return m.group(1) if m else UNKNOWN_COMMIT
+
+
+def _commit_made(cmd: str, output: str, cwd: str) -> str:
+    """The commit a ``git commit`` line made.
+
+    ``git commit -q`` prints no hash. Charged as unknown, a commit can never be
+    matched to the finding that registers it, so git is asked for it instead.
+    """
+    printed = _parse_commit_hash(output)
+    if printed != UNKNOWN_COMMIT:
+        return printed
+    return last_commit(commit_places(cmd, cwd)) or UNKNOWN_COMMIT
 
 
 def _runs_transition(cmd: str, command: str) -> bool:
@@ -435,7 +451,7 @@ def main() -> None:
         exit_ok()
 
     if is_git_commit(cmd) and exit_code == 0:
-        commit_hash = _parse_commit_hash(output)
+        commit_hash = _commit_made(cmd, output, cwd)
         # One merge naming only this actor's two entries. Both facts are about
         # the actor that ran the commit and about nobody else, so neither half
         # of the patch mentions a sibling — and the daemon leaves the siblings

@@ -1590,6 +1590,20 @@ def _source_writes(command: str, cwd: str) -> Iterator[tuple[str, str]]:
                 yield target, place
 
 
+def commit_places(command: str, cwd: str) -> list[str]:
+    """The directories a line's ``git commit`` may have run in."""
+    from _protocol_cache import is_git_commit
+
+    command = resolve_indirection(command)
+    line = _Whereabouts(command, cwd)
+    places: list[str] = []
+    for text, link in shell_steps(command):
+        where = line.enter(shell_words(text, redirects=True), link)
+        if is_git_commit(text):
+            places += where
+    return list(dict.fromkeys(places)) or [cwd]
+
+
 def _bash_source_write_tdd_block(
     command: str, cwd: str, event: dict[str, Any] | None = None,
 ) -> str | None:

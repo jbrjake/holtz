@@ -1072,7 +1072,8 @@ def compute_obligations(
 
     if commits:
         obligations.append({
-            "msg": f"{len(commits)} unregistered commits. sahjhan{cfg} fix_commit required. "
+            "msg": f"{len(commits)} unregistered commits. Run sahjhan{cfg} transition "
+                   f"fix_commit BH-NNN before the next git commit. "
                    f"{perspective} ({p_done}/{p_total})",
             "blocks_commit": True,
             "blocks_all": False,
@@ -1097,12 +1098,13 @@ def compute_obligations(
 
 
 def format_injection(obligations: list[dict[str, Any]], cache: dict[str, Any] | None) -> str:
-    """Format obligations into terse injection text. Max ~30 tokens."""
+    """Format obligations into terse injection text. Max ~30 tokens.
+
+    It rides on a call that runs, so it never says BLOCKED: ``format_block`` does.
+    """
     if not obligations:
         return ""
-    ob = obligations[0]
-    blocks = "BLOCKED" if ob.get("blocks_commit") or ob.get("blocks_all") else "PROTOCOL"
-    return f"{blocks}: {ob['msg']}"
+    return f"PROTOCOL: {obligations[0]['msg']}"
 
 
 def format_block(obligations: list[dict[str, Any]], key: str) -> str:
