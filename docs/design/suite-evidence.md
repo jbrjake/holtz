@@ -214,7 +214,7 @@ quietly drop out of it:
 
 | Changed file | Result |
 |---|---|
-| a test file (`test_*.py` / `*_test.py`) | selects itself |
+| a test file, by the project's own `python_files` (a pattern that names no tests, like `*.py`, is not used) | selects itself |
 | any `conftest.py` | **widens** — its reach is every test below it, and no edge says so |
 | a source file with a `tests` edge | selects the covering tests |
 | a source file with no `tests` edge | **widens** |

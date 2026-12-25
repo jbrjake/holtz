@@ -24,3 +24,6 @@ the taught upkeep is what the gates or hooks do.
 
 ## log
 - 2026-12-23T18:40Z created
+
+## comments
+- 2026-12-25T00:49Z [claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)] From the replay for ho-eyqqmc0 (2026-12-24): with file names and the worktree graph fixed, three source files in tqdm run 2 would still widen an `affected` run because the graph has no `tests` edge to them: `tqdm/contrib/discord.py` 21 of 208 runs, `tqdm/contrib/telegram.py` 4, `tqdm/autonotebook.py` 3.

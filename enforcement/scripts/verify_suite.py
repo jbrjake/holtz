@@ -63,6 +63,8 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import configparser
+import fnmatch
 import hashlib
 import json
 import os
@@ -72,6 +74,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Sequence
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -178,11 +181,14 @@ _PASSED_RE = re.compile(r"(\d+) passed")
 _TREE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
-# pytest's own default collection patterns, applied to the basename. Notably
-# *not* "anything under tests/": `tests/helpers.py` collects nothing, so
-# treating it as a test file could hand pytest a selection with zero tests in
-# it. Files that do not match simply need a `tests` edge like any other.
-_TEST_FILE_RE = re.compile(r"^(test_.*\.py|.*_test\.py)$")
+# pytest's own `python_files` default, for a project that does not set it.
+PYTHON_FILES = ["test_*.py", "*_test.py"]
+
+# Where pytest looks for its settings in a directory, first match wins.
+PYTEST_CONFIGS = (
+    "pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini",
+    "pyproject.toml", "tox.ini", "setup.cfg",
+)
 
 
 # ── Tree hashing ─────────────────────────────────────────────────────────────
@@ -583,8 +589,72 @@ def _changed_since(root: str, baseline: str) -> tuple[list[str] | None, str]:
     return sorted(changed), ""
 
 
+def _pytest_config(path: str) -> dict | None:
+    """The pytest settings a file holds, or None if it does not configure pytest."""
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        if name == "pyproject.toml":
+            table = tomllib.loads(text).get("tool", {}).get("pytest")
+            return table.get("ini_options", table) if table else None
+        if name.endswith(".toml"):
+            return tomllib.loads(text).get("pytest", {})
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(text)
+    except (OSError, ValueError, AttributeError, configparser.Error):
+        return None
+    section = "tool:pytest" if name == "setup.cfg" else "pytest"
+    if parser.has_section(section):
+        return dict(parser[section])
+    return {} if name in ("pytest.ini", ".pytest.ini") else None
+
+
+def _python_files(root: str, cwd: str) -> list[str]:
+    """The project's ``python_files``, found from ``cwd`` up as pytest finds it.
+
+    Read rather than asked of pytest: ``suite_courier.py`` makes the same
+    selection outside the sandbox, where no project code may run.
+    """
+    top, base = os.path.realpath(root), os.path.realpath(cwd)
+    while True:
+        for name in PYTEST_CONFIGS:
+            config = _pytest_config(os.path.join(base, name))
+            if config is not None:
+                value = config.get("python_files", PYTHON_FILES)
+                return shlex.split(value) if isinstance(value, str) else [str(v) for v in value]
+        if base in (top, os.path.dirname(base)):
+            return PYTHON_FILES
+        base = os.path.dirname(base)
+
+
+def _is_test_file(path: str, patterns: Sequence[str]) -> bool:
+    """Whether ``path`` is one of the project's test files, by pytest's own match.
+
+    A pattern has to name tests, with a word in the file's own name. ``*.py``
+    and ``tests/*.py`` match source and helpers too. A helper that selected
+    itself would run nothing, and the tests that cover it would be left out of
+    the green. A file no pattern names needs a ``tests`` edge like any other.
+    """
+    for pattern in patterns:
+        stem = os.path.splitext(os.path.basename(pattern))[0]
+        if not re.search(r"[A-Za-z]{3}", re.sub(r"\[.*?\]", "", stem)):
+            continue
+        if "/" in pattern:
+            matched = fnmatch.fnmatch(path, pattern if os.path.isabs(pattern) else f"*/{pattern}")
+        else:
+            matched = fnmatch.fnmatch(os.path.basename(path), pattern)
+        if matched:
+            return True
+    return False
+
+
 def _load_graph(cwd: str) -> tuple[dict, list] | None:
     """Read the impact graph as *data*, or None if it is unusable.
+
+    ``cwd``'s own, else the audited checkout's: a fixer's worktree has no
+    ``docs/holtz`` when the project does not track it. ``impact_graph.py``
+    looks in the same order, so an edge it adds is an edge this reads.
 
     Parsed here rather than imported from
     ``skills/holtz/scripts/impact_graph.py`` on purpose. This process is the
@@ -594,8 +664,11 @@ def _load_graph(cwd: str) -> tuple[dict, list] | None:
     hole than reading agent-authored *data*. What is needed here is a
     one-hop edge lookup, not a copy of ``blast_radius``.
     """
+    path = os.path.join(cwd, GRAPH_PATH)
+    if not os.path.exists(path):
+        path = os.path.join(_project_anchor(cwd), GRAPH_PATH)
     try:
-        with open(os.path.join(cwd, GRAPH_PATH), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None
@@ -666,6 +739,7 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
     # answers itself, and a project that has not been mapped yet should not be
     # denied that. Once a source file needs the map, an unreadable one widens.
     graph: tuple[dict, list] | None = None
+    patterns = _python_files(root, cwd)
 
     selected: set[str] = set()
     for rel in changed:
@@ -674,7 +748,7 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
             # beneath it. No `tests` edge expresses that, and no selection
             # short of the full suite is honest about it.
             return None, f"{rel} changed — a conftest's reach is every test below it"
-        if _TEST_FILE_RE.match(os.path.basename(rel)):
+        if _is_test_file(os.path.join(root, rel), patterns):
             selected.add(rel)
             continue
         if graph is None:

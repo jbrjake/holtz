@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "scripts"))
 import verify_suite  # noqa: E402, I001
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+from git_env import scrubbed_env  # noqa: E402
 from seeded_plugin import seed  # noqa: E402
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -525,8 +526,6 @@ class TestTheSuiteInterpreter:
 
     def test_a_linked_worktree_finds_the_main_checkouts_venv(self, repo, tmp_path):
         """A fix subagent records from its worktree, which carries no venv."""
-        from git_env import scrubbed_env
-
         python = _venv(repo)
         worktree = str(tmp_path / "wt")
         # Scrubbed: under pre-commit git's exported GIT_* variables would make
@@ -647,6 +646,104 @@ class TestSelectAffected:
             ["tests/test_new.py"],
             "",
         )
+
+    @pytest.mark.parametrize("config", [
+        {"pyproject.toml": '[tool.pytest.ini_options]\npython_files = ["tests_*.py", "check_*.py"]\n'},
+        {"pyproject.toml": '[tool.pytest.ini_options]\npython_files = "tests_*.py check_*.py"\n'},
+        {"pytest.ini": "[pytest]\npython_files = tests_*.py check_*.py\n"},
+        {"tox.ini": "[tox]\nenvlist = py\n[pytest]\npython_files =\n    tests_*.py\n    check_*.py\n"},
+        {"setup.cfg": "[tool:pytest]\npython_files = tests_*.py check_*.py\n"},
+        # The first of these that configures pytest wins, even with nothing in it.
+        {"pytest.ini": "", "setup.cfg": "[tool:pytest]\npython_files = tests_*.py\n"},
+        {"pyproject.toml": "[project]\nname = 'x'\nversion = '1'\n",
+         "setup.cfg": "[tool:pytest]\npython_files = tests_*.py check_*.py\n"},
+        {"pyproject.toml": '[tool.pytest.ini_options]\naddopts = ""\n',
+         "tox.ini": "[pytest]\npython_files = tests_*.py\n"},
+        {},
+    ])
+    def test_a_test_file_is_what_pytest_collects_under_the_projects_python_files(
+        self, repo, monkeypatch, config
+    ):
+        """pytest is the oracle. tqdm sets `tests_*.py`, so in run 2 every new test
+        read as source nobody covers, and 0 of 208 `affected` runs narrowed."""
+        for name, text in config.items():
+            _write(repo, name, text)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "config", "--allow-empty")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        names = ["tests/tests_a.py", "tests/check_a.py", "tests/test_a.py", "tests/a_test.py",
+                 "tests/helper_a.py"]
+
+        selected = set()
+        for name in names:
+            _write(repo, name, "def test_x():\n    assert True\n")
+            if verify_suite.select_affected(repo, repo) == ([name], ""):
+                selected.add(name)
+            os.remove(os.path.join(repo, name))
+
+        for name in names:
+            _write(repo, name, f"def test_{os.path.basename(name)[:-3]}():\n    assert True\n")
+        ran = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+            cwd=repo, capture_output=True, text=True, env=scrubbed_env())
+        collected = {line.split("::")[0] for line in ran.stdout.splitlines() if "::" in line}
+        assert collected, ran.stdout + ran.stderr
+        assert selected == collected
+
+    @pytest.mark.parametrize("pattern", ["*.py", "tests/*.py", "t*.py"])
+    def test_a_pattern_that_does_not_name_tests_leaves_python_files_to_the_graph(
+        self, repo, monkeypatch, pattern
+    ):
+        """These match source and helpers too. One that selected itself would run
+        nothing, and the tests that cover it would be left out of a green."""
+        _write(repo, "pytest.ini", f"[pytest]\npython_files = {pattern}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "config")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        _write_graph(repo, {}, [])
+        _write(repo, "tests/tables.py", "ROWS = []\n")
+        files, reason = verify_suite.select_affected(repo, repo)
+        assert files is None
+        assert "no `tests` edge covers tests/tables.py" in reason
+
+    def test_a_config_nobody_can_parse_means_pytests_own_names(self, baselined):
+        for name, text in (("pyproject.toml", "[tool"), ("tox.ini", "no section"), ("setup.cfg", "[x\n")):
+            _write(baselined, name, text)
+        assert verify_suite._python_files(baselined, baselined) == ["test_*.py", "*_test.py"]
+
+    @pytest.mark.parametrize("tracked", [False, True])
+    def test_a_fixer_narrows_by_the_audits_worktree_graph(
+        self, repo, tmp_path, monkeypatch, tracked
+    ):
+        """A fixer's worktree has no `docs/holtz` unless the project tracks it.
+        When it does, the fixer's own copy is the one `add_edge` writes there."""
+        # pre-commit's GIT_INDEX_FILE is relative, and a worktree's `.git` is a file.
+        for name in [n for n in os.environ if n.startswith("GIT_")]:
+            monkeypatch.delenv(name)
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _write(repo, "tests/test_other.py", "def test_other():\n    assert True\n")
+        covers = {"app:add": _node("app:add", "app.py"), "t": _node("t", "tests/test_app.py", "test")}
+        edge = [{"source": "t", "target": "app:add", "type": "tests"}]
+        if tracked:
+            _write_graph(repo, covers, edge)
+        else:
+            _write(repo, ".gitignore", "docs/\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "test")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        worktree = str(tmp_path / "fixer")
+        subprocess.run(["git", "worktree", "add", "-q", "--detach", worktree, "HEAD"],
+                       cwd=repo, check=True, capture_output=True, env=scrubbed_env())
+        if tracked:
+            _write_graph(repo, {**covers, "t": _node("t", "tests/test_other.py", "test")}, edge)
+        else:
+            _write_graph(repo, covers, edge)
+
+        _write(worktree, "app.py", "def add(a, b):\n    return b + a\n")
+        assert verify_suite.select_affected(worktree, worktree) == (["tests/test_app.py"], "")
 
     def test_a_changed_source_file_selects_its_covering_tests(
         self, repo, monkeypatch
