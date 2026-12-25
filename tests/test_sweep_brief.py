@@ -35,9 +35,9 @@ def _brief() -> str:
 
 
 def _one(pattern: str) -> str:
-    found = re.findall(pattern, _brief(), re.M)
-    assert len(found) == 1, f"the brief should say this once: {pattern} -> {found}"
-    return found[0]
+    found = set(re.findall(pattern, _brief(), re.M))
+    assert len(found) == 1, f"the brief should say one thing: {pattern} -> {found}"
+    return found.pop()
 
 
 class Audit:
@@ -166,6 +166,26 @@ def test_a_report_made_only_through_the_hand_back_tool_counts(audit):
     """In auto mode the report is the tool's input, so the transcript holds no
     text naming what was checked. `last_assistant_message` has it."""
     assert "What does case 0 do?" in Sweep(audit, says=()).report()
+
+
+def test_the_links_a_sweep_lists_reach_the_graph(audit):
+    """The brief's own heading, line and command, on a report written by them."""
+    (audit.root / "tests").mkdir()
+    (audit.root / "tests/test_thing.py").write_text("def test_save():\n    pass\n")
+    line = _one(r"^(<from>.*)$")
+    for blank, value in (("<from>", "tests/test_thing.py::test_save"), ("<to>", "src/thing.py::save"),
+                         ("<type>", "tests"), ("<note>", "one path")):
+        line = line.replace(blank, value)
+    audit.artifact.parent.mkdir(parents=True, exist_ok=True)
+    audit.artifact.write_text("\n".join(["# security", _one(r'"(#+ [^"]*)"'), line, ""]))
+    out = subprocess.run(
+        ["bash", "-c", _one(r"^(python3 .*)$")], cwd=audit.root, capture_output=True, text=True,
+        env={**os.environ, "CLAUDE_PLUGIN_ROOT": audit.daemon["plugin_root"]})
+    assert out.returncode == 0, out.stderr
+    assert json.loads(out.stdout)["applied"] == 1, out.stdout
+    graph = json.loads((audit.root / "docs/holtz/impact-graph.json").read_text())
+    assert [(e["source"], e["target"], e["type"]) for e in graph["edges"]] == [
+        ("tests/test_thing.py::test_save", "src/thing.py::save", "tests")]
 
 
 class TestWhatTheBriefSaysIsWhatTheHookWants:

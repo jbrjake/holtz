@@ -79,6 +79,16 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py --graph docs/
 
 Expected output shows node count, edge count, and edge type breakdown. The edge count MUST increase after each audit step.
 
+## Links From a Lens Sweep (Step 14)
+
+Each sweep lists the links it saw in its report and adds them, as the [sweep brief](phase-fix-loop.md#step-14-lens-rotation) says:
+
+```bash
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py apply_edges docs/holtz/audit/lens-<lens>.md
+```
+
+It reads the lines under each `Proposed Edges` heading, `<from>|<to>|<type>|<note>`. An end is `path/to/file.py::name`, `path/to/file.py::Class.method`, a whole file, or a node's own id. A node that is not in the graph yet is added. A link the code does not bear out is skipped, with the reason. Running it again changes nothing.
+
 ## Blast Radius Queries (Step 10)
 
 After each fix, query the impact graph for downstream effects:
@@ -90,6 +100,8 @@ python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py blast_radius 
 # Architectural fixes (3 hops)
 python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py blast_radius <changed_id> --depth 3
 ```
+
+A warning that the file has commits the graph has not seen means the radius can be short. Search the code for what uses the node as well.
 
 For each node in the blast radius:
 1. Read the code

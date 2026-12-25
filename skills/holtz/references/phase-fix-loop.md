@@ -190,6 +190,10 @@ For each lens sweep, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcem
 ```
 Open source files with the Read tool, five times or more. Files read with sed, cat or grep do not count.
 Write what you checked and what you found to docs/holtz/audit/lens-<lens>.md, even when you found nothing.
+In that file, under the heading "## Proposed Edges", list the links you saw between functions, one a line, each end written path/to/file.py::name:
+<from>|<to>|<type>|<note>
+The types are tests (from the test to the code), calls, assumes and diverges_from. Then add them to the impact graph, and correct any it skips:
+python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py apply_edges docs/holtz/audit/lens-<lens>.md
 End with a report that names the functions and classes you checked. Its first line is:
 LENS: <lens>
 You are then asked up to five questions about the code. End with the report again, its first line now giving one letter for each question, in order:
