@@ -708,10 +708,73 @@ class TestSelectAffected:
         assert files is None
         assert "no `tests` edge covers tests/tables.py" in reason
 
+    def _with_a_new_test(self, repo, changed, graph=({}, [])):
+        """What is selected when ``changed`` changes beside a new test file."""
+        _write_graph(repo, *graph)
+        _write(repo, "tests/test_new.py", "def test_x():\n    assert True\n")
+        _write(repo, changed, "Changed.\n")
+        return verify_suite.select_affected(repo, repo)
+
+    @pytest.mark.parametrize("name", ["README.md", "README.rst", ".meta/.readme.rst", "readme"])
+    def test_a_changed_readme_does_not_widen(self, baselined, name):
+        assert self._with_a_new_test(baselined, name) == (["tests/test_new.py"], "")
+
+    @pytest.mark.parametrize(("reader", "text"), [
+        ("tests/test_docs.py", "TEXT = open('README.md').read()\n"),
+        ("tests/helpers.py", "TEXT = open('README.md').read()\n"),
+        ("conftest.py", "collect = Sybil(patterns=['*.md']).pytest()\n"),
+        ("pytest.ini", "[pytest]\naddopts = --doctest-glob=*.md\n"),
+        ("pyproject.toml", "[tool.pytest.ini_options]\naddopts = ['--markdown-docs']\n"),
+    ])
+    def test_a_readme_a_test_may_read_widens(self, repo, monkeypatch, reader, text):
+        _write(repo, reader, text)
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "reader")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        files, reason = self._with_a_new_test(repo, "README.md")
+        assert files is None
+        assert "README.md" in reason
+
+    def test_a_readme_named_outside_the_tests_does_not_widen(self, repo, monkeypatch):
+        """Nearly every setup.py reads it for the long description."""
+        _write(repo, "setup.py", "setup(long_description=open('README.md').read())\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "setup")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        assert self._with_a_new_test(repo, "README.md") == (["tests/test_new.py"], "")
+
+    def test_a_readme_with_a_tests_edge_selects_its_test(self, repo, monkeypatch):
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "test")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        nodes = {"readme": _node("readme", "README.md"), "t": _node("t", "tests/test_app.py", "test")}
+        edges = [{"source": "t", "target": "readme", "type": "tests"}]
+        files, _ = self._with_a_new_test(repo, "README.md", (nodes, edges))
+        assert files == ["tests/test_app.py", "tests/test_new.py"]
+
+    def test_only_a_readme_changed_still_runs_something(self, baselined):
+        """A selection of nothing is no evidence."""
+        _write_graph(baselined, {}, [])
+        _write(baselined, "README.md", "Changed.\n")
+        assert verify_suite.select_affected(baselined, baselined) == (
+            None, "only a README changed, and that selects no test")
+
+    def test_other_prose_widens_as_a_readme_does_not(self, baselined):
+        """The code may load it: a template, a prompt, a fixture."""
+        files, reason = self._with_a_new_test(baselined, "app/template.md")
+        assert files is None
+        assert "app/template.md" in reason
+
     def test_a_config_nobody_can_parse_means_pytests_own_names(self, baselined):
         for name, text in (("pyproject.toml", "[tool"), ("tox.ini", "no section"), ("setup.cfg", "[x\n")):
             _write(baselined, name, text)
-        assert verify_suite._python_files(baselined, baselined) == ["test_*.py", "*_test.py"]
+        settings = verify_suite._pytest_settings(baselined, baselined)
+        assert verify_suite._python_files(settings) == ["test_*.py", "*_test.py"]
 
     @pytest.mark.parametrize("tracked", [False, True])
     def test_a_fixer_narrows_by_the_audits_worktree_graph(

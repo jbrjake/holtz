@@ -184,6 +184,10 @@ _COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 # pytest's own `python_files` default, for a project that does not set it.
 PYTHON_FILES = ["test_*.py", "*_test.py"]
 
+# The one kind of file that needs no covering test: a README reaches no code.
+# Other prose may, as a template or a fixture the code loads.
+_README_RE = re.compile(r"^\.?readme(\.(md|rst|txt))?$", re.IGNORECASE)
+
 # Where pytest looks for its settings in a directory, first match wins.
 PYTEST_CONFIGS = (
     "pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini",
@@ -610,8 +614,8 @@ def _pytest_config(path: str) -> dict | None:
     return {} if name in ("pytest.ini", ".pytest.ini") else None
 
 
-def _python_files(root: str, cwd: str) -> list[str]:
-    """The project's ``python_files``, found from ``cwd`` up as pytest finds it.
+def _pytest_settings(root: str, cwd: str) -> dict:
+    """The project's pytest settings, found from ``cwd`` up as pytest finds them.
 
     Read rather than asked of pytest: ``suite_courier.py`` makes the same
     selection outside the sandbox, where no project code may run.
@@ -621,11 +625,15 @@ def _python_files(root: str, cwd: str) -> list[str]:
         for name in PYTEST_CONFIGS:
             config = _pytest_config(os.path.join(base, name))
             if config is not None:
-                value = config.get("python_files", PYTHON_FILES)
-                return shlex.split(value) if isinstance(value, str) else [str(v) for v in value]
+                return config
         if base in (top, os.path.dirname(base)):
-            return PYTHON_FILES
+            return {}
         base = os.path.dirname(base)
+
+
+def _python_files(settings: dict) -> list[str]:
+    value = settings.get("python_files", PYTHON_FILES)
+    return shlex.split(value) if isinstance(value, str) else [str(v) for v in value]
 
 
 def _is_test_file(path: str, patterns: Sequence[str]) -> bool:
@@ -645,6 +653,40 @@ def _is_test_file(path: str, patterns: Sequence[str]) -> bool:
         else:
             matched = fnmatch.fnmatch(os.path.basename(path), pattern)
         if matched:
+            return True
+    return False
+
+
+def _a_test_may_read(rel: str, root: str, settings: dict) -> bool:
+    """Whether a changed README could turn a test red.
+
+    pytest collects prose when its options say so, and a ``conftest.py`` can
+    collect it by a glob. Otherwise a Python file beside the project's tests has
+    to name it.
+    """
+    if re.search(r"doctest-glob|markdown", str(settings.get("addopts", ""))):
+        return True
+    listed = _git(["ls-files", "-z", "-co", "--exclude-standard"], root)
+    if listed is None:
+        return True
+    files = [path for path in listed.split("\0") if path.endswith(".py")]
+    patterns = _python_files(settings)
+    beside_tests = {
+        os.path.dirname(path) for path in files
+        if _is_test_file(os.path.join(root, path), patterns)
+    }
+    names = [os.path.basename(rel)]
+    if suffix := os.path.splitext(rel)[1]:
+        names.append(f"*{suffix}")
+    for path in files:
+        if os.path.dirname(path) not in beside_tests and os.path.basename(path) != "conftest.py":
+            continue
+        try:
+            with open(os.path.join(root, path), "rb") as fh:
+                text = fh.read()
+        except OSError:
+            continue  # listed by git and deleted from the tree
+        if any(name.encode() in text for name in names):
             return True
     return False
 
@@ -739,7 +781,8 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
     # answers itself, and a project that has not been mapped yet should not be
     # denied that. Once a source file needs the map, an unreadable one widens.
     graph: tuple[dict, list] | None = None
-    patterns = _python_files(root, cwd)
+    settings = _pytest_settings(root, cwd)
+    patterns = _python_files(settings)
 
     selected: set[str] = set()
     for rel in changed:
@@ -757,6 +800,10 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
                 return None, f"no readable impact graph at {GRAPH_PATH}"
         nodes, edges = graph
         covering = _covering_tests(rel, nodes, edges)
+        if not covering and _README_RE.match(os.path.basename(rel)):
+            if _a_test_may_read(rel, root, settings):
+                return None, f"{rel} changed, and a test may read it"
+            continue
         if not covering:
             return None, (
                 f"no `tests` edge covers {rel} — add one with "
@@ -764,6 +811,8 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
             )
         selected |= covering
 
+    if not selected:
+        return None, "only a README changed, and that selects no test"
     present = sorted(
         path for path in selected if os.path.isfile(os.path.join(root, path))
     )
