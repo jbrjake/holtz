@@ -335,14 +335,21 @@ class TestWriteGuardsRetained:
         assert output["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+# A program that writes a protected path, one name away from the call.
+_WRITES = "p = 'docs/holtz/STATUS.md'\nopen(p, 'w').write('x')\n"
+
+
 class TestTheScriptAnInterpreterRuns:
     """A script outside the plugin is read, and refused when it cannot be."""
 
     @pytest.fixture
     def verdict(self, tmp_path):
         (tmp_path / "docs" / "holtz" / ".sahjhan").mkdir(parents=True)
-        (tmp_path / "writes.py").write_text("open('docs/holtz/STATUS.md', 'w')\n")
+        (tmp_path / "writes.py").write_text(_WRITES)
         (tmp_path / "prints.py").write_text("print(1)\n")
+        (tmp_path / "reads.py").write_text("print(open('docs/holtz/STATUS.md').read())\n")
+        (tmp_path / "writes.sh").write_text("echo x > docs/holtz/STATUS.md\n")
+        (tmp_path / "reads.sh").write_text("cat docs/holtz/STATUS.md\n")
 
         def run(command):
             output = _run_hook({"tool_name": "Bash", "tool_input": {"command": command},
@@ -357,7 +364,6 @@ class TestTheScriptAnInterpreterRuns:
         "python3 -V >/dev/null 2>&1",
         "python3 -V &>out.txt",
         "python3 2>err.txt prints.py",
-        "python3 < prints.py",
     ])
     def test_a_redirect_is_not_a_script(self, verdict, command):
         assert "BLOCKED" not in verdict(command)
@@ -366,12 +372,51 @@ class TestTheScriptAnInterpreterRuns:
         "python3 writes.py",
         "python3 2>err.txt writes.py",
         "2>err.txt python3 writes.py",
-        "python3 < writes.py",
-        "python3 0<writes.py >out.txt",
-        "bash -s < writes.py",
     ])
     def test_the_script_is_read_wherever_the_redirects_are(self, verdict, command):
         assert "that references protected path 'docs/holtz/STATUS.md'" in verdict(command)
+
+    @pytest.mark.parametrize("command", [
+        "python3 - < writes.py",
+        "python3 < writes.py",
+        "python3 0<writes.py >out.txt",
+        "PYTHONPATH=. timeout 9 python3 - < writes.py",
+        "cat writes.py | python3",
+        "cat writes.py | python3 - --flag",
+        f"python3 - <<'EOF'\n{_WRITES}EOF",
+        f"python3 <<EOF\n{_WRITES}EOF",
+        f"x=$(python3 - <<'EOF'\n{_WRITES}EOF\n)",
+        f"x=`python3 - <<'EOF'\n{_WRITES}EOF\n`",
+        f"python3 <<< \"{_WRITES}\"",
+        f"printf '%s' \"{_WRITES}\" | python3",
+        f"cat > new.py <<'EOF'\n{_WRITES}EOF\npython3 - < new.py",
+    ])
+    def test_a_stdin_program_that_writes_a_protected_path_is_refused(self, verdict, command):
+        assert "names protected path 'docs/holtz/STATUS.md'" in verdict(command)
+
+    @pytest.mark.parametrize("command", [
+        "bash - < writes.sh", "bash -s < writes.sh", "cat writes.sh | sh",
+    ])
+    def test_a_shell_s_stdin_program_is_read_as_a_command_line(self, verdict, command):
+        refused = verdict(command)
+        assert "BLOCKED" in refused and "docs/holtz/STATUS.md" in refused
+
+    @pytest.mark.parametrize("command", [
+        "python3 - < reads.py",
+        "cat reads.py | python3",
+        "python3 - <<'EOF'\nprint(open('docs/holtz/STATUS.md').read())\nEOF",
+        "python3 - <<'EOF'\nopen('out.txt', 'w').write('x')\nEOF",
+        "python3 <<'EOF'\nprint(1)\nEOF",
+        "python3 - < missing.py",
+        "cat /dev/zero | python3",
+        "bash - < reads.sh",
+        "python3 - <<'A'\nopen('out.txt', 'w').write('x')\nA\n"
+        "cat > notes.md <<'B'\nSee docs/holtz/STATUS.md\nB",
+    ])
+    def test_a_stdin_program_that_writes_none_runs(self, verdict, command):
+        """Agents read the audit's documents this way. Two programs on one line are
+        judged apart."""
+        assert "BLOCKED" not in verdict(command)
 
     def test_a_script_s_input_is_not_the_script(self, verdict):
         assert "BLOCKED" not in verdict("python3 prints.py < writes.py")

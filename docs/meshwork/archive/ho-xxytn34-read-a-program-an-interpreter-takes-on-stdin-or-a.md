@@ -1,7 +1,7 @@
 ---
 id: ho-xxytn34
 title: "Read a program an interpreter takes on stdin, or accept that the script guard does not"
-status: open
+status: done
 category: fixes
 parent: ho-zbavnmz
 discovered-from: ho-mhjja4c
@@ -42,6 +42,8 @@ Done when the three shapes are refused when they write a protected path and the
 
 ## log
 - 2026-12-25T06:02Z created
+- 2026-12-26T01:37Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-26T01:37Z doing→done — verify exit 0 @ de1b0bf+5
 
 ## comments
 - 2026-12-26T01:22Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Owner, 2026-12-26, in session. Told what was then checked (sahjhan rewrites a changed render at its next step; one forged ledger line breaks the hash chain and every later command refuses, so a run can be wrecked but no result faked) and that accepting it was recommended: chose "Close it": "Read the file or heredoc when there is one, and refuse if it writes a protected path."

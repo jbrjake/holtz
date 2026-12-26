@@ -12,6 +12,7 @@ PreToolUse hook that:
 """
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import json
 import os
@@ -27,6 +28,7 @@ from _shell_norm import (  # noqa: E402
     ALWAYS,
     IF_IT_FAILED,
     Redirect,
+    heredoc_bodies,
     names_sahjhan,
     resolve_indirection,
     shell_segments,
@@ -281,9 +283,22 @@ def _takes_next_token(tok: str, option_args: tuple[frozenset[str], str, str]) ->
 # The redirections that open a file on standard input.
 _STDIN_FILE_OPS = frozenset({"<", "0<", "<>", "0<>"})
 
+# What ``_program_named`` returns for a program read on standard input.
+_STDIN = "-"
+
 
 def _script_path_from_command(seg_cmd: str) -> str | None:
     """Return the script-path argument from an interpreter invocation, or None.
+
+    A redirection is not an argument. A program read on stdin has no script path:
+    ``_stdin_program_block`` reads it.
+    """
+    program = _program_named(_arguments(shell_words(seg_cmd, redirects=True)))
+    return None if program == _STDIN else program
+
+
+def _program_named(tokens: list[str]) -> str | None:
+    """The script an interpreter's words name, ``-`` for stdin, or None.
 
     Recognizes ``python[3] [flags] <script>``, ``bash [flags] <script>``,
     etc., stepping over each option's argument as ``_OPTION_ARGS`` lists it.
@@ -292,29 +307,12 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
     - inline-code flags (-c, -e, --eval) are present (code is on the
       command line, not in a script file — handled by the inline check)
     - module invocation (``python -m modname``) — no script path
-    - stdin invocation (``bash -``) — no script path
-    - no positional arg after the interpreter and its flags
 
-    A redirection is not an argument. A file redirected to stdin is the script
-    when the command line has neither one nor ``-``: ``python3 < x.py`` runs
-    ``x.py``. A heredoc or here-string there is returned as it is written, which
-    no file is named, so the caller refuses it.
+    Stdin is ``-``, or no positional arg after the interpreter and its flags.
 
     We only need this for the out-of-tree-script FN defense, so we err
     on the side of returning None (skip check) when parsing is ambiguous.
     """
-    tokens: list[str] = []
-    stdin_file = stdin_text = ""
-    words = iter(shell_words(seg_cmd, redirects=True))
-    for word in words:
-        if not isinstance(word, Redirect):
-            tokens.append(word)
-            continue
-        operand = next(words, "")
-        if word in _STDIN_FILE_OPS:
-            stdin_file = operand
-        elif word.lstrip("0").startswith("<<"):
-            stdin_text = word + operand
     if not tokens:
         return None
     interp = os.path.basename(tokens[0])
@@ -330,7 +328,7 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
         if tok in inline or (tok.startswith("--") and tok.split("=", 1)[0] in inline):
             return None
         if tok == "-":
-            return None
+            return _STDIN
         if tok.startswith(tuple(option_args[2])):
             takes = _takes_next_token(tok, option_args)
             if interp == "ruby" and not tok.startswith("--"):
@@ -346,7 +344,7 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
             i += 2 if takes else 1
             continue
         return os.path.join(chdir, tok) if chdir else tok
-    return stdin_file or stdin_text or None
+    return _STDIN
 
 
 def _expand_script_path(path: str) -> str:
@@ -453,6 +451,79 @@ def _out_of_tree_script_block(
                 "protected paths — move the script into the repo or inline "
                 "the command so its effect is visible on the command line."
             )
+    return None
+
+
+# Calls that make, change or remove a file as Python, Ruby and Node spell them,
+# and calls that hand the work to another program. A name built up in pieces or a
+# call through another library gets past it.
+_FILE_CHANGE_RE = re.compile(
+    r"""\bopen\(.*?["'](?:[rbt]*[wax][bt+]*|[rbt]*\+[bt]*)["']"""
+    r"""|\.write_(?:text|bytes)\(|\.(?:unlink|rename|touch|rmdir|symlink_to|hardlink_to)\("""
+    r"""|\bos\.(?:remove|unlink|re(?:name|place)s?|truncate|rmdir|removedirs|link|symlink"""
+    r"""|open|system|popen|exec\w*|spawn\w*)\(|\bshutil\.\w+\(|\bsubprocess\b"""
+    r"""|\bFile\.(?:write|delete|rename)\b|\bFileUtils\b"""
+    r"""|\b(?:write|append)File|\bcreateWriteStream\(|\bchild_process\b"""
+    r"""|\b(?:unlink|rename|rm|cp|copyFile|truncate)(?:Sync)?\("""
+)
+
+
+# How much of a file is read as a program. Data piped to one can be any size.
+_MOST_PROGRAM = 1_000_000
+
+
+def _stdin_program_block(command: str, cwd: str | None, protected: list[str]) -> str | None:
+    """Refuse a program read on stdin that changes files and names a protected path.
+
+    Naming one is not enough, as it is for a script: agents read the audit's
+    documents this way. The programs are the line's heredoc bodies and
+    here-strings, what ``echo`` and ``printf`` print, and the files ``<`` and
+    ``cat`` read. Which of them reaches the interpreter is not worked out. A file
+    that is not there is passed over: a line that is about to write it does so from
+    a heredoc, which is read.
+    """
+    programs = heredoc_bodies(command)
+    shell_programs: list[str] = []
+    files: list[str] = []
+    readers: set[str] = set()
+    for segment in shell_segments(command, resolve=False, heredoc_bodies=False):
+        tokens = shell_words(segment, redirects=True)
+        words = _invocation(tokens)
+        name = os.path.basename(words[0]) if words else ""
+        if _program_named(words) == _STDIN:
+            readers.add(name)
+            for operator, operand in zip(tokens, tokens[1:], strict=False):
+                if isinstance(operator, Redirect) and operator in _STDIN_FILE_OPS:
+                    files.append(operand)
+                elif isinstance(operator, Redirect) and operator == "<<<":
+                    shell_programs.append(operand)
+        elif name == "cat":
+            files += [word for word in words[1:] if not word.startswith("-")]
+        elif name in ("echo", "printf"):
+            shell_programs.append(" ".join(words[1:]))
+    if not readers:
+        return None
+    for path in files:
+        path = os.path.join(cwd or "", _expand_script_path(path))
+        if not os.path.isfile(path):  # a device or a pipe may never end
+            continue
+        with contextlib.suppress(OSError), open(
+            path, encoding="utf-8", errors="replace",
+        ) as fh:
+            shell_programs.append(fh.read(_MOST_PROGRAM))
+    for program in programs + shell_programs:
+        named = next((path for path in protected if path in program), None)
+        if named and _FILE_CHANGE_RE.search(program):
+            return (
+                f"BLOCKED: a program this line runs from stdin changes files and names "
+                f"protected path '{named}'. This path cannot be modified during an audit "
+                "session. A program that only reads it may run."
+            )
+    if readers & {"bash", "sh"}:
+        # The heredoc bodies are read as command lines already.
+        for program in shell_programs:
+            if reason := _check_bash_write(program, cwd, on_stdin=True):
+                return reason
     return None
 
 
@@ -1142,8 +1213,13 @@ def _is_daemon_init_pid_setup(segment: str) -> bool:
     return bool(_DAEMON_INIT_PID_CP_RE.match(segment))
 
 
-def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
+def _check_bash_write(
+    command: str, cwd: str | None = None, *, on_stdin: bool = False,
+) -> str | None:
     """Check if a bash command writes to any protected or managed path.
+
+    ``on_stdin`` marks a program a shell reads on stdin, whose own stdin programs
+    are not followed.
 
     Returns a block reason string if blocked, None if allowed.
     Splits on shell operators (&&, ||, ;, |, &, newline) and checks each
@@ -1208,6 +1284,9 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
                         "This path cannot be modified during an audit session."
                     )
             break
+
+    if not on_stdin and (reason := _stdin_program_block(command, cwd, protected)):
+        return reason
 
     # Split on shell operators to handle chained commands (BH-004 run 27).
     # ``resolve=False``: the command was resolved once at the top, and every

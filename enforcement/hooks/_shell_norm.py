@@ -32,6 +32,7 @@ whole line inspected ``A`` and let ``B`` through unread.
 """
 from __future__ import annotations
 
+import contextlib
 import re
 
 # ``VAR=value`` / ``export VAR=value`` at the start of a line or a segment.
@@ -211,6 +212,9 @@ class _Reader:
         self.n = len(s)
         self.out = out
         self.heredocs: list[tuple[str, bool, bool]] = []
+        # Every heredoc body read so far, whole. A reader inside backticks adds
+        # to it; one inside a body does not, since that body holds its text.
+        self.bodies: list[str] = []
         # Where the top-level command being read began, for the fallback.
         self.top_start = 0
         self.top_mark = 0
@@ -693,6 +697,7 @@ class _Reader:
                 continue
             if c == "`":
                 inner = _Reader("".join(body), self.out)
+                inner.bodies = self.bodies
                 inner.read_list(0, None)
                 inner._heredoc_bodies(inner.n)
                 return j + 1
@@ -757,6 +762,7 @@ class _Reader:
                     break
                 pos = n if eol < 0 else eol + 1
             body = s[body_start:body_end]
+            self.bodies.append(body)
             self.out.extend((seg, True) for seg in _split_at_every_operator(body))
             if expands:
                 self._heredoc_expansions(body)
@@ -802,6 +808,14 @@ def _read_segments(cmd: str) -> list[tuple[str, bool, str | None]]:
         out.extend((seg, False) for seg in _split_at_every_operator(cmd[reader.top_start:]))
     return [(text, from_body, reader.links.get(i))
             for i, (text, from_body) in enumerate(out) if text]
+
+
+def heredoc_bodies(cmd: str) -> list[str]:
+    """Each heredoc body of ``cmd``, whole. The caller resolves indirection."""
+    reader = _Reader(cmd, [])
+    with contextlib.suppress(_Unfinished):
+        reader.read_top()
+    return reader.bodies
 
 
 _ANSI_C_ESCAPES = {
