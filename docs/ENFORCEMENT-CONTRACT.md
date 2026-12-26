@@ -175,6 +175,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 
 | Fact required | Evidence | Writer | Attests | Forgeable |
 |---|---|---|---|---|
+| no finding is filed under this id — pass the finding's own id, such as BH-012, not a commit hash | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | only user_reachable findings are fix-loop eligible — harden a fault_injected one with Step 15's batch, or re-file it if a probe established a path; a theoretical one is deferred, so file that defect as a new finding | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | this finding needs a failing test of its own — record it with `sahjhan event test_failed_before_fix`, naming this finding_id, alone on its Bash line | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `tdd_evidence` | `hook:hooks/tdd_courier.py` | `tool` | no — daemon refuses unauthenticated callers |

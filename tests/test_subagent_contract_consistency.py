@@ -17,9 +17,12 @@ silently diverge again.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+
+from hook_runner import run_hook
 
 pytestmark = pytest.mark.contract
 
@@ -125,6 +128,43 @@ def test_no_artifact_only_contract(path: Path) -> None:
             f"return artifacts for the orchestrator to apply. See "
             f"references/phase-fix-loop.md Step A."
         )
+
+
+@pytest.mark.hook_e2e
+@pytest.mark.parametrize("blocked", [False, True], ids=["where it runs", "in fix_loop"])
+def test_the_stall_block_never_asks_a_stale_sweep_agent_resync(
+    mock_daemon, tmp_path, blocked: bool,
+) -> None:
+    """The sweep's agent is told to record nothing, and the block wants a sahjhan
+    command every 16. In tqdm run 2 two sweeps lost Bash to it. `fix_loop` is the
+    control: the block still stands where it is meant to."""
+    step_15 = (SKILL_DIR / "references" / "phase-convergence.md").read_text(encoding="utf-8")
+    sweep = step_15.split("#### Stale sweep", 1)[1].split("\n#### ", 1)[0]
+    assert "records no events" in sweep
+    taught = re.search(r"Once per run, in `(\w+)`", sweep)
+    assert taught
+    now = datetime.now(timezone.utc).isoformat()  # noqa: UP017
+    mock_daemon.state = {
+        "active": True, "state": "fix_loop" if blocked else taught.group(1),
+        "stall": {"sweeper": 40}, "unregistered_commits": {}, "last_sahjhan_cmd": now,
+        "pattern_analysis_overdue": False, "perspective": "component",
+        "perspectives_done": 13, "perspectives_total": 13, "last_refresh": now,
+    }
+    output = run_hook("enforcement/hooks/commit_gate.py", {
+        "tool_name": "Bash", "tool_input": {"command": "ls src"},
+        "cwd": str(tmp_path), "agent_id": "sweeper"})
+    denied = output.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+    assert denied is blocked, output
+
+
+def test_the_fix_loop_states_skill_md_s_context_ceiling() -> None:
+    """60% of a 1M window is 600K, twice the ceiling SKILL.md sets."""
+    ceiling = re.search(r"\*\*Budget: (~\d+K) is the soft ceiling",
+                        (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8"))
+    rule = re.search(r"\*\*CONTEXT_BUDGET:\*\*.*", _fix_loop_text())
+    assert ceiling and rule
+    assert ceiling.group(1) in rule.group(0)
+    assert "%" not in rule.group(0)
 
 
 def test_phase_fix_loop_affirms_in_tree_tdd() -> None:
