@@ -13,47 +13,73 @@ verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-1
 relates: [ho-83hj0mk, ho-whmfx2g, ho-mprnsxf, ho-g25jwmk, ho-qh1r52e, ho-ws1mcvk]
 blocked-reason:
 parent: ho-btsj8aa
-handoff: | # 2026-12-25T00:44Z claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
+handoff: | # 2026-12-26T02:03Z claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
   Another run is owed. The owner ruled on 2026-12-23 that tqdm run 2 does
-  not count, though it converged: "it got stuck looping for session after
-  session until we intervened" (comment). The next run has to reach lens
-  rotation and converge with no steering beyond the taught `/clear` and
-  `/holtz:holtz`.
+  not count,
+  though it converged: "it got stuck looping for session after session
+  until we
+  intervened" (comment). The next run has to reach lens rotation and
+  converge with no
+  steering beyond the taught `/clear` and `/holtz:holtz`.
   
-  It waits on the bugs run 2 exposed, as `needs` edges: ho-9sszgx6 (Step
-  0), ho-c3wabwr (fix loop) and the three holtz fixes under ho-mprnsxf
-  (the finish, GitHub #91). ho-jrx4g3e, under ho-c3wabwr, is the cause of
-  the looping. The ask to sahjhan under ho-mprnsxf is not an edge: a run
-  does not need it. The transcripts of run 2 added 34 more under
-  ho-ws1mcvk (postmortem:
-  docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md); ask the
-  owner which of those the run waits for.
+  One `needs` edge is left: ho-c3wabwr, and under it only recording the
+  target's lint
+  command and interpreter at recon (ho-skmgw1p). tqdm needs that one: it
+  lints with
+  `python3 -m flake8 ...`, and the gate runs `ruff check .`. The fixes
+  from run 2's
+  transcripts under ho-ws1mcvk are done but for the per-agent edit count,
+  which waits
+  on sahjhan and which a run does not need.
   
   The fixes change files the ledger seals, so the next run is a fresh one
-  on a release that carries them, not a continuation.
+  on a release
+  that carries them, not a continuation.
   
   What run 2 already drove, from its ledger
   (`~/Documents/3rd-party-code/tqdm/docs/holtz/runs/1/ledger.jsonl`):
   
   - GitHub #73's quiz path: posed and passed for 13 of 13 lenses. The
-  issue is closed on the owner's word.
+  issue is closed
+  on the owner's word.
   - `fix_commit` passed its real gates 198 times against a real daemon.
-  Whether one of those was the escape W07 / item 3 means is not checked.
+  Whether one of
+  those was the escape W07 / item 3 means is not checked.
   - W11 / item 42, a real per-actor `enforcement_merge`: not checked. The
-  ledger does not record that call, so look in the transcripts.
+  ledger does
+  not record that call, so look in the transcripts.
   
-  What the next run has to show about the quiz, which has changed since
-  and
-  has only been driven in throwaway projects:
+  What the next run has to show, because it has only been driven in tests:
   
+  - Holtz hands over to Step 14 once no CRITICAL and no `user_reachable`
+  HIGH is open,
+  and leaves the MEDIUM and LOW findings. This is what run 2 failed on.
+  The first
+  `lens_sweep_started` should follow the last such `finding_resolved` in
+  the same
+  window.
   - Recon sends an agent with no tools through the staged questions. Its
   `quiz_blind_check` rows give the share that could be guessed (`guessed`
-  of `asked`), and `quiz_bank_generated` follows. Look for more than three
-  checks, or a lens short of five: both mean the refill step is not
-  working.
+  of
+  `asked`), and `quiz_bank_generated` follows. More than three checks, or
+  a lens short
+  of five, means the refill step is not working.
   - Every sweep is asked, not only a lens's first. `quiz_posed` and
-  `quiz_answered` should be about two a lens. Any `quiz_exhausted` needs a
-  person, so one means the run failed.
+  `quiz_answered`
+  should be about two a lens. Any `quiz_exhausted` needs a person, so one
+  means the
+  run failed.
+  - `finalize` asks nothing. With new patterns it records `staged`, and
+  the last
+  message names the files.
+  - STATUS.md says `**Project:** tqdm`, and "pending commits" in the
+  primer goes back
+  to zero.
+  - Right after `holtz-start`, `boundary_check.py` prints `BOUNDARY:
+  confined`. The
+  settings file is now replaced rather than rewritten, and how an open
+  Claude Code
+  session takes that has not been observed.
 ---
 No audit has run end to end on this release; the release notes say so under
 "known gaps". P1's band is "before functional testing", and that run is still
@@ -104,6 +130,7 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-23T18:07Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
 - 2026-12-23T18:40Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
 - 2026-12-25T00:44Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
+- 2026-12-26T02:03Z handoff by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.
