@@ -23,3 +23,6 @@ Done when the Fast Path has a `test/*` branch that can be followed as written.
 
 ## log
 - 2026-12-23T18:40Z created
+
+## comments
+- 2026-12-26T01:22Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Owner, 2026-12-26, in session. Asked whether the ledger should name what was broken when a test-only finding is shown failing on a mutant: chose "Add a 'mutant' field (Recommended)": "An optional field on the failing-test event naming the deliberate break, such as 'std.py:88 return True removed'."

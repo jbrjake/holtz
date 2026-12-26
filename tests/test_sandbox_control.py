@@ -352,6 +352,59 @@ class TestSettingsRoundTrip:
 
 @pytest.mark.slow
 @pytest.mark.integration
+class TestTheSettingsAreReplacedWhole:
+    """The daemon reads the settings on every request, and refuses to serve when
+    it cannot parse them."""
+
+    def _written_over(self, path, before):
+        path.write_text(json.dumps(before), encoding="utf-8")
+        return _load()
+
+    def test_the_write_is_atomic_to_a_reader(self, tmp_path, monkeypatch):
+        path = tmp_path / "settings.local.json"
+        module = self._written_over(path, {"was": 1})
+        seen = []
+        dump = json.dump
+
+        def read_while_writing(doc, fh, **kwargs):
+            dump(doc, fh, **kwargs)
+            seen.append(path.read_text(encoding="utf-8"))
+
+        monkeypatch.setattr(module.json, "dump", read_while_writing)
+        module._write_json(str(path), {"is": 2})
+        assert [json.loads(text) for text in seen] == [{"was": 1}]
+        assert json.loads(path.read_text(encoding="utf-8")) == {"is": 2}
+        assert os.listdir(tmp_path) == ["settings.local.json"]
+
+    def test_a_failed_write_leaves_what_was_there(self, tmp_path):
+        path = tmp_path / "settings.local.json"
+        module = self._written_over(path, {"was": 1})
+        with pytest.raises(TypeError):
+            module._write_json(str(path), {"is": object()})
+        assert json.loads(path.read_text(encoding="utf-8")) == {"was": 1}
+        assert os.listdir(tmp_path) == ["settings.local.json"]
+
+    def test_a_file_keeps_its_mode_and_a_new_one_gets_the_usual_one(self, tmp_path):
+        path = tmp_path / "settings.local.json"
+        module = self._written_over(path, {})
+        path.chmod(0o640)
+        module._write_json(str(path), {"is": 2})
+        assert path.stat().st_mode & 0o777 == 0o640
+
+        usual, new = tmp_path / "usual", tmp_path / "new" / "settings.local.json"
+        usual.touch()
+        module._write_json(str(new), {})
+        assert new.stat().st_mode & 0o777 == usual.stat().st_mode & 0o777
+
+    def test_a_symlink_keeps_pointing_at_its_file(self, tmp_path):
+        real, link = tmp_path / "dotfiles.json", tmp_path / "settings.local.json"
+        module = self._written_over(real, {"was": 1})
+        link.symlink_to(real)
+        module._write_json(str(link), {"is": 2})
+        assert link.is_symlink()
+        assert json.loads(real.read_text(encoding="utf-8")) == {"is": 2}
+
+
 class TestArmDisarmAgainstALiveDaemon:
     """The unit tests above check the parts; this checks that they add up.
 
@@ -371,6 +424,9 @@ class TestArmDisarmAgainstALiveDaemon:
         # and the daemon resolved this hook to a trusted caller. Anything less
         # and the receipt names which of the two failed.
         assert receipt.startswith("HOLTZ ARMED"), receipt
+        # The daemon read the settings. Nothing has looked at a shell yet.
+        assert "shell is sandboxed" not in receipt
+        assert "checks that this session's shell is confined" in receipt
 
         sock = os.path.join(env["home"], ".holtz", "run")
         assert os.path.isdir(sock)

@@ -226,9 +226,18 @@ def main() -> None:
         # OSError says the binary or its path is wrong — and a handler that
         # reports neither is why three sessions could not falsify anything
         # about the load-flaky primer tests. The timeout above is unchanged.
+        #
+        # Agents running test suites are enough load to time it out, so the
+        # state sahjhan wrote at the last transition is given instead.
+        cached = read_status_cache_state(cwd)
+        state = (
+            f"The state is '{cached}' by status-cache.json, which sahjhan writes at "
+            f"every transition. Run `{binary} --config-dir {config_dir} status` for "
+            "the rest."
+            if cached else "Protocol state is unknown."
+        )
         exit_warn(_degraded(
-            f"`sahjhan status` did not complete ({type(exc).__name__}). "
-            "Protocol state is unknown.",
+            f"`sahjhan status` did not complete ({type(exc).__name__}). {state}",
             boundary_refusal, enforcement_failed,
         ), "UserPromptSubmit")
 

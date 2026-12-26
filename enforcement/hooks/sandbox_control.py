@@ -38,8 +38,10 @@ import fcntl
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Iterator
 
@@ -220,10 +222,36 @@ def _read_json(path: str) -> dict | None:
 
 
 def _write_json(path: str, doc: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(doc, f, indent=2)
-        f.write("\n")
+    """Replace `path` in one step, so no reader finds it empty or half written.
+
+    The daemon reads the settings on every request and refuses to serve when it
+    cannot parse them. A symlink keeps pointing at its file, and a file keeps its
+    mode.
+    """
+    path = os.path.realpath(path)
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    fd, partial = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(doc, f, indent=2)
+            f.write("\n")
+        os.chmod(partial, _mode_for(path))
+        os.replace(partial, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(partial)
+        raise
+
+
+def _mode_for(path: str) -> int:
+    """The mode `path` has, or the one `open` would give a new file."""
+    try:
+        return stat.S_IMODE(os.stat(path).st_mode)
+    except OSError:
+        umask = os.umask(0)
+        os.umask(umask)
+        return 0o666 & ~umask
 
 
 def _apply_settings(cwd: str, deny_rule: str | None = None) -> bool:
@@ -547,9 +575,10 @@ def arm(cwd: str, transcript_path: str | None = None) -> str:
         )
 
     return (
-        "HOLTZ ARMED. The agent's shell is sandboxed and cannot reach the "
-        f"daemon socket ({sock_path}); hooks, which run outside the sandbox, "
-        "still can.\n"
+        "HOLTZ ARMED. The settings that sandbox the agent's shell are written, "
+        f"and they keep it from the daemon socket ({sock_path}). Hooks run "
+        "outside the sandbox and still reach it. The audit's first step checks "
+        "that this session's shell is confined.\n"
         + (
             "  • The last audit's daemon died partway, so that run is over. Its "
             "ledger is still in docs/holtz/runs/.\n" if ended else ""

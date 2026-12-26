@@ -8,7 +8,7 @@ docs:
   - skills/holtz/references/phase-recon.md#confirm-the-boundary-before-anything-else
 discovered-from: ho-nkq5p22
 relates: [ho-nkq5p22]
-status: open
+status: done
 created: 2026-12-08T04:19Z
 parent: ho-btsj8aa
 ---
@@ -28,3 +28,4 @@ transcripts under `~/.claude/projects/-Users-jonr-Documents-3rd-party-code-tqdm/
 
 ## log
 - 2026-12-08T04:19Z created
+- 2026-12-26T01:22Z open→done — verify exit 0 @ b6dd205+15

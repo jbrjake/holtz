@@ -7,7 +7,7 @@ seq: 54
 verify: contains tests/test_sandbox_control.py /def test_[a-z0-9_]*atomic/
 docs:
   - docs/superpowers/plans/2026-12-23-tqdm-run-2-postmortem.md#f17-a-settings-write-can-look-like-a-missing-boundary
-status: open
+status: done
 created: 2026-12-23T18:06Z
 ---
 `_write_json` (`sandbox_control.py:221`) opens `settings.local.json` with `"w"`,
@@ -22,3 +22,5 @@ Done when the named test shows a reader never sees an empty or partial file.
 
 ## log
 - 2026-12-23T18:06Z created
+- 2026-12-26T01:22Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-26T01:22Z doing→done — verify exit 0 @ b6dd205+10

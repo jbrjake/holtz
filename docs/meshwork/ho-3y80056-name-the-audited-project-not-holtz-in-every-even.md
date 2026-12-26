@@ -37,3 +37,6 @@ correct (the auditor is holtz or justine) and stays.
 
 ## log
 - 2026-12-09T19:11Z created
+
+## comments
+- 2026-12-26T01:22Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Owner, 2026-12-26, in session. Asked where the taught commands get the audited project's name: chose "The folder name (Recommended)": "Commands say project=<project>, defined once as the project's folder name, matching what the six hooks already record. The orchestrator passes it to fixers, whose worktree folders have other names." Asking sahjhan to fill project, run and auditor in itself was offered and not chosen.

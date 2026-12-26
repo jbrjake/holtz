@@ -8,7 +8,7 @@ verify: lacks enforcement/hooks/sandbox_control.py /shell is sandboxed and canno
 docs:
   - skills/holtz/references/phase-recon.md#confirm-the-boundary-before-anything-else
 relates: ["ho-0188cpz"]
-status: open
+status: done
 created: 2026-12-08T04:19Z
 ---
 `sandbox_control.arm()` returns "HOLTZ ARMED. The agent's shell is sandboxed
@@ -27,3 +27,5 @@ The claim also appears in an `enforcement/events.toml:715` comment and the
 
 ## log
 - 2026-12-08T04:19Z created
+- 2026-12-26T01:22Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-26T01:22Z doing→done — verify exit 0 @ b6dd205+14
