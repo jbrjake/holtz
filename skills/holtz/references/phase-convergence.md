@@ -33,7 +33,7 @@ Once per run, in `all_perspectives_clean`. Triage every open finding, at every s
 3. For each finding it could not reproduce, one at a time:
    ```bash
    sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event fix_start \
-     --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN
+     --field project=<project> --field run=N --field auditor=holtz --field finding_id=BH-NNN
    ```
    Write the evidence to `docs/holtz/investigations/BH-NNN.md` ([format](investigation-format.md)), then:
    ```bash

@@ -4,7 +4,7 @@
 
 <HARD-GATE>
 Before entering the fix loop, read [references/step-10-fix-loop.md](references/step-10-fix-loop.md) and record:
-`sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event reference_read --field project=holtz --field run=N --field auditor=holtz --field path=step-10-fix-loop.md`
+`sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event reference_read --field project=<project> --field run=N --field auditor=holtz --field path=step-10-fix-loop.md`
 The `fix_loop_start` transition will not pass without this event.
 </HARD-GATE>
 
@@ -56,7 +56,7 @@ Findings caused by the same fix commit go to **one** subagent, ahead of the rest
 Take the other findings in punchlist order, up to three subagents in flight:
 
 **Step A — Dispatch the fix subagents (investigate + author + verify, each in its own worktree).**
-Launch up to **3** Agent subagents at once, one finding or one group each, with `isolation: "worktree"`. Give each: the finding (ID, description, location, category, Discovery Chain), which triage path it falls under (see [references/step-10-fix-loop.md](references/step-10-fix-loop.md)), the instruction to work **only** what it was given, the name of the branch you merge onto (`git rev-parse --abbrev-ref HEAD`), the run number, and `$CLAUDE_PLUGIN_ROOT` so it can invoke Sahjhan.
+Launch up to **3** Agent subagents at once, one finding or one group each, with `isolation: "worktree"`. Give each: the finding (ID, description, location, category, Discovery Chain), which triage path it falls under (see [references/step-10-fix-loop.md](references/step-10-fix-loop.md)), the instruction to work **only** what it was given, the name of the branch you merge onto (`git rev-parse --abbrev-ref HEAD`), the project's name, the run number, and `$CLAUDE_PLUGIN_ROOT` so it can invoke Sahjhan.
 
 **Model routing:** `model: "sonnet"` for a test that can't fail, or a fix confined to one file. Everything else → `model: "opus"`.
 
@@ -120,7 +120,7 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" defer batch --severity lo
 
    ```bash
    sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding \
-     --field project=holtz --field run=N --field auditor=holtz \
+     --field project=<project> --field run=N --field auditor=holtz \
      --field phase=fix_loop --field step=12 \
      --field id=BH-NNN --field severity=HIGH --field category=bug/logic \
      --field location="file.py:1" --field perspective=component \
@@ -194,7 +194,7 @@ Step 10 hands over here. The first lens is swept in `fix_loop`, straight away an
 | cross-file | covered | **Focused:** Re-trace entry points from lens registry using updated impact graph. Focus on paths affected by fixes since initial audit. Record `sweep_type=cross-file-focused`. |
 | cross-file | not covered | **Full:** Standard Steps 6-8 scoped to this lens entry point. Record `sweep_type=full`. |
 
-For each lens sweep, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event lens_sweep_started --field project=holtz --field run=N --field auditor=holtz --field perspective={lens} --field sweep_type={type}`
+For each lens sweep, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event lens_sweep_started --field project=<project> --field run=N --field auditor=holtz --field perspective={lens} --field sweep_type={type}`
 
 **Sweep brief.** Dispatch every sweep, first and second, to a subagent of its own, one lens each. Put this in its prompt with `<lens>` filled in:
 
@@ -240,7 +240,7 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition resume
 Fix the sweep's findings in Step 10. Once no CRITICAL and no `user_reachable` HIGH is open under this lens and the full suite is green, record the iteration:
 
 ```bash
-sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event iteration_complete --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=14 --field perspective={lens} --field items_resolved={resolved} --field items_remaining={remaining} --field test_count={tests} --field tests_passed=true
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event iteration_complete --field project=<project> --field run=N --field auditor=holtz --field phase=fix_loop --field step=14 --field perspective={lens} --field items_resolved={resolved} --field items_remaining={remaining} --field test_count={tests} --field tests_passed=true
 ```
 
 `set complete perspective` needs two iterations for the lens, each after a sweep of its own. After the first, record `lens_sweep_started` again, sweep the lens over what the fixes changed, fix what it finds to the same line, and record the second.

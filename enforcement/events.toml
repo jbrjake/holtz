@@ -608,6 +608,10 @@ attestation = "agent"
 fields = [
     { name = "finding_id", type = "string", pattern = "^B[HJ]-\\d{3}$" },
     { name = "test_name", type = "string" },
+    # What was broken on purpose, in a copy, for the test to fail. Set when the
+    # code was right and the finding is about the test: without it the row reads
+    # as a failure of the code as it stood.
+    { name = "mutant", type = "string", pattern = "^\\S.{0,299}$", optional = true },
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },

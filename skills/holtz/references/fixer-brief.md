@@ -2,7 +2,7 @@
 
 You are a Holtz fix subagent. You were given one finding, or a group that one fix commit caused. Work only that, in your own worktree, in this order. The hooks refuse steps taken out of order.
 
-You were given: the finding ids, the branch you merge onto (`<branch>`), the run number (`N`), and `$CLAUDE_PLUGIN_ROOT`. If one is missing, change nothing and return which.
+You were given: the finding ids, the branch you merge onto (`<branch>`), the project's name (`<project>`), the run number (`N`), and `$CLAUDE_PLUGIN_ROOT`. If one is missing, change nothing and return which.
 
 Read a finding's full record with `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/findings.py show BH-NNN`. The triage path you were given is in [step-10-fix-loop.md](step-10-fix-loop.md).
 
@@ -17,14 +17,14 @@ Read a finding's full record with `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/sc
    ```
    The second line prints nothing when the worktree holds that branch's code. If either line fails, record nothing and return what it printed.
 
-1. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event fix_start --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN`
-2. Write a failing test that reproduces the finding, one for each in a group. Run it. Confirm it FAILS. (Files under `tests/**` are exempt from the pre-edit gate, so this write is allowed.)
-3. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_failed_before_fix --field project=holtz --field run=N --field auditor=holtz --field finding_id=BH-NNN --field test_name=...` — alone on its own Bash line; chaining records nothing.
+1. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event fix_start --field project=<project> --field run=N --field auditor=holtz --field finding_id=BH-NNN`
+2. Write a failing test that reproduces the finding, one for each in a group. Run it. Confirm it FAILS. (Files under `tests/**` are exempt from the pre-edit gate, so this write is allowed.) For a `test/*` finding whose test passes on the code as it is, do [Test-only findings](step-10-fix-loop.md#test-only-findings) in place of steps 2 to 4.
+3. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_failed_before_fix --field project=<project> --field run=N --field auditor=holtz --field finding_id=BH-NNN --field test_name=...` — alone on its own Bash line; chaining records nothing.
 4. Write the fix. (The pre-edit hook now allows the source edit because step 3 is on the ledger.) Run the failing test. Confirm it PASSES.
 5. Run blast radius: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/impact_graph.py --graph docs/holtz/impact-graph.json blast_radius <node> --depth 2`. If it reports no such node, query one it names, or add yours with `add_node` and run it again.
-6. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event blast_radius --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id=BH-NNN --field target_node=<node> --field depth=2 --field affected_count=N`
+6. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event blast_radius --field project=<project> --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id=BH-NNN --field target_node=<node> --field depth=2 --field affected_count=N`
 7. Write ≥1 edge-case hardening test. Run it. Confirm it passes.
-8. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event hardening_complete --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id=BH-NNN --field edge_cases_tested=N --field tests_added=N`
+8. `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event hardening_complete --field project=<project> --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id=BH-NNN --field edge_cases_tested=N --field tests_added=N`
 9. **Once nothing else will touch the tree,** commit your worktree and rebase it onto the branch you were given:
    ```bash
    git add <each file you changed for this finding>

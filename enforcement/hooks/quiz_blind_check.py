@@ -38,6 +38,7 @@ from _common import (  # noqa: E402
     exit_stop_allow,
     exit_stop_block,
     get_run_number,
+    project_name,
     read_event,
     record_authed_event,
 )
@@ -222,7 +223,7 @@ def main() -> None:
         store_quiz_bank(bank, cwd)
         rest = next_batch(bank)
         record_authed_event("quiz_blind_check", {
-            "project": os.path.basename(os.path.normpath(cwd)) or "project",
+            "project": project_name(cwd),
             "run": get_run_number(cwd),
             "auditor": "holtz",
             "asked": str(len(batch)),

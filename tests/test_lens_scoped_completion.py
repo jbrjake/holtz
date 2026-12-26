@@ -560,6 +560,7 @@ def _args(text: str, lens: str = LENS) -> list[str]:
     text = text.replace('--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"', "")
     for spelling, value in (
         ("<name>", lens), ("{lens}", lens), ("{type}", "full"), ("run=N", "run=1"),
+        ("<project>", "t"),
         ("{resolved}", "0"), ("{remaining}", "0"), ("{tests}", "1"),
     ):
         text = text.replace(spelling, value)

@@ -15,7 +15,7 @@ It holds:
 When you settle something the ledger does not show and the next context would otherwise have to work out again, record it as it happens, in one line of at most 300 characters:
 
 ```bash
-sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event decision --field project=holtz --field run=N --field auditor=holtz --field text="<decision>"
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event decision --field project=<project> --field run=N --field auditor=holtz --field text="<decision>"
 ```
 
 Record a design a fixer has to follow, a known limit you chose not to file, or a commit that is waiting to be merged and why. Name the finding or commit it is about. To change one, record the new decision; the newest is listed first.

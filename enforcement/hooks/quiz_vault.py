@@ -32,11 +32,11 @@ import base64
 import binascii
 import contextlib
 import json
-import os
 
 from _common import (
     _daemon_request,
     _get_daemon_socket_path,
+    project_name,
     record_authed_event,
 )
 
@@ -124,12 +124,11 @@ def record_bank_generated(
     """
     bank = read_quiz_bank_safe(cwd)
     lenses = {q.get("lens") for q in bank if q.get("lens")}
-    project = os.path.basename(os.path.normpath(cwd)) or "project"
     with contextlib.suppress(OSError, RuntimeError):
         record_authed_event(
             "quiz_bank_generated",
             {
-                "project": project,
+                "project": project_name(cwd),
                 "run": str(run),
                 "auditor": auditor,
                 "question_count": str(len(bank)),

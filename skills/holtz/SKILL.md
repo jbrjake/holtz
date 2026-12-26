@@ -102,6 +102,8 @@ All protocol state is managed by the Sahjhan enforcement engine. Use these canon
 
 > **`--config-dir` is required** when running as an installed plugin. Use `--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"` on every sahjhan command. Without it, sahjhan looks for `enforcement/` in the target project (which doesn't exist) and fails. The examples below omit it for brevity — always include it.
 
+> **`<project>` and `N` in a command** are the name of the audited project's folder, the one `docs/holtz/` is in, and the run number. Write both out. A fix subagent's worktree has another folder name, so give it the project's.
+
 > **First-run binary bootstrap (expected).** The `sahjhan` binary is ~115 MB per platform and is **not** shipped inside the plugin — `bin/sahjhan` is a symlink whose target is absent until first use. The very first `sahjhan …` command triggers a one-time download of the pinned version (fetched from the sahjhan GitHub release and verified against a checksum) into the plugin's `bin/`. This needs network access. If that first command reports `command not found`, **run it once more** — the PreToolUse bootstrap hook fetches the binary before the retry. This is normal onboarding, not a failure.
 
 > **Gate-evaluation environment.** Gate commands run `python3` (needs ≥3.9 on `PATH`) and expand `$CLAUDE_PLUGIN_ROOT`. If a transition fails with a JSON/parse error like `stdout is not valid JSON` or `EOF while parsing`, it usually means the gate command didn't run at all — check that `python3` is on `PATH` and `$CLAUDE_PLUGIN_ROOT` is set in the environment sahjhan sees. That is an environment problem, not a data problem.
@@ -117,22 +119,22 @@ sahjhan ledger create --from run N --activate
 # fix_commit transition — you do not record it by hand in the fix loop; see
 # references/phase-fix-loop.md Step B. The finding_resolved command below is
 # shown for reference only (e.g. reconciling an out-of-band resolution).
-sahjhan event finding --field project=holtz --field run=N \
+sahjhan event finding --field project=<project> --field run=N \
   --field auditor=holtz --field phase=audit --field step=7 \
   --field id=BH-001 --field severity=HIGH --field category=doc/drift \
   --field location="README.md:108" --field perspective=public-contract \
   --field reachability=user_reachable \
   --field description="Pattern count stale"
 # (auto-emitted by `transition fix_commit BH-001`):
-# sahjhan event finding_resolved --field project=holtz --field run=N \
+# sahjhan event finding_resolved --field project=<project> --field run=N \
 #   --field auditor=holtz --field phase=fix_loop --field step=10 \
 #   --field id=BH-001 --field commit_hash=abc1234
 
 # Record recon and audit events
-sahjhan event recon_finding --field project=holtz --field run=N \
+sahjhan event recon_finding --field project=<project> --field run=N \
   --field auditor=holtz --field phase=recon --field step=0 \
   --field topic=architecture --field content="Four layers..."
-sahjhan event audit_claim --field project=holtz --field run=N \
+sahjhan event audit_claim --field project=<project> --field run=N \
   --field auditor=holtz --field phase=audit --field step=6 \
   --field source="README.md:15" --field claim="Supports 13 lenses" \
   --field verdict=VERIFIED --field evidence="..."
@@ -157,31 +159,31 @@ sahjhan set status perspective         # which perspectives are done
 sahjhan ledger checkpoint --snapshot pre-clear
 
 # Record events (all use --field key=value syntax; each takes the fields shown)
-sahjhan event recon_step --field project=holtz --field run=N \
+sahjhan event recon_step --field project=<project> --field run=N \
   --field auditor=holtz --field phase=recon --field step=0 \
   --field artifact_path=docs/holtz/recon/step0-project-overview.md
-sahjhan event decision --field project=holtz --field run=N \
+sahjhan event decision --field project=<project> --field run=N \
   --field auditor=holtz --field text="BH-710: stop putting stand-ins into logger.handlers"
-sahjhan event fix_start --field project=holtz --field run=N \
+sahjhan event fix_start --field project=<project> --field run=N \
   --field auditor=holtz --field finding_id=BH-001
-sahjhan event blast_radius --field project=holtz --field run=N \
+sahjhan event blast_radius --field project=<project> --field run=N \
   --field auditor=holtz --field phase=fix_loop --field step=10 \
   --field target_node=module.py --field depth=2 \
   --field affected_count=5 --field finding_id=BH-001
-sahjhan event hardening_complete --field project=holtz --field run=N \
+sahjhan event hardening_complete --field project=<project> --field run=N \
   --field auditor=holtz --field phase=fix_loop --field step=10 \
   --field finding_id=BH-001 --field edge_cases_tested=3 --field tests_added=2
-sahjhan event iteration_complete --field project=holtz --field run=N \
+sahjhan event iteration_complete --field project=<project> --field run=N \
   --field auditor=holtz --field phase=fix_loop --field step=10 \
   --field perspective=component --field items_resolved=3 --field items_remaining=2 \
   --field test_count=50 --field tests_passed=true
 # Snapshot for gate comparison (key must match snapshot_compare reference in transitions.toml)
-sahjhan event snapshot --field project=holtz --field run=N \
+sahjhan event snapshot --field project=<project> --field run=N \
   --field auditor=holtz --field key=pre_audit_edge_count --field value=28
 # mode is for audit trail only — gate checks presence, not mode value
-sahjhan event justine_dispatched --field project=holtz --field run=N \
+sahjhan event justine_dispatched --field project=<project> --field run=N \
   --field auditor=holtz --field mode=full
-sahjhan event merge_agent_dispatched --field project=holtz --field run=N \
+sahjhan event merge_agent_dispatched --field project=<project> --field run=N \
   --field auditor=holtz
 ```
 

@@ -79,7 +79,7 @@ from _common import (  # noqa: E402
     bash_output,
     exit_ok,
     exit_warn,
-    project_anchor,
+    project_name,
     read_event,
     record_authed_event,
 )
@@ -331,7 +331,7 @@ def main() -> None:
         # so a three-wide run recorded three different project names for one
         # project. `tree_hash` and the scope below stay on `root` on purpose:
         # those describe the tree that was actually tested.
-        "project": os.path.basename(project_anchor(cwd)),
+        "project": project_name(cwd),
         "run": _run_number(cwd),
         "auditor": "holtz",
         "tree_hash": compute_tree_hash(root),

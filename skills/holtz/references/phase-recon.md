@@ -18,7 +18,7 @@ It sandboxes your shell away from the daemon socket that holds the quiz answers.
 
 #### Run Initialization
 
-Determine the run number N (check `docs/holtz/runs/` for existing runs, or start at 1), then set up the run ledger and protocol state — **both commands must succeed before any events are recorded:**
+Determine the run number N (check `docs/holtz/runs/` for existing runs, or start at 1). `<project>` in the commands below is the name of the audited project's folder. Then set up the run ledger and protocol state — **both commands must succeed before any events are recorded:**
 
 > **`--config-dir` is required** when running as an installed plugin. The enforcement config lives in the plugin cache at `$CLAUDE_PLUGIN_ROOT/enforcement`, not in the target project. All sahjhan commands must include `--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"`. Without it, sahjhan looks for `enforcement/` relative to CWD (the target project) and fails.
 
@@ -83,7 +83,7 @@ Create `docs/holtz/` and `docs/holtz/recon/`. Read project structure, docs, CLAU
 
 Output: `docs/holtz/recon/step0-project-overview.md`
 
-**After each step:** record a `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_step` with the step number and artifact path. Additionally, record significant findings as `recon_finding` events (e.g., `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_finding --field project=holtz --field run=N --field auditor=holtz --field phase=recon --field step=N --field topic=architecture --field content="..."`) so they are captured in the ledger alongside the markdown artifacts.
+**After each step:** record a `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_step` with the step number and artifact path. Additionally, record significant findings as `recon_finding` events (e.g., `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_finding --field project=<project> --field run=N --field auditor=holtz --field phase=recon --field step=N --field topic=architecture --field content="..."`) so they are captured in the ledger alongside the markdown artifacts.
 
 ### Step 1: Run Toolchain (Subagent)
 
@@ -98,7 +98,7 @@ Output: `docs/holtz/recon/step1-toolchain.md`
 **A test that cannot run in this environment** (it needs a network, or a semaphore the sandbox denies): record it now, one command per test. Suite runs leave it out, and STATUS.md lists it.
 
 ```bash
-sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_excluded --field project=holtz --field run=N --field auditor=holtz --field test_id="tests/test_pool.py::test_workers" --field reason="needs a semaphore the sandbox denies"
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_excluded --field project=<project> --field run=N --field auditor=holtz --field test_id="tests/test_pool.py::test_workers" --field reason="needs a semaphore the sandbox denies"
 ```
 
 This works only during recon. After it, skip the test in the project's own files.

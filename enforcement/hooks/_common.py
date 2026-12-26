@@ -404,6 +404,14 @@ def project_anchor(cwd: str) -> str:
         current = parent
 
 
+def project_name(cwd: str) -> str:
+    """The audited project's name: its folder's, from anywhere inside it.
+
+    A linked worktree has a folder name of its own, and a subdirectory another.
+    """
+    return os.path.basename(project_anchor(cwd)) or "project"
+
+
 def _working_tree(path: str) -> str | None:
     """The repository checkout that holds the directory ``path``, if any."""
     current = os.path.realpath(path)

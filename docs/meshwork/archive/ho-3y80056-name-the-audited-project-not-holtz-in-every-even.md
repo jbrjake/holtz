@@ -8,7 +8,7 @@ seq: 70
 verify: "all(lacks skills/holtz/SKILL.md /project=holtz/, lacks skills/holtz/references/phase-fix-loop.md /project=holtz/, lacks skills/holtz/references/phase-audit.md /project=holtz/, lacks skills/holtz/references/step-10-fix-loop.md /project=holtz/, lacks skills/holtz/references/phase-recon.md /project=holtz/, lacks skills/holtz/references/phase-merge.md /project=holtz/, lacks skills/holtz/references/phase-finalize.md /project=holtz/, lacks enforcement/hooks.toml /project=holtz/, lacks enforcement/hooks/session_start.py /\"project\": \"holtz\"/)"
 docs:
   - skills/holtz/SKILL.md#sahjhan-enforcement-quick-reference
-status: open
+status: done
 created: 2026-12-09T19:11Z
 ---
 tqdm run 2's STATUS.md reads `**Project:** holtz`. Commit 4cec72e made the
@@ -37,6 +37,8 @@ correct (the auditor is holtz or justine) and stays.
 
 ## log
 - 2026-12-09T19:11Z created
+- 2026-12-26T01:52Z open→doing — claimed by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-26T01:52Z doing→done — verify exit 0 @ 10038c7+27
 
 ## comments
 - 2026-12-26T01:22Z [claude (cab6a435-0819-4f94-abd6-012c3cb511f6)] Owner, 2026-12-26, in session. Asked where the taught commands get the audited project's name: chose "The folder name (Recommended)": "Commands say project=<project>, defined once as the project's folder name, matching what the six hooks already record. The orchestrator passes it to fixers, whose worktree folders have other names." Asking sahjhan to fill project, run and auditor in itself was offered and not chosen.

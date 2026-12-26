@@ -26,6 +26,7 @@ from _common import (  # noqa: E402
     exit_stop_allow,
     exit_stop_block,
     mask_fenced_blocks,
+    project_name,
     read_event,
     record_authed_event,
     resolve_config_dir,
@@ -451,7 +452,7 @@ def main() -> None:
 
     # Common fields for all events
     base_fields = {
-        "project": os.path.basename(cwd),
+        "project": project_name(cwd),
         "run": run,
         "auditor": "holtz",
         "perspective": lens,

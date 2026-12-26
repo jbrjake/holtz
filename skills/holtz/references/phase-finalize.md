@@ -29,7 +29,7 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event baseline_updated --
 
 Read [pattern-contribution-protocol.md](pattern-contribution-protocol.md) and follow sections 1-4: discover new patterns from `docs/holtz/patterns-brief.md`, generalize, PII-scrub, and stage the files in `docs/holtz/pattern-submissions/`. Submit nothing and ask the user nothing. Record `staged`, or `no_new_patterns` if there were none:
 ```
-sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event pattern_contribution_complete --field project=holtz --field run=N --field auditor=holtz --field patterns_submitted=0 --field outcome=<staged|no_new_patterns>
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event pattern_contribution_complete --field project=<project> --field run=N --field auditor=holtz --field patterns_submitted=0 --field outcome=<staged|no_new_patterns>
 ```
 
 ### Step 19: Living Punchlist Update (Subagent)

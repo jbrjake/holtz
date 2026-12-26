@@ -146,7 +146,7 @@ class TestRecordedProvenance:
             "any other value silently disables the gate"
         )
         assert fields["source"] == "compact"
-        assert fields["project"] == "holtz"
+        assert fields["project"] == tmp_path.name
         assert fields["auditor"] == "holtz"
         assert fields["run"].isdigit()
 

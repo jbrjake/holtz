@@ -50,6 +50,7 @@ from _common import (  # noqa: E402
     exit_warn,
     lost_run_pid,
     nothing_under_way,
+    project_name,
     read_event,
     record_authed_event,
     resolve_config_dir,
@@ -162,7 +163,7 @@ def main() -> None:
         record_authed_event(
             "context_reset",
             {
-                "project": "holtz",
+                "project": project_name(cwd),
                 "run": _run_number(status, data_dir),
                 "auditor": "holtz",
                 "trigger": "session_start",

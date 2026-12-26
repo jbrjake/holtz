@@ -53,6 +53,7 @@ from _common import (  # noqa: E402
     bash_output,
     exit_ok,
     exit_warn,
+    project_name,
     read_event,
     record_authed_event,
 )
@@ -169,7 +170,7 @@ def main() -> None:
     assert result is not None
 
     fields = {
-        "project": os.path.basename(root),
+        "project": project_name(cwd),
         "run": result.run,
         "auditor": "holtz",
         "phase": SWEEP_PHASE,
