@@ -7,6 +7,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.172.1] - 2026-12-28
+
+_Changes since v0.170.51_
+
+### Added
+- **patterns:** add the five bug patterns proposed in #90
+- **skill:** render the handoff between windows, and ship the fixer's brief
+
+### Fixed
+- **enforcement:** leave recon only with a lint command and interpreter that run
+- **enforcement:** lint with the command recon recorded, not one from the environment
+- **skill:** name the audited project, and say what a test-only finding was shown against
+- **enforcement:** refuse an id nobody filed as unknown, and give one context limit
+- **enforcement:** read the program an interpreter takes on stdin
+- **enforcement:** stop three hooks reporting a state that is not so
+- **enforcement:** charge a quiet commit by its hash, and keep BLOCKED for blocks
+- **enforcement:** read a variable set after an option, and a script behind a redirect
+- **skill:** hand over from fixing to lens rotation when nothing left blocks a lens
+- **skill:** finalize without waiting for someone to answer about new patterns
+- **skill:** say one thing about re-filing a deferred finding and checking Justine's
+- **enforcement:** keep Justine's reachability when the merge joins two findings
+- **enforcement:** give a second hardening commit a way out of the commit gate
+- **enforcement:** let the merge agent decide which findings are the same bug
+- **enforcement:** run the test that reads a changed README, not the whole suite
+- **skill:** drop the impact graph's risk score, which nothing ever set
+- **skill:** add the links a lens sweep finds to the impact graph
+- **enforcement:** do not run the whole suite because a README changed
+- **enforcement:** let an affected suite run narrow
+- **skill:** teach the sweep brief, and quiz every sweep that follows it
+- **enforcement:** drop the lens quiz questions that can be guessed
+- **enforcement:** let the lens quiz ask questions that cannot be guessed
+- **enforcement:** keep the amplification breaker reading after pattern rounds stop
+- **skill:** redesign a fix that caused two open findings instead of patching it
+- **skill:** send a final sweep back only for what converge refuses
+- **enforcement:** owe one stale sweep a run, just before the final sweep
+- **enforcement:** count a lens iteration only for a clean sweep of its own
+- **enforcement:** say why a green suite run was not recorded, and when one was
+- **enforcement:** hold fix_commit to the finding's own blast radius and hardening
+- **enforcement:** refuse a blocked command typed with the engine's platform name
+- **skill:** put each fixer's worktree on the audited branch before it reads code
+- **enforcement:** let a resume typed in a longer line turn enforcement back on
+- **enforcement:** ask for the finding's own failing test when its fix is committed
+- **enforcement:** stop PYTEST_ADDOPTS from hiding a failing test in a full green
+- **skill:** leave recon before Step 6 records its first finding
+- **enforcement:** judge a source write by where it lands, not by the session's cwd
+- **enforcement:** judge a shell write by the agent that makes it
+- **enforcement:** refuse a write to a ledger or rendered document however it is spelled
+- **enforcement:** refuse to move or delete a run's ledger and rendered documents
+- **enforcement:** let holtz-start arm after a daemon died mid-run
+- **enforcement:** let a second audit start, and stop calling a finished one dead
+- **skill:** archive a run without putting violations on the next one
+- **enforcement:** pin sahjhan 0.29.2, which holds a run to its own config
+- **skill:** drop prediction scoring and keep the Step 4 list
+- **enforcement:** hold every sahjhan call to the audit's own config, wrapped or not
+- **skill:** teach the route from one lens to the next; refuse a hand-written completion
+- **enforcement:** pin sahjhan 0.29.1, whose set complete runs its gates
+- **enforcement:** count each finding once in SUMMARY.md
+- **enforcement:** write SUMMARY.md when the run converges
+- **enforcement:** hash the working tree when the target gitignores docs/ or .claude/
+
+### Documentation
+- **readme:** say what sends a final sweep back to the fix loop
+- postmortem of tqdm run 2 from its 28 sessions; file 28 defects and an ask
+
+### Infrastructure
+- arm the second daemon a second after the run it follows
+- pass on CI's node 24.24.0 and on Linux's engine name
+- **store:** hold the v0.172.1 release notes for the owner's review
+- **store:** ask sahjhan to drain a gate command's output while it runs
+- **store:** hand off recording the target's lint command, the last thing before a run
+- **store:** hand off keeping Justine's reachability on a join, with the suite green on v0.171.9
+- **store:** close the umbrella on what recorded evidence means
+- **store:** hand off matching merge twins, with the suite green on v0.171.6
+- **store:** hand off matching merge twins, and hold two questions
+- **store:** hand off the lens quiz's blind check
+- **store:** hand off making verify_suite's affected scope narrow
+- **store:** ask sahjhan to refuse an event type the config does not declare
+- seed a protocol state through a gateless transition, not a hand-written row
+- **store:** adopt sahjhan 0.29.1 in three steps; ask for a config seal on run ledgers
+- **store:** file the last six run 2 defects; put every open task under one root
+- **store:** owner rulings on tqdm run 2 and seccomp; GitHub #73 is closed
+- **store:** tqdm run 2 converged; file GitHub #90 and #91 and the transcript analysis
+- **store:** record the owner's deferral of ho-83hj0mk until tqdm run 2 converges (2026-12-15 status sitting)
+- **store:** record tqdm run 2 as failed; file its cause and the STATUS project bug
+- **store:** close ho-5d2pmmk on eaef619; record the owner's rulings on run 2 and ho-skmgw1p
+- **store:** file ho-c3wabwr and two children, what stopped tqdm run 2 in the fix loop
+- **store:** close ho-0188cpz on the owner's word; a fresh tqdm clone confines
+- **store:** ho-0188cpz's interactive TUI cases do not reproduce
+- **store:** ho-0188cpz's plugin case does not reproduce; ho-fjtbqef reproduced
+- **store:** file ho-9sszgx6 and four children, what stopped tqdm run 2 at Step 0
+- **store:** close ho-ke67p9v on 686ee8a
+- run the PR-only contract sync check in pre-release-check.sh
+- **store:** v0.170.51 is released; close ho-e4ek1jq and ho-8xy0qsd; hand off tqdm run 2
+
 ## [0.170.51] - 2026-12-07
 
 _Changes since v0.170.16_

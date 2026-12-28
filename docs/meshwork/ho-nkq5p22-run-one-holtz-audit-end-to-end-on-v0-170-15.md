@@ -4,7 +4,7 @@ title: Run one Holtz audit end to end on v0.170.15
 category: functional
 labels: [owner-call]
 seq: 100
-needs: [ho-f859ass, ho-8d7yrc6, ho-e4ek1jq, ho-9sszgx6, ho-c3wabwr, ho-2g0agqs, ho-0w22g94, ho-kwfxx7s, ho-yrzvm7s]
+needs: [ho-f859ass, ho-8d7yrc6, ho-e4ek1jq, ho-9sszgx6, ho-c3wabwr, ho-2g0agqs, ho-0w22g94, ho-kwfxx7s, ho-yrzvm7s, ho-99qxwcx]
 docs:
   - docs/superpowers/plans/2026-08-27-release-worklist.md#p1--before-functional-testing
 status: open

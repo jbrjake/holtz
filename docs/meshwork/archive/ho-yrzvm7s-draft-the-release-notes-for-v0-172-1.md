@@ -1,15 +1,15 @@
 ---
 id: ho-yrzvm7s
 title: Draft the release notes for v0.172.1
-status: blocked
+status: done
 category: release
 verify: exists docs/meshwork/attachments/ho-yrzvm7s/release-notes.md
 docs:
   - CLAUDE.md#cutting-a-release
 seq: 1
 created: 2026-12-28T19:17Z
-blocked-reason: a question for the director
-director-question: "Review the uncommitted draft RELEASE-NOTES-v0.172.1.md at the repo root. Approve it as it stands, or edit it in place and say so. Should the release then be cut with it, and GitHub #90 and #91 closed once it is out?"
+blocked-reason:
+attachments: [attachments/ho-yrzvm7s/release-notes.md]
 ---
 
 Owner, 2026-12-28, in session: "do as you desire on the recon thing, then yes push to
@@ -34,3 +34,8 @@ On release, GitHub #90 and #91 are fixed. Closing them is the owner's word.
 ## log
 - 2026-12-28T19:17Z created
 - 2026-12-28T19:17Z open→blocked — a question for the director: Review the uncommitted draft RELEASE-NOTES-v0.172.1.md at the repo root. Approve it as it stands, or edit it in place and say so. Should the release then be cut with it, and GitHub #90 and #91 closed once it is out?
+- 2026-12-28T21:06Z blocked→open — director answered
+- 2026-12-28T21:06Z open→done — verify exit 0 @ 1852419+2
+
+## comments
+- 2026-12-28T21:06Z [claude (a87c4f5d-1ffb-43b6-97cd-942b7c863bdd)] director, asked "Review the uncommitted draft RELEASE-NOTES-v0.172.1.md at the repo root. Approve it as it stands, or edit it in place and say so. Should the release then be cut with it, and GitHub #90 and #91 closed once it is out?": "i'm good with the notes, release and close the issues"
