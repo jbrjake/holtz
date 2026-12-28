@@ -17,7 +17,7 @@ For the current architecture (what's actually built), see [ARCHITECTURE.md](ARCH
 | Tier 2: Impact Graph + Lens Registry | 2026-03-20 | `impact_graph.py` (56 tests), `parse_lens_registry.py`, 13 lenses |
 | Tier 2: Predictive Recon | 2026-03-20 | Step 4 in `recon-procedures.md`. Section 3.10's accuracy rollup is out of scope, by ruling (`ho-2dynjd0`) |
 | Tier 3: Justine | 2026-03-20 | `agents/justine.md`, `justine-skill.md`, 100+ archive runs |
-| Tier 3: Pattern Library | 2026-03-20 | 16 patterns, contribution protocol, `pattern_brief_compact.py` |
+| Tier 3: Pattern Library | 2026-03-20 | `skills/holtz/patterns/`, contribution protocol, `pattern_brief_compact.py` |
 | Tier 4: Adversarial Self-Play | 2026-03-20 | `merge-protocol.md`, `merge-agent.md`, `phase-merge.md` |
 | Tier 4: Temporal Awareness | 2026-03-20 | `architecture-baseline.md`, `LIVING-PUNCHLIST.md`, drift detection |
 | Hooks & Extended Thinking (thinking part) | 2026-03-22 | `ultrathink` in phase-fix-loop, phase-recon, justine-skill |

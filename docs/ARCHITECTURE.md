@@ -268,9 +268,9 @@ Blind guessing gets one in four. What it does not prove:
 
 ## Pattern library
 
-16 bug patterns in `skills/holtz/patterns/`. Each has detection heuristics, code examples, and grep commands. Language-tagged, reusable across projects.
+21 bug patterns in `skills/holtz/patterns/`. Each has detection heuristics, code examples, and grep commands. Language-tagged, reusable across projects.
 
-Current patterns: dual-parser-divergence, regex-newline-leak, doc-spec-drift, code-fence-unaware-parsing, missing-edge-case-handling, incomplete-layer-isolation, resource-leak, uncontrolled-amplification, error-destruction, cache-coherence-failure, silent-semantic-mismatch, implicit-ordering-dependency, dead-code-latent-path, concurrency-violation, cross-language-dead-interface, numeric-precision-exhaustion.
+Current patterns: dual-parser-divergence, regex-newline-leak, doc-spec-drift, code-fence-unaware-parsing, missing-edge-case-handling, incomplete-layer-isolation, resource-leak, uncontrolled-amplification, error-destruction, cache-coherence-failure, silent-semantic-mismatch, implicit-ordering-dependency, dead-code-latent-path, concurrency-violation, cross-language-dead-interface, numeric-precision-exhaustion, string-config-coercion, drop-in-wrapper-divergence, partial-transformation, import-time-optional-integration, sink-format-leak.
 
 A run stages the new patterns it finds in `docs/holtz/pattern-submissions/`, and submits them only when you ask (`references/pattern-contribution-protocol.md`). A compact brief (`docs/holtz/patterns-brief.md`) is generated for subagent consumption via `pattern_brief_compact.py`.
 
@@ -327,7 +327,7 @@ holtz/
 ├── skills/holtz/
 │   ├── SKILL.md              # Main skill (rigid, 281 lines)
 │   ├── references/           # 24 reference docs (phase procedures, formats, protocols)
-│   ├── patterns/             # 16 bug pattern files
+│   ├── patterns/             # 21 bug pattern files
 │   ├── scripts/              # 7 Python scripts
 │   └── examples/             # Sample punchlist
 ├── hooks/

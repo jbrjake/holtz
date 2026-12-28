@@ -8,7 +8,7 @@ discovered-from: ho-nkq5p22
 docs:
   - skills/holtz/references/pattern-contribution-protocol.md
 verify: "all(exists skills/holtz/patterns/string-config-coercion.md, exists skills/holtz/patterns/drop-in-wrapper-divergence.md, exists skills/holtz/patterns/partial-transformation.md, exists skills/holtz/patterns/import-time-optional-integration.md, exists skills/holtz/patterns/sink-format-leak.md, lacks docs/ARCHITECTURE.md /16 bug pattern/)"
-status: open
+status: done
 created: 2026-12-23T15:55Z
 parent: ho-btsj8aa
 ---
@@ -42,3 +42,15 @@ word to give.
 
 ## log
 - 2026-12-23T15:55Z created
+- 2026-12-28T16:14Z open→doing — claimed by claude (a87c4f5d-1ffb-43b6-97cd-942b7c863bdd)
+- 2026-12-28T16:17Z doing→done — verify exit 0 @ 5dd0da3+10
+
+## comments
+- 2026-12-28T16:17Z [claude (a87c4f5d-1ffb-43b6-97cd-942b7c863bdd)] Added 2026-12-28 as the issue drafts them; the drafts in the issue and in tqdm's
+  `pattern-submissions/` are identical. All 11 detection commands re-run in bash and
+  zsh on a planted and a clean fixture, with the same output in both shells: each
+  finds its planted instance and is quiet on clean code, except the two that are not
+  greps for a defect (the signature diff, and `sink-format-leak`'s escaping check,
+  where no hits is the signal). holtz's Bash guard allows all of them.
+  
+  GitHub #90 stays open until this is released, on the owner's word.
