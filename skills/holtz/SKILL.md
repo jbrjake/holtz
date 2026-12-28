@@ -34,11 +34,11 @@ Cannot advance through a legitimate transition → STOP. A broken enforcement st
 <HARD-GATE>
 **Autonomy.** Invoking this skill authorizes the entire run — recon → audit → merge → fix loop → convergence — to proceed to completion **without pausing for human confirmation**. This is an autonomous execution context, exactly as Justine's is. Choose the most conservative default for any ambiguity and proceed.
 
-The fix loop edits code and creates commits. Those edits and commits are **pre-authorized by the invocation** — do not stop to ask whether to enter the fix loop, which severities to fix, or whether to continue after the merge. Work every finding, resolving or deferring each per the deferral rules: CRITICAL/HIGH must be fixed; LOW, budget-capped MEDIUM, and can't-reproduce may be deferred with the required evidence. Severity is half the routing — the `reachability` grade routes it:
+The fix loop edits code and creates commits. Those edits and commits are **pre-authorized by the invocation** — do not stop to ask whether to enter the fix loop, which severities to fix, or whether to continue after the merge. Fix every CRITICAL and every HIGH a user can reach; a HIGH you cannot reproduce may be deferred with the required evidence. Then hand over to lens rotation (Step 14) and leave MEDIUM and LOW findings open. Severity is half the routing — the `reachability` grade routes it:
 
 - `user_reachable` — fix-loop eligible. This is the only grade `fix_commit` accepts.
 - `fault_injected` — harden in Step 15's batch, one commit per module (`hardening_batch.py --record --module <dir>`). `converge` checks `no_open_fault_injected`.
-- `theoretical` — the courier records the deferral; do not open it in the fix loop. A probe that establishes a path re-files the finding as `user_reachable`, which puts it back on the board.
+- `theoretical` — the courier records the deferral, and the id stays deferred; do not open it in the fix loop. If a probe later establishes a path, file the defect as a new finding at `user_reachable`.
 
 "Keep coming back until convergence" (Rule 6) is the default, not a decision to put to the user.
 
@@ -87,7 +87,8 @@ Read the reference file for your current Sahjhan state. Run `sahjhan status` to 
 | Sahjhan State | Phase | Steps | Reference File |
 |---|---|---|---|
 | `idle` / `recon` | Recon | 0-4 | [references/phase-recon.md](references/phase-recon.md) |
-| `audit` | Audit | 5-8 | [references/phase-audit.md](references/phase-audit.md) |
+| `audit`, no lens complete | Audit | 5-8 | [references/phase-audit.md](references/phase-audit.md) |
+| `audit`, a lens already complete (`sahjhan set status perspective`) | Fix Loop | 14 | [references/phase-fix-loop.md](references/phase-fix-loop.md) |
 | `merge_ready` / `merge_done` | Merge | 9 | [references/phase-merge.md](references/phase-merge.md) |
 | `fix_loop` / `awaiting_clear` / `pattern_analysis` / `perspective_clean` | Fix Loop | 10-14 | [references/phase-fix-loop.md](references/phase-fix-loop.md) |
 | `all_perspectives_clean` / `final_sweep` / `final_sweep_clean` | Convergence | 15-16 | [references/phase-convergence.md](references/phase-convergence.md) |
@@ -100,6 +101,8 @@ Read the reference file for your current Sahjhan state. Run `sahjhan status` to 
 All protocol state is managed by the Sahjhan enforcement engine. Use these canonical CLI commands instead of writing to managed files directly.
 
 > **`--config-dir` is required** when running as an installed plugin. Use `--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"` on every sahjhan command. Without it, sahjhan looks for `enforcement/` in the target project (which doesn't exist) and fails. The examples below omit it for brevity — always include it.
+
+> **`<project>` and `N` in a command** are the name of the audited project's folder, the one `docs/holtz/` is in, and the run number. Write both out. A fix subagent's worktree has another folder name, so give it the project's.
 
 > **First-run binary bootstrap (expected).** The `sahjhan` binary is ~115 MB per platform and is **not** shipped inside the plugin — `bin/sahjhan` is a symlink whose target is absent until first use. The very first `sahjhan …` command triggers a one-time download of the pinned version (fetched from the sahjhan GitHub release and verified against a checksum) into the plugin's `bin/`. This needs network access. If that first command reports `command not found`, **run it once more** — the PreToolUse bootstrap hook fetches the binary before the retry. This is normal onboarding, not a failure.
 
@@ -116,34 +119,34 @@ sahjhan ledger create --from run N --activate
 # fix_commit transition — you do not record it by hand in the fix loop; see
 # references/phase-fix-loop.md Step B. The finding_resolved command below is
 # shown for reference only (e.g. reconciling an out-of-band resolution).
-sahjhan event finding --field project=holtz --field run=N \
+sahjhan event finding --field project=<project> --field run=N \
   --field auditor=holtz --field phase=audit --field step=7 \
   --field id=BH-001 --field severity=HIGH --field category=doc/drift \
   --field location="README.md:108" --field perspective=public-contract \
   --field reachability=user_reachable \
-  --field description="Pattern count stale" --field predicted_by=1
+  --field description="Pattern count stale"
 # (auto-emitted by `transition fix_commit BH-001`):
-# sahjhan event finding_resolved --field project=holtz --field run=N \
+# sahjhan event finding_resolved --field project=<project> --field run=N \
 #   --field auditor=holtz --field phase=fix_loop --field step=10 \
 #   --field id=BH-001 --field commit_hash=abc1234
 
 # Record recon and audit events
-sahjhan event recon_finding --field project=holtz --field run=N \
+sahjhan event recon_finding --field project=<project> --field run=N \
   --field auditor=holtz --field phase=recon --field step=0 \
   --field topic=architecture --field content="Four layers..."
-sahjhan event audit_claim --field project=holtz --field run=N \
+sahjhan event audit_claim --field project=<project> --field run=N \
   --field auditor=holtz --field phase=audit --field step=6 \
   --field source="README.md:15" --field claim="Supports 13 lenses" \
   --field verdict=VERIFIED --field evidence="..."
 
 # Advance protocol steps (canonical commands only)
 sahjhan transition run_start           # begin a new audit run
-sahjhan transition recon_complete      # after Steps 0-5 (Step 5 generates the lens quiz bank; gate requires quiz_bank_generated)
+sahjhan transition recon_complete      # after Steps 0-5 (gate requires toolchain_recorded from Step 1 and quiz_bank_generated from Step 5)
 sahjhan transition audit_complete      # after Steps 6-8
 sahjhan transition merge_complete      # after Step 9
-sahjhan transition fix_commit          # after each fix commit (needs a suite_green for the committed tree)
-sahjhan set complete perspective <name> # when a perspective passes clean
-sahjhan transition lens_rotate         # switch to next perspective
+sahjhan transition fix_commit          # after each fix commit (needs a suite_green for the committed tree and the finding's own test_failed_before_fix)
+sahjhan set complete perspective <name> # runs the lens's gates; moves to perspective_clean
+sahjhan transition lens_rotate <name>  # the lens just completed; moves to audit for the next lens's sweep
 sahjhan transition converge            # attempt convergence
 sahjhan transition finalize            # after Steps 17-20
 
@@ -155,36 +158,38 @@ sahjhan set status perspective         # which perspectives are done
 # Checkpoint before /clear
 sahjhan ledger checkpoint --snapshot pre-clear
 
-# Record events (all use --field key=value syntax — required: project, run, auditor, phase, step)
-sahjhan event recon_step --field project=holtz --field run=N \
+# Record events (all use --field key=value syntax; each takes the fields shown)
+sahjhan event recon_step --field project=<project> --field run=N \
   --field auditor=holtz --field phase=recon --field step=0 \
   --field artifact_path=docs/holtz/recon/step0-project-overview.md
-sahjhan event fix_start --field project=holtz --field run=N \
+sahjhan event decision --field project=<project> --field run=N \
+  --field auditor=holtz --field text="BH-710: stop putting stand-ins into logger.handlers"
+sahjhan event fix_start --field project=<project> --field run=N \
   --field auditor=holtz --field finding_id=BH-001
-sahjhan event blast_radius --field project=holtz --field run=N \
+sahjhan event blast_radius --field project=<project> --field run=N \
   --field auditor=holtz --field phase=fix_loop --field step=10 \
   --field target_node=module.py --field depth=2 \
   --field affected_count=5 --field finding_id=BH-001
-sahjhan event hardening_complete --field project=holtz --field run=N \
+sahjhan event hardening_complete --field project=<project> --field run=N \
   --field auditor=holtz --field phase=fix_loop --field step=10 \
   --field finding_id=BH-001 --field edge_cases_tested=3 --field tests_added=2
-sahjhan event iteration_complete --field project=holtz --field run=N \
+sahjhan event iteration_complete --field project=<project> --field run=N \
   --field auditor=holtz --field phase=fix_loop --field step=10 \
   --field perspective=component --field items_resolved=3 --field items_remaining=2 \
   --field test_count=50 --field tests_passed=true
 # Snapshot for gate comparison (key must match snapshot_compare reference in transitions.toml)
-sahjhan event snapshot --field project=holtz --field run=N \
+sahjhan event snapshot --field project=<project> --field run=N \
   --field auditor=holtz --field key=pre_audit_edge_count --field value=28
 # mode is for audit trail only — gate checks presence, not mode value
-sahjhan event justine_dispatched --field project=holtz --field run=N \
-  --field auditor=holtz --field phase=recon --field mode=full
-sahjhan event merge_agent_dispatched --field project=holtz --field run=N \
-  --field auditor=holtz --field phase=merge --field step=9
+sahjhan event justine_dispatched --field project=<project> --field run=N \
+  --field auditor=holtz --field mode=full
+sahjhan event merge_agent_dispatched --field project=<project> --field run=N \
+  --field auditor=holtz
 ```
 
 ## Terminal Output
 
-Before emitting phase transitions, findings, or convergence results, read [references/output-format.md](references/output-format.md) for the required terminal output format. This includes phase banners, finding callouts, prediction scorecards, merge summaries, fix loop progress, and convergence verdicts.
+Before emitting phase transitions, findings, or convergence results, read [references/output-format.md](references/output-format.md) for the required terminal output format. This includes phase banners, finding callouts, merge summaries, fix loop progress, and convergence verdicts.
 
 ## Output Directory
 
@@ -225,7 +230,7 @@ If you catch yourself thinking any of these, STOP. You are rationalizing non-com
 | "I'll update the manifest after" | The manifest is updated atomically by the CLI. You cannot update it. |
 | "Let me summarize what I just wrote..." | The file IS the summary. Restating it doubles the context cost. Reference the path. |
 | "Let me fix all the bugs and summarize at the end" | Each fix is an atomic cycle. Batching fixes loses blast radius isolation and skips TDD. The protocol broke the moment you batched. |
-| "I'll write the final summary now" | SUMMARY.md is Step 17. You're in Step 10. The convergence gate hasn't passed. |
+| "I'll write the final summary now" | `transition confirm_convergence` renders SUMMARY.md. You're in Step 10. The convergence gate hasn't passed. |
 | "These fixes are straightforward, I don't need per-fix hardening" | You said that. You wrote 9 fixes without a single new test. |
 | "The enforcement is broken, I'll reset and start fresh" | Broken state is evidence. Report and stop. |
 
@@ -272,11 +277,11 @@ digraph {
   resume_audit [label="Resume audit or\nfix loop per STATUS"]
   ask [label="Ask user:\nfresh audit or\nreview prior?"]
 
-  check -> summary
-  summary -> ask [label="yes"]
-  summary -> status [label="no"]
+  check -> status
   status -> resume_status [label="yes"]
-  status -> recon [label="no"]
+  status -> summary [label="no"]
+  summary -> ask [label="yes"]
+  summary -> recon [label="no"]
   recon -> resume_recon [label="yes"]
   recon -> punchlist [label="no"]
   punchlist -> resume_audit [label="yes"]
@@ -287,10 +292,10 @@ digraph {
 Before starting ANY work, check for existing Sahjhan state and output files:
 
 0. **Confirm the boundary** — `python3 "$CLAUDE_PLUGIN_ROOT/skills/holtz/scripts/boundary_check.py"`. If it does not print `BOUNDARY: confined`, stop and ask the user to type `holtz-start` (the bare word, on its own line). Nothing works until it has run. Details in [references/phase-recon.md](references/phase-recon.md).
-1. **Run `sahjhan status`:** If there's an active run, it tells you exactly where the last run stopped. Resume from that state — do not restart from Step 0.
+1. **Run `sahjhan status`:** If there's an active run, it tells you exactly where the last run stopped. Read `docs/holtz/HANDOFF.md`, then resume from that state — do not restart from Step 0. **If it exits with `config integrity violation`, or a hook said `SAHJHAN RUN ENDED`**, that run is over. If `docs/holtz/SUMMARY.md` exists, go to item 5. Otherwise tell the user, archive the run as in item 4, then start the next one at Step 0 with `sahjhan ledger create --from run N --activate`.
 2. **If no Sahjhan state but `docs/holtz/recon/` dir exists:** A prior run crashed during recon (Steps 0-4). Create the run ledger (`sahjhan ledger create --from run N --activate`) then run `sahjhan transition run_start`, then check which `docs/holtz/recon/step*.md` files exist. Resume from the first missing step.
 3. **If no Sahjhan state but `docs/holtz/PUNCHLIST.md` exists:** A prior run completed before Sahjhan was installed. Read it + any STATUS.md to determine position. Initialize the ledger and advance to the appropriate state.
-4. **If the user says "start fresh" or "re-audit":** Archive the run: move the current run's files from `docs/holtz/` to `docs/holtz/archive/{date}-run{NN}/` as a backup, then create fresh output files in `docs/holtz/`. **Exception:** `patterns-brief.md`, `patterns-brief-archive.md`, and `impact-graph.json` persist across runs — copy them from the archive back into `docs/holtz/` if they were moved. The impact graph grows richer over time and should never be discarded. The architecture baseline (`docs/holtz/architecture-baseline.md`) and living punchlist (`docs/holtz/LIVING-PUNCHLIST.md`) also persist across runs — never archive them. The living punchlist is updated at the end of each converged run, not during. The architecture baseline's Drift Log is appended during Step 0 as drift is detected; its Structural Snapshot and Documented Intent sections are updated only at convergence.
+4. **If the user says "start fresh" or "re-audit":** Archive the run as a backup in `docs/holtz/archive/{date}-run{NN}/`. Copy the documents Sahjhan renders: `STATUS.md`, `HANDOFF.md`, `PUNCHLIST.md`, `PUNCHLIST-ARCHIVE.md`, `DEFERRED.md`, `SUMMARY.md`. Move the run's other files, such as `recon/`, `audit/` and `MERGE-REPORT.md`. Leave `runs/` and `.sahjhan/` where they are. Then create fresh output files in `docs/holtz/`. **Exception:** `patterns-brief.md`, `patterns-brief-archive.md`, and `impact-graph.json` persist across runs — copy them from the archive back into `docs/holtz/` if they were moved. The impact graph grows richer over time and should never be discarded. The architecture baseline (`docs/holtz/architecture-baseline.md`) and living punchlist (`docs/holtz/LIVING-PUNCHLIST.md`) also persist across runs — never archive them. The living punchlist is updated at the end of each converged run, not during. The architecture baseline's Drift Log is appended during Step 0 as drift is detected; its Structural Snapshot and Documented Intent sections are updated only at convergence.
 5. **If `docs/holtz/SUMMARY.md` exists:** A prior run completed. Ask the user if they want a fresh audit or to review/extend the prior findings.
 
 **Default behavior is RESUME, not restart.** Preserve all prior work unless the user explicitly says otherwise.

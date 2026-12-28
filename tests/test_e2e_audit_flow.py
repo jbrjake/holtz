@@ -25,8 +25,15 @@ ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 from hook_runner import run_hook  # noqa: E402
+from seeded_plugin import seed  # noqa: E402
 
 pytestmark = [pytest.mark.slow, pytest.mark.integration, pytest.mark.hook_e2e]
+
+
+@pytest.fixture
+def real_daemon(seeded_daemon):
+    """These tests start in `fix_loop`, which only the seeded copy can enter."""
+    return seeded_daemon
 
 
 def _run_sahjhan(real_daemon, *args, check=True):
@@ -55,12 +62,12 @@ def _run_sahjhan(real_daemon, *args, check=True):
 def _hook_env(real_daemon):
     env = os.environ.copy()
     env["SAHJHAN_DAEMON_SOCKET"] = real_daemon["sock_path"]
-    env["CLAUDE_PLUGIN_ROOT"] = REPO_ROOT
+    env["CLAUDE_PLUGIN_ROOT"] = real_daemon["plugin_root"]
     return env
 
 
 def _invoke_hook(hook_name, event, real_daemon, *, capture_diag=False):
-    script = os.path.join(ENFORCEMENT_HOOKS_DIR, hook_name)
+    script = os.path.join(real_daemon["hooks_dir"], hook_name)
     out = run_hook(
         script, event,
         cwd=real_daemon["project_root"],
@@ -104,8 +111,7 @@ def _fast_forward_to_fix_loop(real_daemon) -> None:
     Full protocol flow (recon → audit → merge → fix_loop) requires many
     gates. For isolated E2E validation of a single gate, we:
     1. Transition idle → recon via the normal CLI
-    2. Record a state_transition event directly so sahjhan's state resolver
-       sees the ledger as being in fix_loop
+    2. Take the seeded plugin's gateless transition into fix_loop
 
     This bypasses the gate checks intentionally — the gate checks are
     orthogonal to what this test covers (hook wrapper correctly
@@ -113,15 +119,7 @@ def _fast_forward_to_fix_loop(real_daemon) -> None:
     """
     _run_sahjhan(real_daemon, "ledger", "create", "--from", "run", "1", "--activate")
     _run_sahjhan(real_daemon, "transition", "run_start")
-    # Manually record a transition event so the ledger state advances to fix_loop.
-    _run_sahjhan(
-        real_daemon, "event", "state_transition",
-        "--field", "from=recon",
-        "--field", "to=fix_loop",
-        "--field", "run=1",
-        "--field", "auditor=holtz",
-        "--field", "project=holtz",
-    )
+    _run_sahjhan(real_daemon, *seed("fix_loop"))
     result = _run_sahjhan(real_daemon, "--json", "status")
     data = json.loads(result.stdout)
     assert data["data"]["state"] == "fix_loop", (
@@ -595,8 +593,8 @@ class TestTerminatedAuditRecovery:
             f"Got: {output}"
         )
         # Recovery path must be discoverable from the message.
-        assert ".sahjhan" in context, (
-            f"Primer must tell the user where the recovery directory is. "
+        assert "holtz-start" in context, (
+            f"Primer must tell the user the word that arms the next audit. "
             f"Got: {context!r}"
         )
 
@@ -981,7 +979,7 @@ def _record_finding(real_daemon, finding_id="BH-001", severity="HIGH"):
         "--field", "phase=audit", "--field", "step=7", "--field", f"id={finding_id}",
         "--field", f"severity={severity}", "--field", "category=bug/logic",
         "--field", "location=x.py:1", "--field", "perspective=component",
-        "--field", "description=d", "--field", "predicted_by=1",
+        "--field", "description=d",
         "--field", "reachability=user_reachable",
     )
 
@@ -1008,10 +1006,11 @@ def _record_suite_green(real_daemon):
         fh.write("def test_green():\n    assert True\n")
     with open(os.path.join(root, ".gitignore"), "w", encoding="utf-8") as fh:
         fh.write("__pycache__/\n")
-    script = os.path.join(REPO_ROOT, "enforcement", "scripts", "verify_suite.py")
+    script = os.path.join(real_daemon["scripts_dir"], "verify_suite.py")
     env = os.environ.copy()
     env["SAHJHAN_DAEMON_SOCKET"] = real_daemon["sock_path"]
-    env["HOLTZ_PYTHON"] = sys.executable
+    # `python3` runs the suite here, so it has to be one that has pytest.
+    env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
     result = subprocess.run(
         [sys.executable, script, "--record"],
         cwd=root, capture_output=True, text=True, env=env, timeout=60,
@@ -1020,8 +1019,7 @@ def _record_suite_green(real_daemon):
         f"verify_suite --record failed:\n{result.stdout}\n{result.stderr}"
     )
     courier = subprocess.run(
-        [sys.executable,
-         os.path.join(REPO_ROOT, "enforcement", "hooks", "suite_courier.py")],
+        [sys.executable, os.path.join(real_daemon["hooks_dir"], "suite_courier.py")],
         input=json.dumps({
             "tool_name": "Bash",
             "tool_input": {"command": f"python3 {script} --record"},
@@ -1034,10 +1032,25 @@ def _record_suite_green(real_daemon):
     assert "NOT recorded" not in courier.stdout, courier.stdout
 
 
-def _satisfy_fix_commit_gates(real_daemon, finding_id="BH-001"):
-    """Record the per-fix TDD events fix_commit requires (blast_radius +
-    hardening_complete since the last transition), plus the suite_green its
-    suite gate reads."""
+def _satisfy_fix_commit_gates(real_daemon, finding_id="BH-001", failing_test=True):
+    """Record the per-fix TDD events fix_commit requires (the finding's failing
+    test, then blast_radius + hardening_complete since the last transition), plus
+    the suite_green its suite gate reads. ``failing_test=False`` leaves out the
+    first, for the test of its gate."""
+    if failing_test:
+        record = [
+            "event", "test_failed_before_fix", "--field", f"finding_id={finding_id}",
+            "--field", "test_name=test_x", "--field", "project=holtz", "--field", "run=1",
+            "--field", "auditor=holtz",
+        ]
+        _run_sahjhan(real_daemon, *record)
+        out = _invoke_hook("tdd_courier.py", {
+            "tool_name": "Bash",
+            "tool_input": {"command": "sahjhan " + " ".join(record)},
+            "tool_response": {"exit_code": 0, "stdout": "", "stderr": ""},
+            "cwd": real_daemon["project_root"],
+        }, real_daemon)
+        assert "NOT recorded" not in json.dumps(out), out
     _run_sahjhan(
         real_daemon, "event", "blast_radius",
         "--field", "project=holtz", "--field", "run=1", "--field", "auditor=holtz",
@@ -1098,12 +1111,9 @@ class TestFixCommitAutoEmitsFindingResolved:
     """
 
     def _drive_to_fix_commit(self, real_daemon, monkeypatch, finding_id="BH-001"):
-        # Gates run in the `sahjhan transition` subprocess env; a trivially-true
-        # lint command lets us exercise the transition without a real linter.
         # CLAUDE_PLUGIN_ROOT is how the suite gate finds verify_suite.py — the
         # gate command fails loudly rather than silently if it is unset.
-        monkeypatch.setenv("HOLTZ_LINT", "true")
-        monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", REPO_ROOT)
+        monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", real_daemon["plugin_root"])
         _git_init_with_commit(
             real_daemon["project_root"], f"fix(x): resolve {finding_id}"
         )

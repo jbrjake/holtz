@@ -2,6 +2,8 @@
 
 > Core rules, rationalization red flags, and quick reference are in [../SKILL.md](../SKILL.md). Read that first if this is a fresh context.
 
+**Check which pass this is.** Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" set status perspective`. If any lens is complete, the run is between lenses: go to Step 14 in [phase-fix-loop.md](phase-fix-loop.md) and do nothing on this page.
+
 ### Step 5: Dispatch Justine
 
 After Steps 0-4 complete, dispatch Justine as a background subagent to run her own parallel audit. Use the Agent tool with the `justine` agent:
@@ -15,11 +17,13 @@ INHERITED RECON: Holtz's recon data is at docs/holtz/recon/ (step0-project-overv
 Write all output to docs/holtz/justine/ and use docs/holtz/justine/impact-graph.json for your impact graph. Leave docs/holtz/architecture-baseline.md and docs/holtz/LIVING-PUNCHLIST.md untouched. Run through convergence, then stop. Report completion by writing docs/holtz/justine/JUSTINE-SUMMARY.md. Holtz handles the merge and fix loop. This is an autonomous execution context — choose the most conservative default for ambiguities and proceed. Report NEEDS_CONTEXT only if the task is genuinely impossible without human input.")
 ```
 
-After dispatching, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event justine_dispatched --field project=holtz --field run=N --field auditor=holtz --field phase=recon --field mode=full` (or `--field mode=skipped` for targeted audits).
+After dispatching, record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event justine_dispatched --field project=<project> --field run=N --field auditor=holtz --field mode=full` (or `--field mode=skipped` for targeted audits).
+
+Then run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition recon_complete` to advance protocol state. The gate refuses once an audit finding is recorded, so run it before recording any.
 
 Continue immediately with Step 6. Justine runs in parallel — that is the point. Check for her results before entering Step 9.
 
-**When reviewing Justine's findings during the merge:** Verify her findings by reading actual code and running actual tests. Justine may have flagged false positives (by design — she prefers false positives over missed bugs). Confirm each finding before it enters the merged worklist. If a finding cannot be reproduced, classify it as Justine-only with a note, not as an Agreement.
+**Justine's findings at the merge:** check only the contradictions and the pairs graded differently against the code ([phase-merge.md](phase-merge.md), item 4). Every other finding is recorded as she filed it.
 
 ### Step 6: Doc-to-Implementation Audit
 
@@ -35,9 +39,9 @@ If any is missing, STOP and complete Steps 0-4 first. Run `ls docs/holtz/impact-
 2. Extract testable claims into a checklist file: `docs/holtz/audit/1-doc-claims.md`
 3. **README.md is mandatory.** If a README exists, extract every concrete claim into the doc-claims checklist. README claims outrank internal doc claims. Classify each as: VERIFIED, OVERSTATED (code does something weaker), FABRICATED (code doesn't do this — HIGH severity), or UNDERSTATED (code does more).
 4. **Prioritize predicted areas first** — process claims matching HIGH-confidence predictions before others, then MEDIUM, then LOW, then unpredicted areas. No audit work is skipped; predictions change the order, not the scope.
-5. **For each claim** (or batch of 3-5 related claims): check if a real test exists, record findings via `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` IMMEDIATELY, then move to next batch. When a finding matches a prediction, include `predicted_by` in the finding event and mark the prediction CONFIRMED in `step4-predictions.md`.
+5. **For each claim** (or batch of 3-5 related claims): check if a real test exists, record findings via `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` IMMEDIATELY, then move to next batch. When a finding matches a prediction, mark the prediction CONFIRMED in `step4-predictions.md`.
 6. **Add semantic edges** (`assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). After the step, run `stats` — if edge count did not increase and you processed 5+ claims, STOP and re-examine for missed relationships.
-7. Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition recon_complete` to advance protocol state. Mark unconfirmed predictions as UNCONFIRMED in `step4-predictions.md`.
+7. Mark unconfirmed predictions as UNCONFIRMED in `step4-predictions.md`.
 
 ### Lens Assignment for Steps 7-8
 
@@ -69,8 +73,8 @@ Use **Agent subagents** for this step when possible — each subagent audits a b
    6. Report exactly one status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
    7. Choose the most conservative default for ambiguities — report NEEDS_CONTEXT only if genuinely impossible without human input.
 
-   **When reviewing subagent output:** verify each recorded finding by reading actual code. Subagents may have missed context or misidentified patterns. One that does not hold is deferred as not reproducible in the stale sweep (Step 11b).
-4. For each batch: audit per [references/anti-patterns.md](references/anti-patterns.md), record findings via `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` IMMEDIATELY after each batch. Tag findings matching predictions with `predicted_by` field and mark CONFIRMED in `step4-predictions.md`. When mutation data is available from Step 2 (mutation scan), use it as concrete evidence when scoring Rubber Stamp (#11) and Permissive Validator (#12) — a test that passes but doesn't kill mutations for the function it covers is a prime candidate for these anti-patterns.
+   **When reviewing subagent output:** verify each recorded finding by reading actual code. Subagents may have missed context or misidentified patterns. One that does not hold is deferred as not reproducible in the fix loop ([Can't-Reproduce Path](step-10-fix-loop.md#cant-reproduce-path)).
+4. For each batch: audit per [references/anti-patterns.md](references/anti-patterns.md), record findings via `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding` IMMEDIATELY after each batch. When a finding matches a prediction, mark the prediction CONFIRMED in `step4-predictions.md`. When mutation data is available from Step 2 (mutation scan), use it as concrete evidence when scoring Rubber Stamp (#11) and Permissive Validator (#12) — a test that passes but doesn't kill mutations for the function it covers is a prime candidate for these anti-patterns.
 5. **Add semantic edges** (`tests`, `assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). Run `stats` after the step to verify edges were added.
 6. Mark unconfirmed predictions for this step as UNCONFIRMED.
 
@@ -96,8 +100,8 @@ Same subagent strategy, each subagent with its own block of finding IDs. Partiti
    6. Report exactly one status: DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT.
    7. Choose the most conservative default for ambiguities.
 
-   **When reviewing subagent output:** verify each recorded finding by reading actual code. One that does not hold is deferred as not reproducible in the stale sweep (Step 11b).
-3. For each module batch: review for bugs, write punchlist items IMMEDIATELY. Tag findings matching predictions with `**Predicted:**` field and mark CONFIRMED in `step4-predictions.md`. Tag findings with `**Lens:**` field identifying which analytical lens discovered them.
+   **When reviewing subagent output:** verify each recorded finding by reading actual code. One that does not hold is deferred as not reproducible in the fix loop ([Can't-Reproduce Path](step-10-fix-loop.md#cant-reproduce-path)).
+3. For each module batch: review for bugs, write punchlist items IMMEDIATELY. When a finding matches a prediction, mark the prediction CONFIRMED in `step4-predictions.md`. Tag findings with `**Lens:**` field identifying which analytical lens discovered them.
 4. **For `bug/*` items:** assess determinism and record in the punchlist item's `**Determinism:**` field. Is this bug deterministic (specific trigger), intermittent (timing/load/ordering dependent), or theoretical (identified from code analysis, not yet observed)? This determines the reproduction strategy in Step 10.
 5. **Add semantic edges** (`calls`, `assumes`, `diverges_from`) per [references/impact-graph-operations.md](references/impact-graph-operations.md). Run `stats` after the step to verify edges were added.
 5b. **Dispatch cross-file lens subagents.** After source module subagents return, dispatch parallel subagents for cross-file lenses. Run `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/parse_lens_registry.py --scope cross-file` to get the list. Group cross-file lenses into 2-3 subagent batches (e.g., batch by relatedness: {integration, contract-adjacent} / {error-propagation, data-flow} / {temporal-protocol, concurrency, semantic-fidelity} / {public-contract}). Each subagent receives:
@@ -109,7 +113,7 @@ Same subagent strategy, each subagent with its own block of finding IDs. Partiti
 
    **Model routing:** Use `model: "sonnet"` for cross-file lens subagents. Path tracing against entry points is structured work.
 
-   Record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event lens_sweep_started --field project=holtz --field run=N --field auditor=holtz --field perspective={lens} --field sweep_type=initial-audit` for each cross-file lens before dispatching.
+   Record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event lens_sweep_started --field project=<project> --field run=N --field auditor=holtz --field perspective={lens} --field sweep_type=initial-audit` for each cross-file lens before dispatching.
 
 5c. **Write lens coverage matrix.** After all Step 7-8 subagents (including cross-file) complete, write `docs/holtz/audit/lens-coverage.md`:
 
@@ -132,7 +136,7 @@ Same subagent strategy, each subagent with its own block of finding IDs. Partiti
    | ... | ... | ... | ... |
    ```
 
-   Record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event lens_coverage_recorded --field project=holtz --field run=N --field auditor=holtz --field per_file_lenses_covered=N --field cross_file_lenses_covered=N --field artifact_path=docs/holtz/audit/lens-coverage.md`
+   Record: `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event lens_coverage_recorded --field project=<project> --field run=N --field auditor=holtz --field per_file_lenses_covered=N --field cross_file_lenses_covered=N --field artifact_path=docs/holtz/audit/lens-coverage.md`
 
 6. Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition audit_complete` to advance protocol state. Mark remaining unconfirmed predictions as UNCONFIRMED in `step4-predictions.md`.
 

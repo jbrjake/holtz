@@ -33,6 +33,7 @@ sys.path.insert(0, HOOKS_DIR)
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
 import tdd_courier  # noqa: E402
+from _resolve import SAHJHAN_CHECKSUMS  # noqa: E402
 from test_sahjhan_integration import run_enforcement_hook  # noqa: E402
 
 RECORD = (
@@ -64,6 +65,13 @@ class TestWhichCommandsItClaims:
         assert tdd_courier._records_a_failing_test(
             "sahjhan event test_failed_before_fix --field finding_id=BH-101"
         )
+
+    @pytest.mark.parametrize("triple", sorted(SAHJHAN_CHECKSUMS))
+    def test_a_record_typed_with_a_platform_binary_name_is_claimed(self, triple):
+        """The primer prints the engine's path under one of these names."""
+        typed = RECORD.replace("sahjhan ", f"/plugin/bin/sahjhan-{triple} ", 1)
+        assert tdd_courier._records_a_failing_test(typed)
+        assert tdd_courier._chains_the_record(f"pytest -q; {typed}")
 
     @pytest.mark.parametrize(
         "command",

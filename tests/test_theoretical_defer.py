@@ -48,7 +48,7 @@ _FILE_CMD = (
     'sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event finding '
     "--field id=BH-001 --field severity=HIGH --field category=bug/logic "
     "--field location=a.py:1 --field perspective=component "
-    "--field predicted_by=none --field reachability=theoretical --field description=x"
+    "--field reachability=theoretical --field description=x"
 )
 
 
@@ -71,6 +71,11 @@ class TestTrigger:
 
     def test_a_finding_filing_wakes_it(self):
         assert tc.files_a_finding(_FILE_CMD)
+
+    def test_a_filing_typed_with_the_platform_binarys_name_wakes_it(self):
+        assert tc.files_a_finding(
+            _FILE_CMD.replace("sahjhan ", "/plugin/bin/sahjhan-aarch64-apple-darwin ", 1)
+        )
 
     def test_the_merge_script_wakes_it(self):
         """Its inner `sahjhan event finding` runs in a subprocess no hook sees,
@@ -162,7 +167,7 @@ class _Board:
         self.sah("event", "finding", "--field", f"id={finding_id}",
                  "--field", f"severity={severity}", "--field", "category=bug/logic",
                  "--field", "location=a.py:1", "--field", "perspective=component",
-                 "--field", "predicted_by=none", "--field", f"reachability={reachability}",
+                 "--field", f"reachability={reachability}",
                  "--field", "description=x", *_COMMON)
 
     def resolve(self, finding_id):
@@ -283,9 +288,10 @@ class TestAnAutoDeferredCriticalIsStillFixable:
     finding, and the hardening batch covers `fault_injected` findings that are
     still open.
 
-    *And the fix route stays open.* `fix_commit` has no openness gate, so a
-    finding whose probe later establishes a path comes back onto the board by
-    re-filing. Add `item_open` there and that return trip closes.
+    *And the fix route stays open.* `all_critical_resolved` stops honouring the
+    deferral of a CRITICAL re-filed as `user_reachable`, and `fix_commit` has no
+    openness gate, so that id can still be resolved. Add `item_open` there and
+    `converge` waits on a finding nothing can close.
     """
 
     def _fix_commit_gates(self):
@@ -300,9 +306,9 @@ class TestAnAutoDeferredCriticalIsStillFixable:
     def test_fix_commit_does_not_gate_on_openness(self):
         for gate in self._fix_commit_gates():
             assert gate.get("query") != "item_open", (
-                "fix_commit gained an openness gate — an auto-deferred finding "
-                "whose probe later establishes a path could no longer be fixed "
-                "after re-filing, so the only route back onto the board closes"
+                "fix_commit gained an openness gate — an auto-deferred CRITICAL "
+                "re-filed as user_reachable blocks converge, and nothing could "
+                "resolve it"
             )
 
     def test_an_agent_typed_deferral_does_not_converge_a_critical(self, board):
@@ -408,7 +414,7 @@ class TestTheCourierWritesForReal:
             real_daemon, "event", "finding", "--field", f"id={finding_id}",
             "--field", f"severity={severity}", "--field", "category=bug/logic",
             "--field", "location=a.py:1", "--field", "perspective=component",
-            "--field", "predicted_by=none", "--field", f"reachability={reachability}",
+            "--field", f"reachability={reachability}",
             "--field", "description=x", *_COMMON)
         assert result.returncode == 0, result.stderr
 
@@ -523,3 +529,29 @@ class TestTheDocSaysSo:
             body = fh.read()
         reachability = body.split("## Reachability")[1].split("## ")[0]
         assert "defer" in reachability.lower()
+
+    @pytest.mark.integration
+    def test_the_refiling_text_is_what_the_board_does(self, board):
+        """Three files say what to do when a path to a deferred finding turns up.
+        The worklist query decides which instruction works."""
+        board.file("BH-001")
+        board.defer("BH-001", reason="theoretical")
+        board.file("BH-001", reachability="user_reachable")
+        board.file("BH-002", reachability="user_reachable")
+        skill = os.path.join(REPO_ROOT, "skills", "holtz")
+        worklist = subprocess.run(
+            [sys.executable, os.path.join(skill, "scripts", "findings.py"), "list",
+             "--reachability", "user_reachable"],
+            cwd=board.root, capture_output=True, text=True, timeout=60,
+        ).stdout
+        assert "BH-002" in worklist and "BH-001" not in worklist
+
+        wrong = []
+        for name in ("SKILL.md", "references/phase-fix-loop.md",
+                     "references/punchlist-format.md"):
+            with open(os.path.join(skill, name), encoding="utf-8") as fh:
+                text = " ".join(fh.read().split())
+            if ("file the defect as a new finding at `user_reachable`" not in text
+                    or "back on the board" in text):
+                wrong.append(name)
+        assert wrong == []

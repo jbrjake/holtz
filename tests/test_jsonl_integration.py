@@ -112,7 +112,7 @@ class TestEventSchemaValidation:
             "location": "README.md:108",
             "perspective": "public-contract",
             "description": "Pattern count stale",
-            "predicted_by": "1", "reachability": "user_reachable",
+            "reachability": "user_reachable",
         })
         events = _read_ledger(ledger)
         findings = [e for e in events if e["type"] == "finding"]
@@ -191,7 +191,6 @@ class TestEventSchemaValidation:
             "step": "20",
             "total_findings": "12",
             "resolved": "10",
-            "prediction_accuracy": "75%",
             "recommendations": "Fix auth module",
         })
         events = _read_ledger(ledger)
@@ -215,21 +214,6 @@ class TestEventSchemaValidation:
         assert len(resolved) == 1
         assert resolved[0]["fields"]["id"] == "BH-001"
         assert resolved[0]["fields"]["commit_hash"] == "abc1234"
-
-    def test_record_prediction(self, tmp_path):
-        """Record a prediction event."""
-        ledger = _init_and_create_ledger(tmp_path, "test-run")
-        _record_event(tmp_path, "test-run", "prediction", {
-            **BREADCRUMBS,
-            "id": "1",
-            "target": "stale doc counts",
-            "confidence": "HIGH",
-            "basis": "pattern analysis from run 28",
-        })
-        events = _read_ledger(ledger)
-        preds = [e for e in events if e["type"] == "prediction"]
-        assert len(preds) == 1
-        assert preds[0]["fields"]["confidence"] == "HIGH"
 
     def test_record_convergence_iteration(self, tmp_path):
         """Record a convergence_iteration event."""
@@ -315,7 +299,7 @@ class TestEventSchemaValidation:
             **BREADCRUMBS,
             "phase": "audit", "step": "7", "id": "BH-001", "severity": "HIGH",
             "category": "test", "location": "foo.py", "perspective": "component",
-            "description": "test", "predicted_by": "", "reachability": "user_reachable",
+            "description": "test", "reachability": "user_reachable",
         })
         events = _read_ledger(ledger)
         for event in events:
@@ -347,7 +331,7 @@ class TestEventSchemaValidation:
             **BREADCRUMBS, "phase": "audit", "step": "7",
             "id": "BH-001", "severity": "HIGH", "category": "test",
             "location": "foo.py", "perspective": "component",
-            "description": "bug", "predicted_by": "", "reachability": "user_reachable",
+            "description": "bug", "reachability": "user_reachable",
         })
         _record_event(tmp_path, "test-run", "audit_claim", {
             **BREADCRUMBS, "phase": "audit", "step": "6",
@@ -377,7 +361,7 @@ class TestEventSchemaValidation:
             "--field", "location=foo.py",
             "--field", "perspective=component",
             "--field", "description=test",
-            "--field", "predicted_by=", "--field", "reachability=user_reachable",
+            "--field", "reachability=user_reachable",
             cwd=tmp_path,
             check=False,
         )
@@ -402,7 +386,7 @@ class TestEventSchemaValidation:
             "--field", "location=foo.py",
             "--field", "perspective=component",
             "--field", "description=test",
-            "--field", "predicted_by=", "--field", "reachability=user_reachable",
+            "--field", "reachability=user_reachable",
             cwd=tmp_path,
             check=False,
         )
@@ -539,7 +523,7 @@ class TestMigrationImportPipeline:
                     "location": "src/auth.py:55",
                     "perspective": "security",
                     "description": "Token not rotated",
-                    "predicted_by": "3", "reachability": "user_reachable",
+                    "reachability": "user_reachable",
                     "_migrated": "true",
                     "_source": "PUNCHLIST.md",
                 },
@@ -616,7 +600,7 @@ class TestTemplateRendering:
             "id": "BH-001", "severity": "HIGH",
             "category": "doc/drift", "location": "README.md:108",
             "perspective": "public-contract",
-            "description": "Pattern count stale", "predicted_by": "", "reachability": "user_reachable",
+            "description": "Pattern count stale", "reachability": "user_reachable",
         })
 
         result = _run_sahjhan(
@@ -672,7 +656,7 @@ class TestTemplateRendering:
                 "id": item_id, "severity": sev,
                 "category": "test", "location": f"file{i}.py",
                 "perspective": "component",
-                "description": f"finding {i}", "predicted_by": "", "reachability": "user_reachable",
+                "description": f"finding {i}", "reachability": "user_reachable",
             })
 
         result = _run_sahjhan(
@@ -711,7 +695,7 @@ class TestTemplateRendering:
             "id": "BH-001", "severity": "HIGH",
             "category": "doc/drift", "location": "README.md:108",
             "perspective": "public-contract",
-            "description": "Pattern count stale", "predicted_by": "", "reachability": "user_reachable",
+            "description": "Pattern count stale", "reachability": "user_reachable",
         })
 
         result = _run_sahjhan(
@@ -761,7 +745,7 @@ class TestQueryEngine:
                 "id": item_id, "severity": severity,
                 "category": "test", "location": "foo.py",
                 "perspective": "component",
-                "description": "test finding", "predicted_by": "", "reachability": "user_reachable",
+                "description": "test finding", "reachability": "user_reachable",
             })
 
         result = _run_sahjhan(
@@ -783,7 +767,7 @@ class TestQueryEngine:
             "id": "BH-001", "severity": "HIGH",
             "category": "test", "location": "foo.py",
             "perspective": "component",
-            "description": "test finding", "predicted_by": "", "reachability": "user_reachable",
+            "description": "test finding", "reachability": "user_reachable",
         })
 
         result = _run_sahjhan(
@@ -832,7 +816,7 @@ class TestQueryEngine:
             "id": "BH-001", "severity": "HIGH",
             "category": "test", "location": "foo.py",
             "perspective": "component",
-            "description": "test finding", "predicted_by": "", "reachability": "user_reachable",
+            "description": "test finding", "reachability": "user_reachable",
         })
 
         result = _run_sahjhan(
@@ -856,7 +840,7 @@ class TestQueryEngine:
             "id": "BH-001", "severity": "HIGH",
             "category": "test", "location": "foo.py",
             "perspective": "component",
-            "description": "test finding", "predicted_by": "", "reachability": "user_reachable",
+            "description": "test finding", "reachability": "user_reachable",
         })
         _record_event(tmp_path, "test-run", "finding", {
             **BREADCRUMBS,
@@ -864,7 +848,7 @@ class TestQueryEngine:
             "id": "BH-002", "severity": "MEDIUM",
             "category": "test", "location": "bar.py",
             "perspective": "component",
-            "description": "another finding", "predicted_by": "", "reachability": "user_reachable",
+            "description": "another finding", "reachability": "user_reachable",
         })
 
         result = _run_sahjhan(
@@ -904,7 +888,7 @@ class TestQueryEngine:
                 "category": "test", "location": "foo.py",
                 "perspective": "component",
                 "description": f"finding from run {run_num}",
-                "predicted_by": "", "reachability": "user_reachable",
+                "reachability": "user_reachable",
             })
 
         # Query across both ledgers using glob
@@ -931,7 +915,7 @@ class TestQueryEngine:
                 "id": item_id, "severity": "HIGH",
                 "category": "test", "location": f"file{i}.py",
                 "perspective": "component",
-                "description": f"finding {i}", "predicted_by": "", "reachability": "user_reachable",
+                "description": f"finding {i}", "reachability": "user_reachable",
             })
         # Resolve one
         _record_event(tmp_path, "test-run", "finding_resolved", {

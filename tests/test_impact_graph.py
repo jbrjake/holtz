@@ -1,11 +1,10 @@
 """Tests for impact_graph.py — Holtz Knowledge Graph.
 
-56 test cases covering all 10 operations:
+Covers:
 - Basic operations (1-7b)
 - Blast radius (8-13)
 - Cycle handling (14-16)
 - Multi-edge and parallel edges (17-20)
-- Risk scores (21-24)
 - Pruning (25-35)
 - Node updates (34-37)
 - Large graph (38)
@@ -97,7 +96,6 @@ def test_05_empty_graph(graph):
     assert graph.stats() == {"nodes": 0, "edges": 0, "edge_types": {}}
     assert graph.neighbors("phantom") == []
     assert graph.blast_radius("phantom") == []
-    assert graph.risk_hotspots() == []
 
 
 def test_06_missing_graph_file(tmp_path):
@@ -148,7 +146,7 @@ def test_07b_null_json_values(tmp_path):
     assert g.stats()["nodes"] == 1
 
     # nodes ok, edges null
-    path.write_text('{"nodes": {"x.py": {"id": "x.py", "type": "module", "file": "x.py", "line": null, "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.0}}, "edges": null}')
+    path.write_text('{"nodes": {"x.py": {"id": "x.py", "type": "module", "file": "x.py", "line": null, "last_audited": "2026-01-01", "audit_count": 1}}, "edges": null}')
     g2 = ImpactGraph(path)
     g2.load()
     assert g2.stats()["nodes"] == 1
@@ -333,77 +331,6 @@ def test_20_multiple_type_filter(graph):
 
 
 # ---------------------------------------------------------------------------
-# Risk scores (tests 21-24)
-# ---------------------------------------------------------------------------
-
-
-def test_21_boundary_clamping(graph):
-    """Risk score clamped to [0.0, 1.0] — no underflow or overflow."""
-    graph.add_node("clamp.py::low", "function", "clamp.py", line=1)
-    graph.add_node("clamp.py::high", "function", "clamp.py", line=5)
-
-    graph.update_risk("clamp.py::low", -0.1)
-    assert graph.nodes["clamp.py::low"]["risk_score"] == 0.0
-
-    graph.nodes["clamp.py::high"]["risk_score"] = 1.0
-    graph.update_risk("clamp.py::high", 0.5)
-    assert graph.nodes["clamp.py::high"]["risk_score"] == 1.0
-
-
-def test_22_update_risk_nonexistent(graph):
-    """update_risk on nonexistent node → KeyError, no phantom node."""
-    import pytest
-    with pytest.raises(KeyError, match="ghost_pepper"):
-        graph.update_risk("ghost_pepper", 0.3)
-    assert "ghost_pepper" not in graph.nodes
-
-
-def test_23_tie_breaking(graph):
-    """3 nodes at risk 0.7. risk_hotspots top 2 → exactly 2, alphabetical order."""
-    graph.add_node("cherry.py::a", "function", "cherry.py", line=1)
-    graph.add_node("banana.py::b", "function", "banana.py", line=1)
-    graph.add_node("apple.py::c", "function", "apple.py", line=1)
-    for nid in ("cherry.py::a", "banana.py::b", "apple.py::c"):
-        graph.nodes[nid]["risk_score"] = 0.7
-
-    hotspots = graph.risk_hotspots(top=2)
-    assert len(hotspots) == 2
-    assert hotspots[0]["id"] == "apple.py::c"
-    assert hotspots[1]["id"] == "banana.py::b"
-
-
-def test_24_empty_risk_hotspots(graph):
-    """risk_hotspots on empty graph → empty list, no crash."""
-    assert graph.risk_hotspots() == []
-
-
-def test_update_risk_nan_rejected(graph):
-    """update_risk with NaN delta raises ValueError instead of corrupting risk_score."""
-    import pytest
-    graph.add_node("f.py::func", "function", "f.py", line=1)
-    with pytest.raises(ValueError, match="finite"):
-        graph.update_risk("f.py::func", float("nan"))
-    assert graph.nodes["f.py::func"]["risk_score"] == 0.0  # unchanged
-
-
-def test_update_risk_inf_rejected(graph):
-    """update_risk with inf delta raises ValueError."""
-    import pytest
-    graph.add_node("f.py::func", "function", "f.py", line=1)
-    with pytest.raises(ValueError, match="finite"):
-        graph.update_risk("f.py::func", float("inf"))
-    assert graph.nodes["f.py::func"]["risk_score"] == 0.0  # unchanged
-
-
-def test_risk_hotspots_negative_top(graph):
-    """risk_hotspots with negative top returns empty list, not reversed slice."""
-    graph.add_node("a.py::x", "function", "a.py", line=1)
-    graph.add_node("b.py::y", "function", "b.py", line=1)
-    assert graph.risk_hotspots(top=-1) == []
-    assert graph.risk_hotspots(top=0) == []
-
-
-# ---------------------------------------------------------------------------
 # Pruning (tests 25-33)
 # ---------------------------------------------------------------------------
 
@@ -543,17 +470,14 @@ def test_33_semantic_edge_survives_stale_detection(graph):
 
 
 def test_34_add_node_existing_id(graph):
-    """Re-add existing node: line updated, audit_count incremented, risk_score preserved."""
+    """Re-add existing node: line updated, audit_count incremented."""
     graph.add_node("evolve.py::morph", "function", "evolve.py", line=50)
-    graph.nodes["evolve.py::morph"]["risk_score"] = 0.6
-    original_risk = graph.nodes["evolve.py::morph"]["risk_score"]
 
     graph.add_node("evolve.py::morph", "function", "evolve.py", line=80)
 
     node = graph.nodes["evolve.py::morph"]
     assert node["line"] == 80
     assert node["audit_count"] == 2
-    assert node["risk_score"] == original_risk
 
 
 def test_35_prune_missing_all_present(graph, project):
@@ -912,9 +836,9 @@ def test_load_malformed_edges_filtered(tmp_path):
     graph_file.write_text(json.dumps({
         "nodes": {
             "a": {"id": "a", "type": "module", "file": "a.py", "line": 1,
-                   "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.0},
+                   "last_audited": "2026-01-01", "audit_count": 1},
             "b": {"id": "b", "type": "module", "file": "b.py", "line": 1,
-                   "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.0},
+                   "last_audited": "2026-01-01", "audit_count": 1},
         },
         "edges": [
             {"source": "a", "target": "b", "type": "calls"},  # valid
@@ -942,7 +866,7 @@ def test_load_malformed_nodes_filtered(tmp_path):
     graph_file.write_text(json.dumps({
         "nodes": {
             "good": {"id": "good", "type": "module", "file": "good.py", "line": 1,
-                      "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.0},
+                      "last_audited": "2026-01-01", "audit_count": 1},
             "no_file": {"id": "no_file", "type": "module"},  # missing file
             "no_type": {"id": "no_type", "file": "x.py"},  # missing type
             "not_a_dict": "string value",  # wrong type entirely
@@ -957,8 +881,7 @@ def test_load_malformed_nodes_filtered(tmp_path):
     assert "no_type" not in g.nodes
     assert "not_a_dict" not in g.nodes
     # Operations should work
-    hotspots = g.risk_hotspots(top=10)
-    assert len(hotspots) == 1
+    assert g.stats()["nodes"] == 1
 
 
 def test_load_malformed_mixed_valid_and_invalid(tmp_path):
@@ -967,9 +890,9 @@ def test_load_malformed_mixed_valid_and_invalid(tmp_path):
     graph_file.write_text(json.dumps({
         "nodes": {
             "a": {"id": "a", "type": "function", "file": "a.py", "line": 10,
-                   "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.5},
+                   "last_audited": "2026-01-01", "audit_count": 1},
             "b": {"id": "b", "type": "function", "file": "b.py", "line": 20,
-                   "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.1},
+                   "last_audited": "2026-01-01", "audit_count": 1},
             "bad": {},  # empty dict
         },
         "edges": [
@@ -981,23 +904,23 @@ def test_load_malformed_mixed_valid_and_invalid(tmp_path):
     g.load()
     assert len(g.nodes) == 2
     assert len(g.edges) == 1
-    # Risk scores preserved
-    assert g.nodes["a"]["risk_score"] == 0.5
+    # Fields preserved
+    assert g.nodes["a"]["line"] == 10
 
 
 def test_load_node_missing_id_key_filtered(tmp_path):
     """Node with type and file but missing id key should be filtered during load.
 
-    BH-017: risk_hotspots() uses n["id"] in sort key. Nodes missing the id key
-    would pass the _REQUIRED_NODE_KEYS filter but crash downstream methods.
+    BH-017: a node missing it passed the _REQUIRED_NODE_KEYS filter and crashed
+    the methods that read it.
     """
     graph_file = tmp_path / "graph.json"
     graph_file.write_text(json.dumps({
         "nodes": {
             "has_id": {"id": "has_id", "type": "module", "file": "a.py", "line": 1,
-                       "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.5},
+                       "last_audited": "2026-01-01", "audit_count": 1},
             "no_id": {"type": "module", "file": "b.py", "line": 2,
-                      "last_audited": "2026-01-01", "audit_count": 1, "risk_score": 0.8},
+                      "last_audited": "2026-01-01", "audit_count": 1},
         },
         "edges": [],
     }))
@@ -1006,10 +929,7 @@ def test_load_node_missing_id_key_filtered(tmp_path):
     # Node without id should be filtered out
     assert "has_id" in g.nodes
     assert "no_id" not in g.nodes
-    # risk_hotspots should not crash
-    hotspots = g.risk_hotspots(top=10)
-    assert len(hotspots) == 1
-    assert hotspots[0]["id"] == "has_id"
+    assert [n["id"] for n in g.nodes.values()] == ["has_id"]
 
 
 # ---------------------------------------------------------------------------
@@ -1067,7 +987,6 @@ def _seed_graph(graph_path):
     g.add_node("c.py::fn_c", "function", "c.py", line=20)
     g.add_edge("a.py::fn_a", "b.py::fn_b", "calls")
     g.add_edge("b.py::fn_b", "c.py::fn_c", "calls")
-    g.nodes["a.py::fn_a"]["risk_score"] = 0.8
     g.save()
     return g
 
@@ -1164,33 +1083,59 @@ def test_cli_blast_radius_with_type_filter(tmp_path, capsys):
     assert json.loads(out) == []
 
 
-def test_cli_risk_hotspots(tmp_path, capsys):
-    """CLI risk_hotspots returns ranked nodes."""
+def test_cli_blast_radius_of_an_unknown_node_is_an_error(tmp_path, capsys):
+    """``[]`` would say the change affects nothing. Nobody knows that."""
     gp = tmp_path / "g.json"
     _seed_graph(gp)
-    code, out, _ = _run_cli(["--graph", str(gp), "risk_hotspots", "--top", "2"], capsys)
-    assert code == 0
-    hotspots = json.loads(out)
-    assert len(hotspots) <= 2
-    assert hotspots[0]["id"] == "a.py::fn_a"
-
-
-def test_cli_update_risk(tmp_path, capsys):
-    """CLI update_risk adjusts score and saves."""
-    gp = tmp_path / "g.json"
-    _seed_graph(gp)
-    code, out, _ = _run_cli(["--graph", str(gp), "update_risk", "b.py::fn_b", "0.3"], capsys)
-    assert code == 0
-    node = json.loads(out)
-    assert node["risk_score"] == 0.3
-
-
-def test_cli_update_risk_error(tmp_path, capsys):
-    """CLI update_risk on nonexistent node exits 1."""
-    gp = tmp_path / "g.json"
-    _seed_graph(gp)
-    code, _, _ = _run_cli(["--graph", str(gp), "update_risk", "ghost.py::x", "0.1"], capsys)
+    code, out, err = _run_cli(["--graph", str(gp), "blast_radius", "b.py"], capsys)
     assert code == 1
+    assert out == ""
+    assert "no node 'b.py'" in err
+    assert "Nearest: b.py::fn_b." in err, "a file's own nodes are what was meant"
+
+
+def test_cli_blast_radius_of_a_node_with_no_edges_is_empty(tmp_path, capsys):
+    gp = tmp_path / "g.json"
+    _seed_graph(gp)
+    _run_cli(["--graph", str(gp), "add_node", "d.py::alone", "function", "d.py"], capsys)
+    code, out, _ = _run_cli(["--graph", str(gp), "blast_radius", "d.py::alone"], capsys)
+    assert code == 0
+    assert json.loads(out) == []
+
+
+def test_cli_blast_radius_with_no_graph_says_so(tmp_path, capsys):
+    code, out, err = _run_cli(
+        ["--graph", str(tmp_path / "none.json"), "blast_radius", "a.py::fn_a"], capsys,
+    )
+    assert code == 1
+    assert out == ""
+    assert "no graph at" in err and "none.json" in err
+
+
+def test_cli_reads_the_audited_checkouts_graph_from_a_fixers_worktree(tmp_path):
+    """The fix loop teaches a relative ``--graph``, run in the fixer's worktree."""
+    from git_env import scrubbed_env
+
+    root, worktree = tmp_path / "project", tmp_path / "fixer"
+    root.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env=scrubbed_env())
+
+    git("init", "-q", "-b", "main")
+    git("-c", "user.email=t@example.com", "-c", "user.name=T",
+        "commit", "-q", "--allow-empty", "-m", "init")
+    git("worktree", "add", "-q", "--detach", str(worktree))
+    _seed_graph(root / "docs" / "holtz" / "impact-graph.json")
+
+    script = str(Path(__file__).parent.parent / "skills" / "holtz" / "scripts" / "impact_graph.py")
+    result = subprocess.run(
+        [sys.executable, script, "--graph", "docs/holtz/impact-graph.json",
+         "blast_radius", "a.py::fn_a", "--depth", "2"],
+        cwd=worktree, capture_output=True, text=True, env=scrubbed_env(),
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == ["b.py::fn_b", "c.py::fn_c"]
 
 
 def test_cli_stats(tmp_path, capsys):

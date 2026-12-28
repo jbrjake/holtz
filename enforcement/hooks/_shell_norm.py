@@ -32,11 +32,12 @@ whole line inspected ``A`` and let ``B`` through unread.
 """
 from __future__ import annotations
 
+import contextlib
 import re
 
 # ``VAR=value`` / ``export VAR=value`` at the start of a line or a segment.
 _ASSIGN_RE = re.compile(
-    r"""(?:^|(?<=[;&|\n])|(?<=\s))(?:export\s+)?([A-Za-z_]\w*)="""
+    r"""(?:^|(?<=[;&|\n(`])|(?<=\s))(?:export\s+)?([A-Za-z_]\w*)="""
     r"""("(?:[^"]*)"|'(?:[^']*)'|[^\s;&|]*)""",
 )
 
@@ -56,6 +57,9 @@ _WRAPPER_RE = re.compile(
 
 _VAR_RE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
 
+# What the text before a word ends with when that word starts a command.
+_ENDS_A_COMMAND = (";", "&", "|", "\n", "(")
+
 # Two passes resolve a variable defined in terms of another variable
 # (``ROOT=…; SAH=$ROOT/bin/sahjhan``). More passes buy nothing and a cycle
 # must not spin, so the count is fixed rather than run to a fixpoint.
@@ -72,14 +76,16 @@ def _collect_assignments(cmd: str) -> dict[str, str]:
     """``VAR=value`` pairs assigned on this line.
 
     A ``k=v`` whose preceding token is an option — ``--field k=v`` — is that
-    option's operand, handed to the program as data, and assigns nothing.
+    option's operand, handed to the program as data, and assigns nothing. An
+    option that ended the command before, as in ``head -5; T=x``, has none here.
     Collecting it made ``$k`` elsewhere on the line resolve to ``v``, so the
     guards reasoned about a command string nobody typed.
     """
     found = {}
     for m in _ASSIGN_RE.finditer(cmd):
-        before = cmd[: m.start()].split()
-        if before and before[-1].startswith("-"):
+        before = cmd[: m.start()].rstrip(" \t")
+        previous = (before.split() or [""])[-1]
+        if previous.startswith("-") and not before.endswith(_ENDS_A_COMMAND):
             continue
         found[m.group(1)] = _unquote(m.group(2))
     return found
@@ -157,6 +163,11 @@ class _Unfinished(Exception):
     """The text ends inside a quote, a substitution or a compound command."""
 
 
+# How a line reaches a command its own shell runs: see ``shell_steps``.
+ALWAYS = "always"
+IF_IT_WORKED = "if it worked"
+IF_IT_FAILED = "if it failed"
+
 # Characters that end an unquoted word.
 _META = frozenset(" \t\n|&;()<>")
 _BLANKS = frozenset(" \t")
@@ -171,6 +182,8 @@ _PREFIX_WORDS = frozenset({"!", "{", "if", "then", "elif", "else", "while", "unt
 # Reserved words that close one. Redirections written after them belong to
 # the compound command.
 _CLOSE_WORDS = frozenset({"}", "fi", "done", "esac"})
+# Words that begin anything but a simple command.
+_NOT_SIMPLE = _PREFIX_WORDS | _CLOSE_WORDS | {"case", "for", "select", "function", "[["}
 _COND_END = re.compile(r"\]\](?=[ \t\n;&|()<>]|\Z)")
 _TIME_P = re.compile(r"-p(?=[ \t\n]|\Z)")
 # A redirection operator, with the file descriptor or ``{var}`` before it.
@@ -199,9 +212,15 @@ class _Reader:
         self.n = len(s)
         self.out = out
         self.heredocs: list[tuple[str, bool, bool]] = []
+        # Every heredoc body read so far, whole. A reader inside backticks adds
+        # to it; one inside a body does not, since that body holds its text.
+        self.bodies: list[str] = []
         # Where the top-level command being read began, for the fallback.
         self.top_start = 0
         self.top_mark = 0
+        # How the line reaches each command its own shell runs, by the place
+        # the command has in ``out``. See ``shell_steps``.
+        self.links: dict[int, str] = {}
 
     # ── lists and commands ──
 
@@ -212,6 +231,7 @@ class _Reader:
     def read_list(self, pos: int, closer: str | None, *, top: bool = False,
                   case_body: bool = False) -> int:
         s, n = self.s, self.n
+        link = ";"
         while True:
             pos = self._skip_blanks(pos)
             if pos >= n:
@@ -221,6 +241,8 @@ class _Reader:
             c = s[pos]
             if c == "\n":
                 pos = self._newline(pos)
+                if link not in ("&&", "||", "|", "|&"):
+                    link = ";"
                 continue
             if c == "#":
                 pos = self._skip_comment(pos)
@@ -230,7 +252,9 @@ class _Reader:
             if case_body and (s.startswith(";;", pos) or s.startswith(";&", pos)):
                 return pos
             if c in ";&|" and not s.startswith("&>", pos):
-                pos += self._operator_length(pos)
+                length = self._operator_length(pos)
+                link = s[pos:pos + length]
+                pos += length
                 continue
             if c == ")":
                 pos += 1
@@ -243,7 +267,20 @@ class _Reader:
             # A command that reads nothing still moves the list on, so no
             # input can hold a hook here.
             end = self._command(pos, case_body)
+            if top and self._own_shell(pos, end, link):
+                self.links[self.top_mark] = {"&&": IF_IT_WORKED, "||": IF_IT_FAILED}.get(link, ALWAYS)
+            link = ""
             pos = end if end > pos else pos + 1
+
+    def _own_shell(self, pos: int, end: int, link: str) -> bool:
+        """Whether the command at ``pos`` is a simple one the line's own shell
+        runs: not grouped, not in a pipeline and not in the background."""
+        s = self.s
+        if s[pos] == "(" or self._peek_word(pos) in _NOT_SIMPLE or link in ("|", "|&"):
+            return False
+        after = self._skip_blanks(end)
+        operator = s[after:after + self._operator_length(after)]
+        return operator not in ("|", "|&", "&")
 
     def _operator_length(self, pos: int) -> int:
         for op in (";;&", "&&", "||", "|&", ";;", ";&"):
@@ -660,6 +697,7 @@ class _Reader:
                 continue
             if c == "`":
                 inner = _Reader("".join(body), self.out)
+                inner.bodies = self.bodies
                 inner.read_list(0, None)
                 inner._heredoc_bodies(inner.n)
                 return j + 1
@@ -724,6 +762,7 @@ class _Reader:
                     break
                 pos = n if eol < 0 else eol + 1
             body = s[body_start:body_end]
+            self.bodies.append(body)
             self.out.extend((seg, True) for seg in _split_at_every_operator(body))
             if expands:
                 self._heredoc_expansions(body)
@@ -752,8 +791,9 @@ class _Reader:
                 j += 1
 
 
-def _read_segments(cmd: str) -> list[tuple[str, bool]]:
-    """``(text, from_body)`` for each command in ``cmd``, in order.
+def _read_segments(cmd: str) -> list[tuple[str, bool, str | None]]:
+    """``(text, from_body, link)`` for each command in ``cmd``, in order.
+    ``link`` is ``shell_steps``'s.
 
     A line this reader cannot finish is read up to the command where it
     stopped, and from there on split at every operator. Bash runs nothing
@@ -766,7 +806,16 @@ def _read_segments(cmd: str) -> list[tuple[str, bool]]:
     except _Unfinished:
         del out[reader.top_mark:]
         out.extend((seg, False) for seg in _split_at_every_operator(cmd[reader.top_start:]))
-    return [(text, from_body) for text, from_body in out if text]
+    return [(text, from_body, reader.links.get(i))
+            for i, (text, from_body) in enumerate(out) if text]
+
+
+def heredoc_bodies(cmd: str) -> list[str]:
+    """Each heredoc body of ``cmd``, whole. The caller resolves indirection."""
+    reader = _Reader(cmd, [])
+    with contextlib.suppress(_Unfinished):
+        reader.read_top()
+    return reader.bodies
 
 
 _ANSI_C_ESCAPES = {
@@ -962,6 +1011,30 @@ def shell_words(text: str, *, redirects: bool = False) -> list[str]:
     return _WordReader(text, redirects=redirects).words()
 
 
+_SAHJHAN_NAME_RE = re.compile(r"(?:.*/)?sahjhan(?:-[^/]+)?", re.IGNORECASE | re.DOTALL)
+
+
+def names_sahjhan(word: str) -> bool:
+    """Whether a command word, its quotes removed, names the sahjhan binary.
+
+    ``bin/`` holds one ``sahjhan-<triple>`` per platform with ``sahjhan`` linked
+    to this machine's, and the primer prints the first name. Case is ignored
+    because macOS finds the file under any.
+    """
+    return _SAHJHAN_NAME_RE.fullmatch(word) is not None
+
+
+def piped_into(cmd: str, segment: str) -> str | None:
+    """The command that reads ``segment``'s output through a pipe, or None.
+
+    ``segment`` is one of ``shell_segments(cmd)``.
+    """
+    after = resolve_indirection(cmd).partition(segment)[2].lstrip()
+    if not after.startswith("|") or after.startswith("||"):
+        return None
+    return next(iter(shell_words(after.lstrip("|&"))), "")
+
+
 def shell_segments(cmd: str, *, resolve: bool = True, heredoc_bodies: bool = True) -> list[str]:
     """Split ``cmd`` into the commands the shell would run, in order.
 
@@ -989,5 +1062,17 @@ def shell_segments(cmd: str, *, resolve: bool = True, heredoc_bodies: bool = Tru
     """
     if resolve:
         cmd = resolve_indirection(cmd)
-    return [text for text, from_body in _read_segments(cmd)
+    return [text for text, from_body, _ in _read_segments(cmd)
             if heredoc_bodies or not from_body]
+
+
+def shell_steps(cmd: str) -> list[tuple[str, str | None]]:
+    """The commands of ``cmd`` outside heredoc bodies, each with how the line
+    reaches it. The caller resolves indirection.
+
+    ``ALWAYS`` is a command the line's own shell runs whatever came before it,
+    ``IF_IT_WORKED`` and ``IF_IT_FAILED`` one it runs when what came before
+    succeeded or failed. ``None`` is a command in a subshell, a pipeline, the background or
+    a compound command: it may run elsewhere, more than once or not at all.
+    """
+    return [(text, link) for text, from_body, link in _read_segments(cmd) if not from_body]

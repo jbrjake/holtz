@@ -167,6 +167,23 @@ class TestTddGateExempt:
         answers = self._exempt(project, list(cases))
         assert dict(zip(cases, answers, strict=True)) == cases
 
+    def test_the_project_is_the_repository_and_not_the_session_s_directory(self, tmp_path):
+        project, clone = tmp_path / "project", tmp_path / "clone"
+        for directory in (project / ".git", project / "tests", project / "vendor" / ".git",
+                          clone / ".git"):
+            directory.mkdir(parents=True)
+        cases = {
+            str(project / "src" / "a.py"): False,
+            "../src/a.py": False,
+            "a.py": False,
+            str(project / "vendor" / "a.py"): False,
+            str(project / "docs" / "notes.md"): True,
+            str(clone / "src" / "a.py"): True,
+            str(tmp_path / "a.py"): True,
+        }
+        answers = self._exempt(project / "tests", list(cases))
+        assert dict(zip(cases, answers, strict=True)) == cases
+
 
 # ── project_anchor ──────────────────────────────────────────────────────────
 
@@ -374,3 +391,110 @@ class TestQueryNamedPredicate:
             binary, str(CONFIG_DIR), str(tmp_path), "deferral_record_complete",
         )
         assert answer is expected
+
+
+# ── what fix_commit asks of the two records made after a fix ────────────────
+
+
+@pytest.mark.slow
+@pytest.mark.integration
+class TestFixCommitReadsTheFindingsOwnEvidence:
+    """`blast_radius` and `hardening_complete`, as `gate check` reads them.
+
+    Three fixers work at once, so another finding's records and another
+    finding's commit land between one fixer's evidence and its own commit.
+    """
+
+    COMMON = ("project=holtz", "run=1", "auditor=holtz")
+
+    def _event(self, actors, name: str, *fields: str) -> None:
+        args = [a for f in (*self.COMMON, *fields) for a in ("--field", f)]
+        actors.sahjhan("event", name, *args)
+
+    def _start(self, actors, finding: str) -> None:
+        self._event(actors, "fix_start", f"finding_id={finding}")
+
+    def _evidence(self, actors, finding: str) -> None:
+        at = ("phase=fix_loop", "step=10", f"finding_id={finding}")
+        self._event(actors, "blast_radius", *at, "target_node=m:f", "depth=2", "affected_count=1")
+        self._event(actors, "hardening_complete", *at, "edge_cases_tested=1", "tests_added=1")
+
+    @staticmethod
+    def _unmet(actors, finding: str) -> list[str]:
+        """Which of the two records `fix_commit` still asks of ``finding``."""
+        out = actors.sahjhan("gate", "check", "fix_commit", f"item_id={finding}", check=False)
+        unmet = []
+        for name in ("blast_radius", "hardening_complete"):
+            lines = [ln.strip() for ln in out.stdout.splitlines() if name in ln]
+            assert len(lines) == 1 and lines[0][0] in "✓✗", out.stdout
+            if lines[0].startswith("✗"):
+                unmet.append(name)
+        return unmet
+
+    def test_the_evidence_names_the_finding(self, two_actors):
+        """A sibling's records do not vouch for this fix, and one's own do."""
+        both = ["blast_radius", "hardening_complete"]
+        self._evidence(two_actors, "BH-002")
+        assert self._unmet(two_actors, "BH-001") == both
+        self._evidence(two_actors, "BH-001")
+        assert self._unmet(two_actors, "BH-001") == []
+
+    def test_a_siblings_commit_does_not_void_it(self, two_actors):
+        self._start(two_actors, "BH-001")
+        self._evidence(two_actors, "BH-001")
+        two_actors.sibling_fix_commit("BH-002")
+        assert self._unmet(two_actors, "BH-001") == []
+
+    def test_a_merge_neither_voids_it_nor_lends_it(self, two_actors):
+        """BH-002 is merged into BH-001. Its records stay its own."""
+        from test_e2e_audit_flow import _record_finding  # noqa: PLC0415
+
+        for finding in ("BH-001", "BH-002"):
+            _record_finding(two_actors.daemon, finding)
+        two_actors.git_init()
+        self._evidence(two_actors, "BH-002")
+        two_actors.sahjhan("transition", "merge_finding", "BH-002", "BH-001")
+        assert len(self._unmet(two_actors, "BH-001")) == 2
+        self._evidence(two_actors, "BH-001")
+        _record_finding(two_actors.daemon, "BH-003")
+        two_actors.sahjhan("transition", "merge_finding", "BH-003", "BH-001")
+        assert self._unmet(two_actors, "BH-001") == []
+
+    def test_a_discarded_attempt_does_not_vouch_for_the_next(self, two_actors):
+        self._start(two_actors, "BH-001")
+        self._evidence(two_actors, "BH-001")
+        self._start(two_actors, "BH-001")
+        assert len(self._unmet(two_actors, "BH-001")) == 2
+        self._evidence(two_actors, "BH-001")
+        assert self._unmet(two_actors, "BH-001") == []
+
+    def test_one_commit_closes_a_group(self, two_actors, monkeypatch):
+        """A redesign names every finding it closes, and `fix_commit` runs once for
+        each. Each still needs evidence of its own."""
+        from test_e2e_audit_flow import (  # noqa: PLC0415
+            _finding_resolved_events,
+            _record_finding,
+            _satisfy_fix_commit_gates,
+        )
+
+        monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", two_actors.daemon["plugin_root"])
+        two_actors.git_init()
+        two_actors.write("app.py", "x = 1\n")
+        two_actors.git("add", "app.py")
+        two_actors.git("commit", "-m", "fix(x): replace the cache", "-m", "BH-001 BH-002")
+        for finding in ("BH-001", "BH-002", "BH-003"):
+            _record_finding(two_actors.daemon, finding)
+        _satisfy_fix_commit_gates(two_actors.daemon, "BH-001")
+        assert two_actors.sahjhan("transition", "fix_commit", "BH-002", check=False).returncode
+        _satisfy_fix_commit_gates(two_actors.daemon, "BH-002")
+        for finding in ("BH-001", "BH-002"):
+            two_actors.sahjhan("transition", "fix_commit", finding)
+        closed = _finding_resolved_events(two_actors.daemon)
+        assert {row["id"] for row in closed} == {"BH-001", "BH-002"}
+        assert len({row["commit_hash"] for row in closed}) == 1
+
+    def test_a_second_fix_of_a_finding_needs_its_own(self, two_actors):
+        """With no `fix_start` between them, the resolution closes the window."""
+        self._evidence(two_actors, "BH-001")
+        two_actors.sibling_fix_commit("BH-001")
+        assert len(self._unmet(two_actors, "BH-001")) == 2

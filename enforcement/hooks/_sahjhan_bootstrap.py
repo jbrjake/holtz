@@ -6,24 +6,33 @@ DO NOT MODIFY. This hook protects itself.
 PreToolUse hook that:
 - Blocks Write/Edit to enforcement/, bin/sahjhan*, hooks/hooks.json, and this file
 - Blocks Bash commands that write to protected or managed paths
+- Blocks commands and file tools that write to, move or delete a run ledger
 - Blocks Bash commands that invoke non-allowlisted sahjhan subcommands
 - Provides defense-in-depth guards for Grep/Glob tools on enforcement paths
 """
 from __future__ import annotations
 
+import contextlib
+import fnmatch
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
+from collections.abc import Iterator
+from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from _shell_norm import (  # noqa: E402
+    ALWAYS,
+    IF_IT_FAILED,
     Redirect,
+    heredoc_bodies,
+    names_sahjhan,
     resolve_indirection,
     shell_segments,
+    shell_steps,
     shell_words,
 )
 
@@ -59,12 +68,21 @@ MANAGED_DOCS = [
     "docs/holtz/PUNCHLIST-ARCHIVE.md",
     "docs/holtz/DEFERRED.md",
     "docs/holtz/SUMMARY.md",
+    "docs/holtz/HANDOFF.md",
 ]
 
 # Issue #33: The .sahjhan data directory contains enforcement state (cache,
 # ledger, active-ledger marker). Writes and deletes must be blocked.
 MANAGED_DATA = [
     "docs/holtz/.sahjhan/",
+]
+
+# The run ledgers. Only sahjhan makes or appends to one, so a command that
+# writes to one or takes one away is refused (`_audit_state_block`). They are not
+# in MANAGED_DATA: the checks on that list refuse any script or inline code that
+# names an entry, and an audit reads its ledger from scripts.
+RUN_LEDGERS = [
+    "docs/holtz/runs/",
 ]
 
 # Combined set of all paths that must be protected from Bash writes.
@@ -99,9 +117,13 @@ ALLOWED_SAHJHAN_SUBCMDS = {
 # record it — the user typing `! sahjhan ...`, which the harness runs directly
 # rather than as a tool call, so no PreToolUse hook is involved and the agent
 # cannot issue it.
+#
+# `set_member_complete` is here for a different reason: the row says a lens met
+# its gates, and `sahjhan set complete` is what asks them. The engine refuses the
+# hand-written row too.
 BLOCKED_SAHJHAN_SUBSUB: dict[str, set[str]] = {
     "daemon": {"stop"},
-    "event": {"quiz_exhausted_resolved"},
+    "event": {"quiz_exhausted_resolved", "set_member_complete"},
 }
 
 # Resolve plugin root: enforcement/hooks/ -> enforcement/ -> repo root
@@ -112,6 +134,42 @@ _PLUGIN_ROOT = os.environ.get(
 
 
 _VALUE_FLAGS = {"--config-dir", "--data-dir", "-c"}
+
+# Commands that run their operand: what follows one is still the command being
+# run. Each maps to the options of its own that take the next word, lowercased
+# as `_extract_sahjhan_subcmd` reads them, and the number of words it takes
+# before its operand.
+_RUNNERS: dict[str, tuple[frozenset[str], int]] = {
+    "arch": (frozenset({"-arch", "-e", "-d"}), 0),
+    "caffeinate": (frozenset({"-t", "-w"}), 0),
+    "command": (frozenset(), 0),
+    "doas": (frozenset({"-u", "-c"}), 0),
+    "env": (frozenset({"-u", "--unset", "-c", "--chdir", "-p"}), 0),
+    "exec": (frozenset({"-a"}), 0),
+    "gtimeout": (frozenset({"-k", "--kill-after", "-s", "--signal"}), 1),
+    "ionice": (frozenset({"-c", "-n", "-p"}), 0),
+    "nice": (frozenset({"-n", "--adjustment"}), 0),
+    "nohup": (frozenset(), 0),
+    "setsid": (frozenset(), 0),
+    "stdbuf": (frozenset({"-i", "-o", "-e"}), 0),
+    "sudo": (frozenset({"-u", "-g", "-h", "-p", "-c", "-d", "-r", "-t"}), 0),
+    "time": (frozenset({"-f", "-o"}), 0),
+    "timeout": (frozenset({"-k", "--kill-after", "-s", "--signal"}), 1),
+    "xargs": (frozenset({"-n", "-i", "-p", "-l", "-s", "-d", "-e", "-a", "-j", "-r"}), 0),
+}
+
+
+def _past_runner(tokens: list[str], idx: int) -> int:
+    """Where the operand of the runner at ``idx`` starts, or past the end."""
+    runner = tokens[idx].rsplit("/", 1)[-1]
+    value_flags, operands = _RUNNERS[runner]
+    idx += 1
+    while idx < len(tokens) and tokens[idx].startswith("-"):
+        flag = tokens[idx]
+        if runner == "command" and flag == "-v":
+            return len(tokens)  # `command -v x` looks x up and runs nothing
+        idx += 2 if flag in value_flags else 1
+    return idx + operands
 
 
 # Interpreter → inline-code flags. These are the ONLY invocations whose
@@ -222,8 +280,25 @@ def _takes_next_token(tok: str, option_args: tuple[frozenset[str], str, str]) ->
     return False
 
 
+# The redirections that open a file on standard input.
+_STDIN_FILE_OPS = frozenset({"<", "0<", "<>", "0<>"})
+
+# What ``_program_named`` returns for a program read on standard input.
+_STDIN = "-"
+
+
 def _script_path_from_command(seg_cmd: str) -> str | None:
     """Return the script-path argument from an interpreter invocation, or None.
+
+    A redirection is not an argument. A program read on stdin has no script path:
+    ``_stdin_program_block`` reads it.
+    """
+    program = _program_named(_arguments(shell_words(seg_cmd, redirects=True)))
+    return None if program == _STDIN else program
+
+
+def _program_named(tokens: list[str]) -> str | None:
+    """The script an interpreter's words name, ``-`` for stdin, or None.
 
     Recognizes ``python[3] [flags] <script>``, ``bash [flags] <script>``,
     etc., stepping over each option's argument as ``_OPTION_ARGS`` lists it.
@@ -232,17 +307,13 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
     - inline-code flags (-c, -e, --eval) are present (code is on the
       command line, not in a script file — handled by the inline check)
     - module invocation (``python -m modname``) — no script path
-    - stdin invocation (``bash -``) — no script path
-    - no positional arg after the interpreter and its flags
+
+    Stdin is ``-``, or no positional arg after the interpreter and its flags.
 
     We only need this for the out-of-tree-script FN defense, so we err
     on the side of returning None (skip check) when parsing is ambiguous.
     """
-    try:
-        tokens = shlex.split(seg_cmd)
-    except ValueError:
-        return None
-    if len(tokens) < 2:
+    if not tokens:
         return None
     interp = os.path.basename(tokens[0])
     if interp not in _SCRIPT_INTERPS:
@@ -257,7 +328,7 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
         if tok in inline or (tok.startswith("--") and tok.split("=", 1)[0] in inline):
             return None
         if tok == "-":
-            return None
+            return _STDIN
         if tok.startswith(tuple(option_args[2])):
             takes = _takes_next_token(tok, option_args)
             if interp == "ruby" and not tok.startswith("--"):
@@ -273,7 +344,7 @@ def _script_path_from_command(seg_cmd: str) -> str | None:
             i += 2 if takes else 1
             continue
         return os.path.join(chdir, tok) if chdir else tok
-    return None
+    return _STDIN
 
 
 def _expand_script_path(path: str) -> str:
@@ -383,10 +454,84 @@ def _out_of_tree_script_block(
     return None
 
 
+# Calls that make, change or remove a file as Python, Ruby and Node spell them,
+# and calls that hand the work to another program. A name built up in pieces or a
+# call through another library gets past it.
+_FILE_CHANGE_RE = re.compile(
+    r"""\bopen\(.*?["'](?:[rbt]*[wax][bt+]*|[rbt]*\+[bt]*)["']"""
+    r"""|\.write_(?:text|bytes)\(|\.(?:unlink|rename|touch|rmdir|symlink_to|hardlink_to)\("""
+    r"""|\bos\.(?:remove|unlink|re(?:name|place)s?|truncate|rmdir|removedirs|link|symlink"""
+    r"""|open|system|popen|exec\w*|spawn\w*)\(|\bshutil\.\w+\(|\bsubprocess\b"""
+    r"""|\bFile\.(?:write|delete|rename)\b|\bFileUtils\b"""
+    r"""|\b(?:write|append)File|\bcreateWriteStream\(|\bchild_process\b"""
+    r"""|\b(?:unlink|rename|rm|cp|copyFile|truncate)(?:Sync)?\("""
+)
+
+
+# How much of a file is read as a program. Data piped to one can be any size.
+_MOST_PROGRAM = 1_000_000
+
+
+def _stdin_program_block(command: str, cwd: str | None, protected: list[str]) -> str | None:
+    """Refuse a program read on stdin that changes files and names a protected path.
+
+    Naming one is not enough, as it is for a script: agents read the audit's
+    documents this way. The programs are the line's heredoc bodies and
+    here-strings, what ``echo`` and ``printf`` print, and the files ``<`` and
+    ``cat`` read. Which of them reaches the interpreter is not worked out. A file
+    that is not there is passed over: a line that is about to write it does so from
+    a heredoc, which is read.
+    """
+    programs = heredoc_bodies(command)
+    shell_programs: list[str] = []
+    files: list[str] = []
+    readers: set[str] = set()
+    for segment in shell_segments(command, resolve=False, heredoc_bodies=False):
+        tokens = shell_words(segment, redirects=True)
+        words = _invocation(tokens)
+        name = os.path.basename(words[0]) if words else ""
+        if _program_named(words) == _STDIN:
+            readers.add(name)
+            for operator, operand in zip(tokens, tokens[1:], strict=False):
+                if isinstance(operator, Redirect) and operator in _STDIN_FILE_OPS:
+                    files.append(operand)
+                elif isinstance(operator, Redirect) and operator == "<<<":
+                    shell_programs.append(operand)
+        elif name == "cat":
+            files += [word for word in words[1:] if not word.startswith("-")]
+        elif name in ("echo", "printf"):
+            shell_programs.append(" ".join(words[1:]))
+    if not readers:
+        return None
+    for path in files:
+        path = os.path.join(cwd or "", _expand_script_path(path))
+        if not os.path.isfile(path):  # a device or a pipe may never end
+            continue
+        with contextlib.suppress(OSError), open(
+            path, encoding="utf-8", errors="replace",
+        ) as fh:
+            shell_programs.append(fh.read(_MOST_PROGRAM))
+    for program in programs + shell_programs:
+        named = next((path for path in protected if path in program), None)
+        if named and _FILE_CHANGE_RE.search(program):
+            return (
+                f"BLOCKED: a program this line runs from stdin changes files and names "
+                f"protected path '{named}'. This path cannot be modified during an audit "
+                "session. A program that only reads it may run."
+            )
+    if readers & {"bash", "sh"}:
+        # The heredoc bodies are read as command lines already.
+        for program in shell_programs:
+            if reason := _check_bash_write(program, cwd, on_stdin=True):
+                return reason
+    return None
+
+
 def _extract_sahjhan_subcmd(segment: str) -> tuple[str, str] | None:
     """Extract the sahjhan subcommand from a shell command segment.
 
-    Skips leading wrappers (nohup, env) and flags (--config-dir X).
+    Skips the commands that only run their operand (`_RUNNERS`), environment
+    assignments, and flags (--config-dir X).
     Returns (subcommand, sub_subcommand) or None if not a sahjhan command.
     """
     # Strip shell redirections and trailing & for backgrounding.
@@ -402,10 +547,14 @@ def _extract_sahjhan_subcmd(segment: str) -> tuple[str, str] | None:
     if not tokens:
         return None
 
-    # Skip leading wrappers (nohup, env, `!`) and env var assignments (FOO=bar)
+    # Skip runners, `!` and env var assignments (FOO=bar). A runner left out of
+    # `_RUNNERS` takes everything behind it past this guard: `timeout 5 sahjhan
+    # event quiz_exhausted_resolved` once read as "not a sahjhan command".
     idx = 0
     while idx < len(tokens):
-        if tokens[idx] in ("nohup", "env", "!"):
+        if tokens[idx].rsplit("/", 1)[-1] in _RUNNERS:
+            idx = _past_runner(tokens, idx)
+        elif tokens[idx] == "!":
             # `!` is bash's pipeline negation: `! sahjhan …` RUNS sahjhan and
             # inverts the exit status. Skipping it here is not cosmetic — while
             # implementing #81 the guard was observed to allow
@@ -436,8 +585,7 @@ def _extract_sahjhan_subcmd(segment: str) -> tuple[str, str] | None:
     if len(cmd_token) >= 2 and cmd_token[0] == cmd_token[-1] and cmd_token[0] in ('"', "'"):
         cmd_token = cmd_token[1:-1]
 
-    # The next token should be "sahjhan" (or end with /sahjhan)
-    if cmd_token != "sahjhan" and not cmd_token.endswith("/sahjhan"):
+    if not names_sahjhan(cmd_token):
         return None
 
     idx += 1
@@ -549,6 +697,69 @@ def _daemon_stop_permitted(cwd: str) -> tuple[bool, str]:
     return False, f"(audit state '{state}')"
 
 
+_OWN_CONFIG_FLAG = '--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"'
+
+
+def _own_config_dir(cwd: str) -> str:
+    """The config every hook reads this project's audit with."""
+    try:
+        from _common import resolve_config_dir  # noqa: PLC0415
+    except ImportError:
+        return os.path.join(_PLUGIN_ROOT, "enforcement")
+    return str(resolve_config_dir(cwd)[0])
+
+
+def _foreign_config(segment: str, cwd: str, moved: bool) -> str | None:
+    """The config a sahjhan call would use, when it is not the audit's own.
+
+    The engine takes ``--config-dir`` in any position and defaults to
+    ``./enforcement``. A run ledger carries no config seal, so a call under a
+    copy with the gates taken out moves the real run.
+
+    ``moved`` says the line changes directory first, so a relative path, the
+    default included, names a place this guard does not know. That and a value
+    only the shell can expand are answered as foreign: the call can always name
+    the audit's config outright.
+    """
+    words = shell_words(segment)
+    start = next(
+        (i for i, w in enumerate(words) if names_sahjhan(w.lstrip("!\\"))),
+        len(words),
+    )
+    moved = moved or any(
+        w in ("-C", "--chdir") or w.startswith("--chdir=") for w in words[:start]
+    )
+    named = None
+    for i, word in enumerate(words[start + 1:], start + 1):
+        if word == "--config-dir":
+            named = words[i + 1] if i + 1 < len(words) else ""
+        elif word.startswith("--config-dir="):
+            named = word.split("=", 1)[1]
+
+    path = os.path.expanduser(_expand_script_path("enforcement" if named is None else named))
+    if "$" in path or "`" in path or (moved and not os.path.isabs(path)):
+        return named or "the default, ./enforcement"
+    path = os.path.join(cwd, path)
+    if os.path.realpath(path) == os.path.realpath(_own_config_dir(cwd)):
+        return None
+    if named is None and not os.path.isfile(os.path.join(path, "protocol.toml")):
+        return None  # nothing there: the engine refuses the call itself
+    return named or path
+
+
+def _foreign_plugin_root(segment: str) -> str | None:
+    """A ``CLAUDE_PLUGIN_ROOT=`` on the line that is not this plugin.
+
+    The suite gates run `verify_suite.py` from there.
+    """
+    for word in shell_words(segment):
+        if word.startswith("CLAUDE_PLUGIN_ROOT="):
+            value = _expand_script_path(word.split("=", 1)[1])
+            if os.path.realpath(value) != os.path.realpath(_PLUGIN_ROOT):
+                return word
+    return None
+
+
 def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
     """Check if a Bash command invokes a blocked sahjhan subcommand.
 
@@ -564,7 +775,15 @@ def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
     through is not closed either, which is why segmentation is
     ``_shell_norm``'s too and not this function's own regex.
     """
+    # Holtz answers for the config of its own audit. sahjhan run in a project
+    # that has none is somebody else's protocol. Undecidable counts as an audit.
+    data_dir = _audit_data_dir(cwd)
+    audited = data_dir is None or os.path.isdir(data_dir)
+    moved = False
+    foreign_root = None
     for seg in shell_segments(command):
+        foreign_root = foreign_root or _foreign_plugin_root(seg)
+        moved = moved or shell_words(seg)[:1] in (["cd"], ["pushd"], ["popd"])
         result = _extract_sahjhan_subcmd(seg)
         if result is None:
             # Not a sahjhan command — allow
@@ -614,10 +833,27 @@ def _bash_references_blocked_sahjhan(command: str, cwd: str) -> str | None:
                     "--field run=<run> --field auditor=holtz "
                     "--field perspective=<lens> --field resolution=human_reviewed"
                 )
+            if (subcmd, sub_subcmd) == ("event", "set_member_complete"):
+                return (
+                    "BLOCKED: 'sahjhan event set_member_complete' is not "
+                    "permitted. A lens is completed by meeting its gates, and "
+                    "the engine records it when they pass. Run:\n"
+                    "sahjhan --config-dir \"$CLAUDE_PLUGIN_ROOT/enforcement\" "
+                    "set complete perspective <lens>"
+                )
             return (
                 f"BLOCKED: 'sahjhan {subcmd} {sub_subcmd}' is not permitted. "
                 f"'{subcmd}' is allowed but '{sub_subcmd}' is blocked."
             )
+
+        if audited:
+            foreign = foreign_root or _foreign_config(seg, cwd, moved)
+            if foreign:
+                return (
+                    f"BLOCKED: this sahjhan call would run on {foreign}, not on "
+                    "the config this audit runs on. Name the audit's own:\n"
+                    f"sahjhan {_OWN_CONFIG_FLAG} {subcmd} …"
+                )
 
     return None
 
@@ -687,9 +923,8 @@ def _audit_terminated(cwd: str) -> bool:
     """Return True when the audit in ``cwd`` is terminated (daemon dead).
 
     The guard on MANAGED paths exists to stop Holtz from nuking the ledger
-    mid-run. Once the daemon is dead the ledger is already unwritable — the
-    primer and stop_hook both instruct the user to remove .sahjhan/ as the
-    recovery step, and keeping the guard active traps them in a dead-end.
+    mid-run. Once the daemon has died there is no run left to protect, and
+    keeping the guard active would trap a user who wants the state removed.
 
     An unimportable ``_common`` answers "not terminated", which keeps the
     MANAGED guard **on** — the opposite direction from `_daemon_stop_permitted`
@@ -703,39 +938,251 @@ def _audit_terminated(cwd: str) -> bool:
     return os.path.isfile(os.path.join(data_dir, "terminated"))
 
 
-def _arg_contains_managed(arg: str, cwd: str, managed: list[str]) -> str | None:
-    """Return a managed path name if ``arg`` resolves to an ancestor of it.
+# ``{a,b}`` with no brace inside it. Bash writes the word out once for each.
+_BRACES_RE = re.compile(r"\{([^{}]*,[^{}]*)\}")
+_MAX_BRACE_STEPS = 256
 
-    ``rm -rf docs/holtz`` bypasses the exact-path guard on
-    ``docs/holtz/.sahjhan/`` — the literal path doesn't match because the
-    longer managed path doesn't start with the shorter argument. The rm
-    still destroys the ledger. This helper catches that shape: an argument
-    that resolves to a directory that contains a managed path on disk.
 
-    The on-disk existence check is load-bearing — without it, a project
-    with no audit at all would be blocked from ``rm -rf docs/`` because
-    the literal ``docs/holtz/.sahjhan/`` path is always a logical ancestor.
+def _expand_braces(word: str) -> list[str]:
+    """The words bash makes of ``word``'s comma braces, in bash's order.
+
+    ``f.md{,.bak}`` is ``f.md f.md.bak``, a source and a destination in one
+    word. After ``_MAX_BRACE_STEPS`` the braces left in a word are read as one
+    ``*``, so a line built to expand without end cannot hold the hook.
     """
-    arg_bare = _unquote(arg).rstrip("/")
-    if not arg_bare or arg_bare in (".", ".."):
-        return None
-    arg_abs = arg_bare if os.path.isabs(arg_bare) else os.path.join(cwd, arg_bare)
+    done: list[str] = []
+    pending = [word]
+    steps = 0
+    while pending:
+        current = pending.pop()
+        group = _BRACES_RE.search(current)
+        if group is None:
+            done.append(current)
+        elif steps >= _MAX_BRACE_STEPS:
+            done.append(re.sub(r"\{.*\}", "*", current, flags=re.DOTALL))
+        else:
+            steps += 1
+            before, after = current[:group.start()], current[group.end():]
+            pending += [before + part + after for part in reversed(group[1].split(","))]
+    return done
+
+
+def _invocation(tokens: list[str]) -> list[str]:
+    """The words of the command ``tokens`` run, its braces expanded, without
+    its redirections or the assignments and runners written before it."""
+    words = [part for word in _arguments(tokens) for part in _expand_braces(word)]
+    while words:
+        if words[0] == "!" or re.match(r"\w+=", words[0]):
+            words = words[1:]
+        elif words[0].rsplit("/", 1)[-1] in _RUNNERS:
+            words = words[_past_runner(words, 0):]
+        else:
+            break
+    return words
+
+
+def _sources_and_destination(words: list[str]) -> tuple[list[str], str]:
+    """What ``mv``, ``cp`` or ``install`` takes, and where it puts it."""
+    sources: list[str] = []
+    destination = None
+    rest = iter(words[1:])
+    for word in rest:
+        if not word.startswith("-"):
+            sources.append(word)
+            continue
+        # -t DIR, -tDIR, -vt DIR, --target-directory DIR, --target-directory=DIR
+        target = re.fullmatch(r"-[a-zA-Z]*?t(.*)|--t[^=]*(?:=(.*))?", word, re.DOTALL)
+        if target:
+            destination = target[1] or target[2] or next(rest, "")
+        elif word in ("-S", "--suffix"):
+            next(rest, None)
+    if destination is None:
+        destination = sources.pop() if sources else ""
+    return sources, destination
+
+
+def _removed_words(words: list[str]) -> list[str]:
+    """The paths a command takes away, as the command writes them.
+
+    ``rm``, ``rmdir`` and ``unlink`` take everything they name; ``mv`` takes
+    everything but its destination. ``git rm`` and ``git mv`` do the same to
+    the working tree, unless ``git rm --cached`` leaves it alone.
+    """
+    name = words[0].rsplit("/", 1)[-1] if words else ""
+    if name == "git":
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            words = words[2 if words[0] in ("-C", "-c") else 1:]
+        name = words[0] if words else ""
+        if name not in ("mv", "rm") or "--cached" in words:
+            return []
+    if name == "mv":
+        removed = _sources_and_destination(words)[0]
+    elif name in ("rm", "rmdir", "unlink"):
+        removed = [word for word in words[1:] if not word.startswith("-")]
+    else:
+        return []
+    if removed[:1] == ["="]:
+        # ``mv = memoryview([1] * 100)``: a heredoc's line in another language,
+        # where ``*`` is no glob.
+        removed = [word for word in removed if word != "*"]
+    return removed
+
+
+# The option of each that names the file it writes, alone or ending a cluster.
+_DOWNLOAD_OPTIONS = {
+    "curl": re.compile(r"-[a-zA-Z#]*?o(.*)|--output(?:=(.*))?", re.DOTALL),
+    "wget": re.compile(r"-[a-zA-Z]*?O(.*)|--output-document(?:=(.*))?", re.DOTALL),
+}
+
+
+def _written_words(tokens: list[str], words: list[str]) -> list[str]:
+    """The paths a command writes to, as the command writes them.
+
+    ``tokens`` holds its redirections and ``words`` is its ``_invocation``. A
+    copy into a directory writes the file of the same name there, so ``cp
+    old/a.md docs`` gives both ``docs`` and ``docs/a.md``.
+    """
+    written = _redirect_targets(tokens) + _tee_targets(words) + _sed_inplace_targets(words)
+    name = words[0].rsplit("/", 1)[-1] if words else ""
+    if name in ("cp", "mv", "install"):
+        sources, destination = _sources_and_destination(words)
+        written.append(destination)
+        for source in sources:
+            base = source.rstrip("/").rsplit("/", 1)[-1]
+            written.append(f"{destination}/{'*' if base == '.' else base}")
+    elif name == "dd":
+        written += [word[3:] for word in words if word.startswith("of=")]
+    elif name in _DOWNLOAD_OPTIONS:
+        for i, word in enumerate(words):
+            option = _DOWNLOAD_OPTIONS[name].fullmatch(word)
+            if option:
+                written.append(option[1] or option[2] or "".join(words[i + 1:i + 2]))
+    return written
+
+
+def _resolved(path: str) -> str:
+    """``path`` with its links followed, or as written when no file could have
+    that name (a NUL, a lone surrogate)."""
     try:
-        arg_real = os.path.realpath(arg_abs)
+        return os.path.realpath(path)
     except (OSError, ValueError):
-        return None
-    arg_boundary = arg_real.rstrip(os.sep) + os.sep
+        return os.path.normpath(path)
+
+
+def _reaches(given: list[str], wanted: list[str], is_dir: bool) -> bool:
+    """Whether ``given`` is ``wanted``, a directory that holds it, or, when
+    ``wanted`` is a directory, something inside it.
+
+    Both are absolute paths split into components. ``given`` may hold globs,
+    which are matched against ``wanted`` and never expanded on disk.
+    """
+    if len(given) > len(wanted) and not is_dir:
+        return False
+    return all(
+        g == w or fnmatch.fnmatchcase(w, g) for g, w in zip(given, wanted, strict=False)
+    )
+
+
+def _after_cd(words: list[str], dirs: list[str]) -> list[str]:
+    """``dirs``, where a line may be running, with where ``words`` may move it.
+
+    The places before a ``cd`` stay: the segments do not say which ``cd`` was
+    in a subshell, or failed.
+    """
+    if words[:1] not in (["cd"], ["pushd"]):
+        return dirs
+    named = [w for w in words[1:] if not w.startswith("-")]
+    if not named:
+        return dirs
+    moved = [_resolved(os.path.join(d, os.path.expanduser(named[0]))) for d in dirs]
+    return dirs + [m for m in dict.fromkeys(moved) if m not in dirs and os.path.isdir(m)]
+
+
+def _audit_roots(cwd: str | None) -> list[str]:
+    """The directories a guarded path hangs off: ``cwd``, and the project root,
+    which ``cwd`` may be below or be a linked worktree of."""
+    if cwd is None:
+        return []
+    data_dir = _audit_data_dir(cwd)
+    if data_dir is None:
+        return [cwd]
+    return list(dict.fromkeys([cwd, os.path.dirname(os.path.dirname(os.path.dirname(data_dir)))]))
+
+
+def managed_target(path: str, cwd: str, managed: list[str]) -> str | None:
+    """The entry of ``managed`` a file tool would write to at ``path``."""
+    given = _resolved(os.path.join(cwd, path)).split(os.sep)
     for p in managed:
-        p_rel = p.rstrip("/")
-        p_abs = os.path.join(cwd, p_rel)
-        if not os.path.exists(p_abs):
-            continue
-        try:
-            p_real = os.path.realpath(p_abs)
-        except (OSError, ValueError):
-            continue
-        if p_real == arg_real or p_real.startswith(arg_boundary):
-            return p
+        for root in _audit_roots(cwd):
+            wanted = _resolved(os.path.join(root, p)).split(os.sep)
+            if len(given) >= len(wanted) and _reaches(given, wanted, p.endswith("/")):
+                return p
+    return None
+
+
+def _guarded_by(
+    words: list[str], dirs: list[str], roots: list[str], guarded: list[str], *, removing: bool,
+) -> list[str]:
+    """The guarded paths a command takes away (``removing``) or writes to.
+
+    A word is read twice. As text it catches a path behind a variable
+    (``$CLAUDE_PROJECT_DIR/docs/holtz/…``). Resolved against each of ``dirs``
+    it catches the same file by any other name: a glob, an absolute path, or a
+    bare ``PUNCHLIST.md`` after ``cd docs/holtz``.
+
+    Removing a directory removes what it holds, when it is there to be removed:
+    a project with no audit keeps the right to ``rm -rf docs/``.
+    """
+    words = [w for w in words if not removing or w.rstrip("/") not in ("", ".", "..")]
+    if not words:
+        return []
+    texts = [w for w in words if removing or "$" in w or "`" in w]
+    given = [
+        _resolved(os.path.join(d, os.path.expanduser(w))).split(os.sep)
+        for w in words for d in dirs
+    ]
+
+    def reached(p: str, place: str) -> bool:
+        wanted = place.split(os.sep)
+        holders_count = removing and os.path.exists(place)
+        return any(
+            _reaches(g, wanted, p.endswith("/"))
+            for g in given if holders_count or len(g) >= len(wanted)
+        )
+
+    return [
+        p for p in guarded
+        if any(_segment_references_protected(w, [p, p.rstrip("/")]) for w in texts)
+        or any(reached(p, place) for place in {_resolved(os.path.join(r, p)) for r in roots})
+    ]
+
+
+def _audit_state_block(
+    tokens: list[str], dirs: list[str], roots: list[str], guarded: list[str],
+) -> str | None:
+    """Refuse a command that takes a guarded path away or writes to one."""
+    words = _invocation(tokens)
+    taken = _guarded_by(_removed_words(words), dirs, roots, guarded, removing=True)
+    if taken:
+        reason = f"BLOCKED: Bash command moves or deletes protected path {', '.join(taken)}. "
+        if all(p in PROTECTED for p in taken):
+            return reason + "This path cannot be removed during an audit session."
+        return reason + (
+            "Sahjhan tracks its ledgers and the documents it renders, and one that "
+            "goes missing is a permanent protocol violation. To archive a run, copy "
+            "the rendered documents, move only the files you wrote, and leave "
+            "docs/holtz/runs/ and docs/holtz/.sahjhan/ in place."
+        )
+    written = _guarded_by(_written_words(tokens, words), dirs, roots, guarded, removing=False)
+    if written:
+        reason = f"BLOCKED: Bash command writes to protected path {', '.join(written)}. "
+        if all(p in PROTECTED for p in written):
+            return reason + "This path cannot be modified during an audit session."
+        return reason + (
+            "Only sahjhan writes its ledgers and the documents it renders from "
+            "them. Record the event with sahjhan and the document follows."
+        )
     return None
 
 
@@ -766,8 +1213,13 @@ def _is_daemon_init_pid_setup(segment: str) -> bool:
     return bool(_DAEMON_INIT_PID_CP_RE.match(segment))
 
 
-def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
+def _check_bash_write(
+    command: str, cwd: str | None = None, *, on_stdin: bool = False,
+) -> str | None:
     """Check if a bash command writes to any protected or managed path.
+
+    ``on_stdin`` marks a program a shell reads on stdin, whose own stdin programs
+    are not followed.
 
     Returns a block reason string if blocked, None if allowed.
     Splits on shell operators (&&, ||, ;, |, &, newline) and checks each
@@ -807,6 +1259,11 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
         protected = []
     else:
         protected = list(MANAGED_DOCS + MANAGED_DATA)
+    # What `_audit_state_block` keeps: the same paths, and the run ledgers
+    # whenever the audit's data directory is one of them.
+    guarded = protected + (RUN_LEDGERS if MANAGED_DATA[0] in protected else [])
+    dirs = [] if cwd is None else [cwd]
+    roots = _audit_roots(cwd)
 
     # Issue #33: Pre-split interpreter check. A line the segmenter cannot
     # finish is split at every operator from where it stopped, quoted or not,
@@ -827,6 +1284,9 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
                         "This path cannot be modified during an audit session."
                     )
             break
+
+    if not on_stdin and (reason := _stdin_program_block(command, cwd, protected)):
+        return reason
 
     # Split on shell operators to handle chained commands (BH-004 run 27).
     # ``resolve=False``: the command was resolved once at the top, and every
@@ -854,6 +1314,12 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
         script_block = _out_of_tree_script_block(seg_cmd, cwd, protected)
         if script_block:
             return script_block
+
+        tokens = shell_words(seg, redirects=True)
+        dirs = _after_cd(_arguments(tokens), dirs)
+        state_block = _audit_state_block(tokens, dirs, roots, guarded)
+        if state_block:
+            return state_block
 
         for p in protected:
             # Redirect check: find ALL > and >> in the segment, not just first
@@ -933,36 +1399,6 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
                             f"BLOCKED: Bash command copies/moves to protected path '{p}'. "
                             "This path cannot be modified during an audit session."
                         )
-
-            # Issue #33: rm/rmdir check — destructive operations on protected paths
-            # Also match trailing-slash-stripped form so that
-            # "rm -rf docs/holtz/.sahjhan" matches "docs/holtz/.sahjhan/".
-            # Handle full-path commands (/bin/rm, /usr/bin/rmdir).
-            if cmd_basename in ("rm", "rmdir"):
-                p_stripped = p.rstrip("/")
-                ref = _segment_references_protected(seg, [p, p_stripped])
-                if ref:
-                    return (
-                        f"BLOCKED: Bash command removes protected path '{p}'. "
-                        "This path cannot be deleted during an audit session."
-                    )
-                # Ancestor check: rm -rf docs/holtz nukes .sahjhan/ without
-                # matching the literal managed path. Only check when the
-                # managed path actually exists on disk (avoids false positives
-                # on projects with no audit). The cwd-scoped check matches
-                # MANAGED paths; PROTECTED (plugin-internal) is already
-                # covered by the startswith check above.
-                if cwd is not None:
-                    for arg in seg.split():
-                        ancestor_ref = _arg_contains_managed(
-                            arg, cwd, [p] if p in MANAGED_DATA or p in MANAGED_DOCS else [],
-                        )
-                        if ancestor_ref:
-                            return (
-                                f"BLOCKED: Bash command removes a directory that contains "
-                                f"'{ancestor_ref}'. Delete managed state directly after termination; "
-                                "during an active audit the ledger must not be destroyed by proxy."
-                            )
 
             # In-place modification tools: sed -i, perl -pi, patch
             for prefix in ("sed ", "perl "):
@@ -1051,24 +1487,6 @@ def _check_bash_write(command: str, cwd: str | None = None) -> str | None:
 _WRITE_REDIRECT_RE = re.compile(r"\d*(?:>>|>\||>)|&>>?")
 
 
-def _segment_tokens(command: str) -> list[list[str]]:
-    """The words of each command ``shell_segments`` finds, in order, with each
-    redirection operator a word of its own as bash reads it.
-
-    Heredoc bodies are left out: the text between an opener and its
-    terminator is data to this shell, and reading it for redirect targets is
-    the false-positive class #71 documents (an issue-body heredoc that merely
-    quotes ``x > y`` must not be read as a redirect). The opener's own line,
-    with its real redirect target, stays.
-    """
-    return [
-        words for words in (
-            shell_words(seg, redirects=True)
-            for seg in shell_segments(command, resolve=False, heredoc_bodies=False)
-        ) if words
-    ]
-
-
 def _redirect_targets(tokens: list[str]) -> list[str]:
     """Literal targets of the file-writing redirections in a command's tokens.
 
@@ -1122,34 +1540,161 @@ def _sed_inplace_targets(tokens: list[str]) -> list[str]:
 
 
 def _bash_write_targets(command: str) -> list[str]:
-    """Literal file paths a bash command writes new content to.
+    """Literal file paths a bash command writes new content to, as written."""
+    return [
+        target for text, _ in shell_steps(resolve_indirection(command))
+        for target in _write_targets(shell_words(text, redirects=True))
+    ]
+
+
+def _write_targets(tokens: list[str]) -> list[str]:
+    """Literal file paths one command writes new content to.
 
     Covers the content-authoring primitives an auditor reaches for to write
     source without the file tools: stdout redirection (``> f``, ``>> f``,
     including heredocs ``cat > f <<EOF``), ``tee``, and in-place ``sed -i``.
     cp/mv are intentionally excluded (rename/backup churn is legitimate; the
-    protected-path guard in _check_bash_write still covers those). Same-line
-    variables and ``eval``/``bash -c`` wrappers are resolved first, as
-    _check_bash_write resolves them, so ``F=src/a.py; echo x > $F`` writes
-    ``src/a.py``. Shell-expansion targets left after that ($VAR / $(...) /
+    protected-path guard in _check_bash_write still covers those).
+
+    The caller resolves same-line variables and ``eval``/``bash -c`` wrappers
+    first, as _check_bash_write does, so ``F=src/a.py; echo x > $F`` writes
+    ``src/a.py``, and leaves heredoc bodies out: the text between an opener and
+    its terminator is data to this shell, and an issue body that quotes ``x >
+    y`` is no redirect. Targets that still hold an expansion ($VAR / $(...) /
     backticks) are dropped — they aren't literal source paths and would only
     add false positives.
     """
-    targets: list[str] = []
-    for tokens in _segment_tokens(resolve_indirection(command)):
-        targets += _redirect_targets(tokens)
-        targets += _tee_targets(tokens)
-        targets += _sed_inplace_targets(tokens)
-    # Drop shell-expansion targets ($VAR / $(...) / backticks) — not literal paths.
+    targets = _redirect_targets(tokens) + _tee_targets(tokens) + _sed_inplace_targets(tokens)
     return [t for t in targets if t and "$" not in t and "`" not in t]
 
 
-def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
+class _Whereabouts:
+    """The directories each command of a line may run in.
+
+    The gate lets a write go when it lands outside the project, so a ``cd``
+    moves the line only as far as it is sure to have worked. After ``cd X &&``
+    the line is in X. After ``cd X;`` it is in X if X is there or the line has
+    just made it, and otherwise may still be where it was. A ``cd`` in a
+    subshell, a loop or a pipeline adds a place and takes none away. One whose
+    directory cannot be read may have gone back to any place the line has been.
+    A line that may be in more than ``_MOST`` is read as if it never moved.
+    """
+
+    _MOST = 50
+
+    # Commands that do not fail in a way that would skip the ``cd`` after them.
+    _STEADY = frozenset({"cd", "pushd", "mkdir", "rm", "echo", "export", "true", ":"})
+    _FUNCTION_RE = re.compile(r"\bfunction\s|\w\s*\(\s*\)")
+
+    def __init__(self, command: str, cwd: str) -> None:
+        self.seen = [cwd]  # everywhere the line may have been
+        self.here = [cwd]  # where the next command runs if this one works
+        self.later = [cwd]  # where the next command runs if it runs regardless
+        self.steady = True  # nothing since the last such command may have failed
+        self.forked = False  # nor has one been reached only on a failure
+        # Where a function's ``cd`` goes, which any later command may call. A
+        # line that only looks as if it defines one is read the same way.
+        self.functions = bool(self._FUNCTION_RE.search(command))
+        self.called: list[str] = []
+        self.changes: list[tuple[str, bool]] = []  # directories made or removed
+
+    def enter(self, tokens: list[str], link: str | None) -> list[str]:
+        """Where the command ``tokens`` may run. ``link`` is ``shell_steps``'s."""
+        if len(self.seen) > self._MOST:
+            return self.seen[:1]
+        if link == ALWAYS:
+            self.here, self.steady, self.forked = self.later, True, False
+        elif link == IF_IT_FAILED:
+            self.forked = True
+        unsure = link is None or self.forked
+        if unsure:
+            self.here = self._join(self.here, self.later)
+            self.steady = False
+        places = self.here = self._join(self.here, self.called)
+
+        words = _invocation(tokens)
+        name = words[0] if words else ""
+        if name in ("cd", "pushd", "popd", "builtin"):
+            self._move(words, unsure)
+        elif self.steady and name in ("mkdir", "rm"):
+            self.changes += [
+                (_resolved(os.path.join(d, w)), name == "mkdir")
+                for w in words[1:] if not w.startswith("-") for d in places
+            ]
+        if name not in self._STEADY and (words or any("$(" in t or "`" in t for t in tokens)):
+            self.steady = False
+        return places
+
+    @staticmethod
+    def _join(*places: list[str]) -> list[str]:
+        return list(dict.fromkeys(p for group in places for p in group))
+
+    def _move(self, words: list[str], unsure: bool) -> None:
+        named = [w for w in words[1:] if not w.startswith("-") or w == "-"]
+        target = named[0] if named else "~"
+        if words[0] in ("popd", "builtin") or target == "-" or re.search(r"[$`*?\[+]", target):
+            moved, sure = self.seen, False
+        else:
+            moved = [_resolved(os.path.join(d, os.path.expanduser(target))) for d in self.here]
+            sure = self.steady and all(self._there(d) for d in moved)
+        self.seen = self._join(self.seen, moved)
+        if unsure and self.functions:
+            self.called = self._join(self.called, moved)
+        self.later = moved if sure else self._join(self.later, moved)
+        self.here = self._join(self.here, moved) if unsure else moved
+        self.steady = sure
+
+    def _there(self, directory: str) -> bool:
+        """Whether ``directory`` exists by the time the line reaches it."""
+        wanted = directory.split(os.sep)
+        for path, made in reversed(self.changes):
+            changed = path.split(os.sep)
+            if made and _reaches(wanted, changed, is_dir=False):
+                return True
+            if not made and _reaches(changed, wanted, is_dir=False):
+                return False
+        return os.path.isdir(directory)
+
+
+def _source_writes(command: str, cwd: str) -> Iterator[tuple[str, str]]:
+    """Each literal write target of a line, with a directory it may be read
+    from."""
+    command = resolve_indirection(command)
+    line = _Whereabouts(command, cwd)
+    for text, link in shell_steps(command):
+        tokens = shell_words(text, redirects=True)
+        places = line.enter(tokens, link)
+        for target in _write_targets(tokens):
+            for place in places:
+                yield target, place
+
+
+def commit_places(command: str, cwd: str) -> list[str]:
+    """The directories a line's ``git commit`` may have run in."""
+    from _protocol_cache import is_git_commit
+
+    command = resolve_indirection(command)
+    line = _Whereabouts(command, cwd)
+    places: list[str] = []
+    for text, link in shell_steps(command):
+        where = line.enter(shell_words(text, redirects=True), link)
+        if is_git_commit(text):
+            places += where
+    return list(dict.fromkeys(places)) or [cwd]
+
+
+def _bash_source_write_tdd_block(
+    command: str, cwd: str, event: dict[str, Any] | None = None,
+) -> str | None:
     """Route bash writes to ordinary in-repo *source* through the TDD gate (#71).
+
+    ``event`` is the hook event, whose actor the gate judges: a failing test
+    opens writes for the agent that recorded it and for no other.
 
     Returns a block reason if a bash command writes source without a preceding
     failing test recorded, else None. Docs and out-of-repo targets are exempt
-    (mirrors pre_tool_hook._tdd_gate_exempt); test files are exempt via the
+    (``_common.source_path``, as for Edit and Write), a target after ``cd``
+    being read from where the ``cd`` went; test files are exempt via the
     hooks.toml ``tests/**`` filter applied during eval. Protected/managed paths
     are handled earlier by _check_bash_write, so they never reach here.
 
@@ -1157,33 +1702,25 @@ def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
     gate (missing binary/config, eval failure) blocks. Fast path: no source
     write target, or no active audit -> allow with no subprocess.
     """
-    targets = _bash_write_targets(command)
-    if not targets:
-        return None
-
-    repo_root = os.path.realpath(cwd)
-    rel_targets: list[str] = []
-    for t in targets:
-        resolved = os.path.realpath(t if os.path.isabs(t) else os.path.join(cwd, t))
-        rel = os.path.relpath(resolved, repo_root)
-        if rel == os.pardir or rel.startswith(os.pardir + os.sep):
-            continue  # outside the project tree
-        if rel.split(os.sep, 1)[0] == "docs":
-            continue  # docs are not source (author-editable)
-        rel_targets.append(rel)
-    if not rel_targets:
+    writes = list(_source_writes(command, cwd))
+    if not writes:
         return None
 
     # Only gate during a fresh, active audit. _daemon_lifecycle runs earlier in
     # the Bash chain and fails closed on daemon death, so a stale/None cache
     # here means no live audit.
     try:
-        from _common import resolve_config_dir
-        from _protocol_cache import is_enforcement_fresh, read_cache
+        from _common import resolve_config_dir, source_path
+        from _protocol_cache import event_actor, is_enforcement_fresh, read_cache
         from _resolve import ensure_sahjhan
     except Exception:
         return None
 
+    rel_targets = list(dict.fromkeys(
+        rel for target, place in writes if (rel := source_path(target, place, cwd)) is not None
+    ))
+    if not rel_targets:
+        return None
     if not is_enforcement_fresh(read_cache(cwd)):
         return None
 
@@ -1198,7 +1735,8 @@ def _bash_source_write_tdd_block(command: str, cwd: str) -> str | None:
 
     for rel in rel_targets:
         cmd = [binary, "--config-dir", config_dir, "--json",
-               "hook", "eval", "--event", "PreToolUse", "--tool", "Write", "--file", rel]
+               "hook", "eval", "--event", "PreToolUse",
+               "--agent-id", event_actor(event or {}), "--tool", "Write", "--file", rel]
         try:
             result = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=5, cwd=cwd,
@@ -1289,7 +1827,7 @@ def main() -> None:
             return
         # #71: ordinary-source writes via bash go through the same TDD gate as
         # Write/Edit (protected/managed paths already handled above).
-        tdd_block = _bash_source_write_tdd_block(command, cwd)
+        tdd_block = _bash_source_write_tdd_block(command, cwd, event)
         if tdd_block:
             _block(tdd_block)
             return
@@ -1306,23 +1844,15 @@ def main() -> None:
         _allow()
         return
 
-    # Two resolutions of the input path:
-    # - ``resolved_literal`` (no symlink follow) drives the PROTECTED
-    #   prefix match. ``bin/sahjhan`` is a symlink to the arch-specific
-    #   binary, so symlink-following only catches the local machine's
-    #   arch and misses sibling binaries — the literal prefix catches
-    #   every ``bin/sahjhan-<arch>``.
-    # - ``resolved_real`` (full symlink follow) drives the MANAGED_DOCS
-    #   and MANAGED_DATA checks. Those compare against realpath of
-    #   ``<cwd>/<managed-path>``, and macOS /tmp → /private/tmp means
-    #   test fixtures under /tmp need symlink-following on both sides
-    #   or the equality check fails spuriously.
+    # No symlink is followed for the PROTECTED prefix match. ``bin/sahjhan``
+    # is a symlink to the arch-specific binary, so following it only catches
+    # the local machine's arch and misses sibling binaries — the literal prefix
+    # catches every ``bin/sahjhan-<arch>``. ``managed_target`` follows them.
     resolved_literal = (
         os.path.normpath(os.path.abspath(path))
         if os.path.isabs(path)
         else os.path.normpath(os.path.join(cwd, path))
     )
-    resolved = os.path.realpath(resolved_literal)
 
     # Protected paths are relative to plugin root, not cwd. For each
     # protected prefix, match on strict boundary characters:
@@ -1352,28 +1882,20 @@ def main() -> None:
     # Skip them so the recovery path the primer advertises actually works.
     audit_is_terminated = _audit_terminated(cwd)
 
-    # MANAGED_DOCS: sahjhan-rendered files that must not be directly written.
-    # Paths are relative to cwd (same resolution as MANAGED_DATA).
+    # Managed paths belong to the audited project, not to _PLUGIN_ROOT.
     if not audit_is_terminated:
-        for p in MANAGED_DOCS:
-            full = os.path.realpath(os.path.join(cwd, p))
-            if resolved == full:
-                _block(
-                    f"BLOCKED: {path} is a Sahjhan-managed document. "
-                    "This file is rendered from ledger state and cannot be modified directly."
-                )
-                return
-
-    # MANAGED_DATA paths are relative to cwd (not _PLUGIN_ROOT)
-    if not audit_is_terminated:
-        for p in MANAGED_DATA:
-            full = os.path.realpath(os.path.join(cwd, p))
-            if resolved == full or resolved.startswith(full + os.sep):
-                _block(
-                    f"BLOCKED: {path} is in the Sahjhan data directory. "
-                    "This path cannot be modified during an audit session."
-                )
-                return
+        if managed_target(path, cwd, MANAGED_DOCS):
+            _block(
+                f"BLOCKED: {path} is a Sahjhan-managed document. "
+                "This file is rendered from ledger state and cannot be modified directly."
+            )
+            return
+        if managed_target(path, cwd, MANAGED_DATA + RUN_LEDGERS):
+            _block(
+                f"BLOCKED: {path} is in Sahjhan's ledgers or data directory. "
+                "This path cannot be modified during an audit session."
+            )
+            return
 
     _allow()
 

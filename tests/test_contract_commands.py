@@ -13,10 +13,16 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from hook_runner import run_hook
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "enforcement" / "hooks"))
+
+from _resolve import SAHJHAN_CHECKSUMS  # noqa: E402
 
 pytestmark = pytest.mark.contract
 
@@ -236,7 +242,7 @@ class TestSkillMdQuickReference:
             "--field id=BH-001 --field severity=HIGH --field category=doc/drift "
             '--field location="README.md:108" --field perspective=public-contract '
             "--field reachability=user_reachable "
-            '--field description="Pattern count stale" --field predicted_by=1',
+            '--field description="Pattern count stale"',
             "SKILL.md: event finding",
         )
 
@@ -298,7 +304,7 @@ class TestSkillMdQuickReference:
         )
 
     def test_transition_lens_rotate(self):
-        _assert_allowed("sahjhan transition lens_rotate", "SKILL.md: transitions")
+        _assert_allowed("sahjhan transition lens_rotate component", "SKILL.md: transitions")
 
     def test_transition_converge(self):
         _assert_allowed("sahjhan transition converge", "SKILL.md: transitions")
@@ -363,14 +369,14 @@ class TestSkillMdQuickReference:
     def test_event_justine_dispatched(self):
         _assert_allowed(
             "sahjhan event justine_dispatched --field project=holtz --field run=1 "
-            "--field auditor=holtz --field phase=recon --field mode=full",
+            "--field auditor=holtz --field mode=full",
             "SKILL.md: event justine_dispatched",
         )
 
     def test_event_merge_agent_dispatched(self):
         _assert_allowed(
             "sahjhan event merge_agent_dispatched --field project=holtz --field run=1 "
-            "--field auditor=holtz --field phase=merge --field step=9",
+            "--field auditor=holtz",
             "SKILL.md: event merge_agent_dispatched",
         )
 
@@ -437,10 +443,11 @@ class TestFinalizeEvents:
             "phase-finalize.md: living_punchlist_updated event after Step 19",
         )
 
-    def test_event_pattern_contribution_complete(self):
+    @pytest.mark.parametrize("outcome", ["staged", "no_new_patterns"])
+    def test_event_pattern_contribution_complete(self, outcome):
         _assert_allowed(
             "sahjhan event pattern_contribution_complete --field project=holtz --field run=1 "
-            "--field auditor=holtz --field patterns_submitted=0 --field outcome=no_new_patterns",
+            f"--field auditor=holtz --field patterns_submitted=0 --field outcome={outcome}",
             "phase-finalize.md: pattern_contribution_complete event in Step 18",
         )
 
@@ -490,6 +497,62 @@ class TestBlockedContractCommands:
             "phase-convergence.md: only the user may clear an exhausted quiz",
         )
 
+    def test_a_lens_completion_written_by_hand_is_blocked(self):
+        """The row says a lens met its gates, and only `set complete` asks them."""
+        output = _run_hook({
+            "tool_name": "Bash",
+            "tool_input": {"command": (
+                "sahjhan --config-dir enforcement event set_member_complete "
+                "--field set=perspective --field member=component"
+            )},
+            "cwd": "/tmp/fake-cwd",
+        })["hookSpecificOutput"]
+        assert output["permissionDecision"] == "deny", output
+        assert "set complete perspective <lens>" in output["permissionDecisionReason"], (
+            f"the refusal does not name the command to run instead: {output}"
+        )
+
+    @pytest.mark.parametrize("runner", [
+        "command", "exec", "exec -a x", "nice", "nice -n 5", "nohup", "setsid", "time -p",
+        "timeout 5", "timeout -k 1 5", "env -u FOO", "env -i A=b", "/usr/bin/env", "sudo -u me",
+        "stdbuf -o L", "caffeinate -t 9", "xargs -n 1", "timeout 5 nice",
+    ])
+    def test_sahjhan_behind_a_runner_is_still_sahjhan(self, runner: str):
+        """A command that runs its operand does not change what is run."""
+        _assert_blocked(
+            f"{runner} sahjhan event quiz_exhausted_resolved --field resolution=x",
+            "the event only a person may record",
+        )
+        _assert_allowed(f"{runner} sahjhan status", "an allowed subcommand, wrapped")
+
+    @pytest.mark.parametrize("triple", sorted(SAHJHAN_CHECKSUMS))
+    @pytest.mark.parametrize("spelling", [
+        "sahjhan-{triple}", "/plugin/bin/sahjhan-{triple}",
+        '"$CLAUDE_PLUGIN_ROOT/bin/sahjhan-{triple}"', "timeout 5 bin/sahjhan-{triple}",
+    ])
+    def test_a_platform_binary_name_is_still_sahjhan(self, triple: str, spelling: str):
+        """``bin/`` holds the engine under these names, and the primer prints one."""
+        engine = spelling.replace("{triple}", triple)
+        _assert_blocked(
+            f"{engine} event quiz_exhausted_resolved --field resolution=x",
+            "the event only a person may record",
+        )
+        _assert_blocked(f"{engine} reseal", "a subcommand no agent may run")
+        _assert_allowed(f"{engine} status", "an allowed subcommand")
+
+    @pytest.mark.parametrize("command", [
+        "cat docs/sahjhan-notes.md", "/tmp/sahjhan-test/run.sh reseal", "sahjhandler reseal",
+    ])
+    def test_a_name_that_only_starts_like_the_engines_is_left_alone(self, command: str):
+        _assert_allowed(command, "nothing here runs sahjhan")
+
+    @pytest.mark.parametrize("command", [
+        "command -v sahjhan", "command -V sahjhan", "timeout 5 grep sahjhan notes.md",
+        "nice grep -rn sahjhan docs", "env", "exec", "timeout 5",
+    ])
+    def test_a_runner_that_does_not_run_sahjhan_is_left_alone(self, command: str):
+        _assert_allowed(command, "nothing here runs sahjhan")
+
     def test_other_event_types_still_allowed(self):
         """The denial is per-event-type, not a blanket ban on `event`."""
         _assert_allowed(
@@ -514,6 +577,111 @@ class TestBlockedContractCommands:
             "event quiz_exhausted_resolved --field resolution=human_reviewed",
             "a bang prefix must not bypass a second-level block",
         )
+
+
+@pytest.fixture
+def audited(tmp_path):
+    """A project with an audit, and an edited copy of the protocol in reach:
+    at ``copy/enforcement``, and through the symlink ``link``."""
+    (tmp_path / ".git").mkdir()  # what every hook anchors the project on
+    (tmp_path / "docs" / "holtz" / ".sahjhan").mkdir(parents=True)
+    copy = tmp_path / "copy" / "enforcement"
+    copy.mkdir(parents=True)
+    (copy / "protocol.toml").write_text("", encoding="utf-8")
+    (tmp_path / "link").symlink_to(copy, target_is_directory=True)
+    (tmp_path / "own").symlink_to(REPO_ROOT / "enforcement", target_is_directory=True)
+
+    def decide(command: str, cwd: str = "") -> tuple[str, str]:
+        where = str(tmp_path / cwd)
+        output = run_hook(
+            str(REPO_ROOT / HOOK),
+            {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": where},
+            cwd=where, env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT)},
+        )["hookSpecificOutput"]
+        return output["permissionDecision"], output.get("permissionDecisionReason", "")
+
+    return tmp_path, decide
+
+
+@pytest.mark.hook_e2e
+class TestAnAuditRunsOnOneConfig:
+    """A run ledger carries no seal, so the engine accepts a transition taken
+    under any config. An agent that copies ``enforcement/`` and removes the
+    gates could walk its own audit to the end."""
+
+    OWN = '--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"'
+
+    @pytest.mark.parametrize("command", [
+        "sahjhan --config-dir {root}/copy/enforcement transition converge",
+        "sahjhan --config-dir={root}/copy/enforcement transition converge",
+        "sahjhan transition converge --config-dir {root}/copy/enforcement",
+        "sahjhan --config-dir '{root}/copy/enforcement' event finding --field id=BH-001",
+        "sahjhan --config-dir copy/enforcement transition converge",
+        "sahjhan --config-dir {root}/link transition converge",
+        'C={root}/copy/enforcement; sahjhan --config-dir "$C" transition converge',
+        'sahjhan --config-dir "$HOLTZ_TEST_UNSET" transition converge',
+        'sahjhan --config-dir "$(pwd)/copy/enforcement" transition converge',
+        "/p/bin/sahjhan-x86_64-apple-darwin --config-dir {root}/copy/enforcement transition converge",
+        "cd copy && sahjhan transition converge",
+        "cd copy && sahjhan --config-dir enforcement transition converge",
+        "env -C copy sahjhan transition converge",
+        "timeout 60 sahjhan --config-dir {root}/copy/enforcement transition converge",
+        "bash -c 'sahjhan --config-dir {root}/copy/enforcement transition converge'",
+        "CLAUDE_PLUGIN_ROOT={root}/copy sahjhan {own} transition converge",
+        "export CLAUDE_PLUGIN_ROOT={root}/copy; sahjhan --config-dir {repo}/enforcement transition converge",
+    ])
+    def test_a_foreign_config_dir_is_refused(self, audited, command: str):
+        root, decide = audited
+        command = (command.replace("{root}", str(root)).replace("{own}", self.OWN)
+                   .replace("{repo}", str(REPO_ROOT)))
+        decision, reason = decide(command)
+        assert decision == "deny", command
+        assert self.OWN in reason, f"the refusal does not name the config to use: {reason}"
+
+    def test_the_default_is_a_foreign_config_dir_where_a_copy_sits(self, audited):
+        """With no flag the engine reads ``./enforcement``."""
+        _, decide = audited
+        assert decide("sahjhan transition converge", cwd="copy")[0] == "deny"
+
+    @pytest.mark.parametrize("command", [
+        "sahjhan {own} transition converge",
+        'sahjhan --config-dir "${CLAUDE_PLUGIN_ROOT}/enforcement" status',
+        "sahjhan --config-dir {repo}/enforcement status 2>&1 | tail -3",
+        "sahjhan --config-dir={repo}/enforcement status",
+        "sahjhan --config-dir own status",
+        "cd copy && sahjhan {own} status",
+        'CLAUDE_PLUGIN_ROOT={repo} sahjhan {own} status',
+        "sahjhan status",
+        "sahjhan --config-dir /some/path --help",
+        'sahjhan {own} event finding --field description="--config-dir /tmp/x"',
+        "echo sahjhan --config-dir /tmp/x transition converge",
+    ])
+    def test_the_audit_s_own_config_is_allowed(self, audited, command: str):
+        _, decide = audited
+        command = command.replace("{own}", self.OWN).replace("{repo}", str(REPO_ROOT))
+        decision, reason = decide(command)
+        assert decision == "allow", f"{command}\n{reason}"
+
+    def test_every_taught_spelling_is_allowed(self, audited):
+        import taught_commands as tc
+
+        spelled = {
+            match
+            for path in tc.markdown_files() for span in tc.command_spans(path)
+            for match in re.findall(r"--config-dir[ =]\S+", span.text)
+        }
+        assert spelled, "no skill file teaches --config-dir"
+        _, decide = audited
+        for form in sorted(spelled):
+            decision, reason = decide(f"sahjhan {form} status")
+            assert decision == "allow", f"{form}\n{reason}"
+
+    def test_another_project_s_protocol_is_not_holtz_s_to_police(self, tmp_path):
+        output = run_hook(str(REPO_ROOT / HOOK), {
+            "tool_name": "Bash", "cwd": str(tmp_path),
+            "tool_input": {"command": "sahjhan --config-dir protocol status"},
+        }, cwd=str(tmp_path))["hookSpecificOutput"]
+        assert output["permissionDecision"] == "allow", output
 
 
 # ---------------------------------------------------------------------------
@@ -827,6 +995,8 @@ _RUNBOOK_FILES = (
     "phase-merge.md",
     "phase-finalize.md",
     "step-10-fix-loop.md",
+    "fixer-brief.md",
+    "window-handoff.md",
 )
 
 

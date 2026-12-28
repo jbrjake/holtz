@@ -58,6 +58,7 @@ from hardening_batch import (  # noqa: E402
 )
 
 from _common import (  # noqa: E402
+    DaemonError,
     bash_exit_code,
     bash_output,
     exit_ok,
@@ -65,7 +66,44 @@ from _common import (  # noqa: E402
     read_event,
     record_authed_event,
 )
-from _protocol_cache import _split_shell_segments  # noqa: E402
+from _protocol_cache import (  # noqa: E402
+    VERSION_CONFLICT,
+    _split_shell_segments,
+    pending_commits,
+    read_cache_for_write,
+    write_cache,
+)
+from _registered_commits import ledger_resolutions, unregistered  # noqa: E402
+
+# How many times the discharge re-reads and re-derives before giving up. This
+# hook and `protocol_tracker.py` fire on the same call, so a conflict is normal.
+_WRITE_ATTEMPTS = 3
+
+
+def _discharge(cwd: str) -> None:
+    """Take the commits the ledger now carries off the pending list.
+
+    The commit gate refuses a second commit in `fix_loop` while the first is
+    pending, and `fix_commit` refuses a `fault_injected` finding, so for a
+    hardening commit this is the only thing that lifts the refusal. A discharge
+    that cannot be written leaves the charge, which the next `fix_commit` clears.
+    """
+    resolutions = ledger_resolutions(cwd)
+    if resolutions is None:
+        return
+    for _attempt in range(_WRITE_ATTEMPTS):
+        cache, _boundary, version, _failed = read_cache_for_write(cwd)
+        if cache is None or not pending_commits(cache):
+            return
+        cache["unregistered_commits"] = unregistered(cwd, cache, resolutions)
+        try:
+            write_cache(cwd, cache, expect_version=version)
+            return
+        except DaemonError as exc:
+            if exc.error != VERSION_CONFLICT:
+                return
+        except RuntimeError:
+            return
 
 
 def _marked(output: str) -> bool:
@@ -109,7 +147,10 @@ def _warn_if_it_meant_to_record(command: str, event: dict) -> None:
         return
     if not looks_like_a_record(command, SCRIPT_TAIL):
         return
-    exit_warn(not_the_taught_form('hardening batch', TAUGHT_PREFIX), "PostToolUse")
+    exit_warn(
+        not_the_taught_form("hardening batch", TAUGHT_PREFIX, command, SCRIPT_TAIL, _module),
+        "PostToolUse",
+    )
 
 
 def main() -> None:
@@ -163,6 +204,7 @@ def main() -> None:
             record_authed_event("finding_resolved", fields, cwd)
         except (OSError, RuntimeError) as exc:
             refused.append(f"{finding_id} ({exc})")
+    _discharge(cwd)
 
     if refused:
         exit_warn(

@@ -129,6 +129,10 @@ _SKILL_TRANSITION = re.compile(
 )
 _SKILL_SET_COMPLETE = re.compile(r"\bsahjhan\b[^|;&\n]*?\bset\s+complete\s+([a-z_-]+)")
 
+# A transition whose command is this and a set's name is how that set's members
+# are completed.
+_SET_COMPLETE = "set complete "
+
 # Event-type literals inside gate SQL. The NOT IN (SELECT … type='Y') form is
 # the one that is easy to miss by eye, and is exactly where #81 hides.
 # Tera renders read the ledger too: `where_eq(attribute="event_type", value="X")`.
@@ -439,6 +443,12 @@ def parse_config(model: Model) -> None:
                 model.writers.setdefault(event, []).append(
                     Writer(event, f"engine:emits:{command}", f"{where} emits")
                 )
+        # A `set complete <set>` transition records its member the same way,
+        # without an `emits` block saying so.
+        if command.startswith(_SET_COMPLETE):
+            model.writers.setdefault("set_member_complete", []).append(
+                Writer("set_member_complete", f"engine:emits:{command}", where)
+            )
 
     for name, spec in named_queries.items():
         model.toml_predicates.append(
@@ -481,9 +491,8 @@ def parse_config(model: Model) -> None:
             target = render.get("target", "?")
             for event in render.get("event_types", []) or []:
                 _record_consumer(event, f"renders.toml: {target}", kind="render")
-            # A template is a consumer too, and neither linter saw it: both
-            # reported `prediction`/`prediction_outcome` as dead vocabulary
-            # while summary.md.tera has a whole section keyed on them.
+            # A template is a consumer too: an event only a document section
+            # reads is not dead vocabulary.
             template = render.get("template")
             if not template:
                 continue
@@ -633,7 +642,15 @@ def _scan_taught_command(
             )
     for match in _SKILL_TRANSITION.finditer(line):
         model.skill_transitions.setdefault(match.group(1), []).append(origin)
-    if _SKILL_SET_COMPLETE.search(line):
+    # Typing `set complete <set>` writes the row only for a set no transition
+    # completes. For one that has such a transition the command takes it, and
+    # parse_config has recorded the engine as the writer.
+    gated = {
+        str(t.get("command", "")).removeprefix(_SET_COMPLETE)
+        for t in model.transitions
+        if str(t.get("command", "")).startswith(_SET_COMPLETE)
+    }
+    if any(m.group(1) not in gated for m in _SKILL_SET_COMPLETE.finditer(line)):
         model.writers.setdefault("set_member_complete", []).append(
             Writer("set_member_complete", producer_id, origin)
         )
@@ -649,7 +666,7 @@ def _scan_taught_command(
             )
         elif verb == "transition":
             model.skill_transitions.setdefault(name, []).append(origin)
-        elif verb == "set":
+        elif verb == "set" and target.removeprefix(_SET_COMPLETE) not in gated:
             model.writers.setdefault("set_member_complete", []).append(
                 Writer("set_member_complete", producer_id, f"{origin} (alias {alias})")
             )

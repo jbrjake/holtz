@@ -19,6 +19,7 @@ from _common import (  # noqa: E402
     exit_enforcement_error,
     exit_ok,
     exit_warn,
+    get_run_number,
     project_anchor,
     read_event,
     resolve_config_dir,
@@ -30,7 +31,6 @@ from _protocol_cache import (  # noqa: E402
     read_cache,
 )
 from _resolve import ensure_sahjhan  # noqa: E402
-from quiz_vault import get_run_number  # noqa: E402
 
 
 def main() -> None:

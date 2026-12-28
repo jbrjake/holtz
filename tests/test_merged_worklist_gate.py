@@ -34,6 +34,9 @@ ENFORCEMENT = REPO_ROOT / "enforcement"
 MERGED = "docs/holtz/PUNCHLIST-MERGED.md"
 
 sys.path.insert(0, str(ENFORCEMENT / "hooks"))
+sys.path.insert(0, str(REPO_ROOT / "tests"))
+
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 
 
 def _binary() -> str:
@@ -45,15 +48,16 @@ def _binary() -> str:
 
 
 @pytest.fixture
-def merged_state(tmp_path):
+def merged_state(tmp_path, tmp_path_factory):
     """A project sitting in `merge_done`, one transition from the fix loop."""
     binary = _binary()
+    config_dir = str(make_seeded_plugin(tmp_path_factory.mktemp("plugin")) / "enforcement")
     root = str(tmp_path)
     (tmp_path / "docs" / "holtz").mkdir(parents=True, exist_ok=True)
 
     def sah(*args, check=True):
         result = subprocess.run(
-            [binary, "--config-dir", str(ENFORCEMENT), *args],
+            [binary, "--config-dir", config_dir, *args],
             capture_output=True, text=True, cwd=root, timeout=30,
         )
         if check:
@@ -63,8 +67,7 @@ def merged_state(tmp_path):
     sah("init")
     # Straight to the state under test rather than walking nine transitions —
     # every one of them has gates of its own and none is what this asserts.
-    sah("event", "state_transition", "--field", "from=merge_ready",
-        "--field", "to=merge_done", "--field", "command=merge_complete")
+    sah(*seed("merge_done"))
 
     def gate_lines():
         out = sah("gate", "check", "fix_loop_start", check=False).stdout

@@ -63,6 +63,8 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import configparser
+import fnmatch
 import hashlib
 import json
 import os
@@ -72,15 +74,18 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
+from collections.abc import Sequence
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _ledger_query import _hooks_dir, query_ledger, sahjhan_target  # noqa: E402
+from _ledger_query import IN_RECON, _hooks_dir, query_ledger, sahjhan_target  # noqa: E402
 from _recorded_command import (  # noqa: E402
     CWD_HELP,
     INTERPRETERS,
     refuse_cwd_with_record,
 )
+from run_lint import recorded_toolchain  # noqa: E402
 
 
 def _audit_data_dir(cwd: str) -> str:
@@ -109,8 +114,10 @@ def _audit_data_dir(cwd: str) -> str:
 # itself is both a duplicate default and a suite run this design exists to
 # remove (asserted by test_suite_gates_delegate_to_verify_suite).
 #
-# Only the interpreter in front of it varies (`suite_python`), so no setting
-# can make the suite something other than pytest with these flags (D-v).
+# Only the interpreter in front of it varies (`suite_python`), and the tests
+# recon recorded as unable to run here are deselected after it
+# (`excluded_tests`). No setting can make the suite something other than pytest
+# with these flags (D-v).
 PYTEST_ARGS = "-m pytest -x --ff --tb=short -q"
 DEFAULT_PYTEST = f"python3 {PYTEST_ARGS}"
 
@@ -166,15 +173,27 @@ SELECTION_FAILURE_EXITS = (4, 5)
 # would fail silently if they ever disagreed about the word.
 RECORD_MARKER = "SUITE-GREEN:"
 
+_HOW_TO_EXCLUDE = (
+    "A test that cannot run here is recorded with `sahjhan event test_excluded` "
+    "during recon, or skipped in the project's own files after it."
+)
+
 _PASSED_RE = re.compile(r"(\d+) passed")
 _TREE_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_RE = re.compile(r"^[0-9a-f]{7,40}$")
 
-# pytest's own default collection patterns, applied to the basename. Notably
-# *not* "anything under tests/": `tests/helpers.py` collects nothing, so
-# treating it as a test file could hand pytest a selection with zero tests in
-# it. Files that do not match simply need a `tests` edge like any other.
-_TEST_FILE_RE = re.compile(r"^(test_.*\.py|.*_test\.py)$")
+# pytest's own `python_files` default, for a project that does not set it.
+PYTHON_FILES = ["test_*.py", "*_test.py"]
+
+# The one kind of file that needs no covering test: a README reaches no code.
+# Other prose may, as a template or a fixture the code loads.
+_README_RE = re.compile(r"^\.?readme(\.(md|rst|txt))?$", re.IGNORECASE)
+
+# Where pytest looks for its settings in a directory, first match wins.
+PYTEST_CONFIGS = (
+    "pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini",
+    "pyproject.toml", "tox.ini", "setup.cfg",
+)
 
 
 # ── Tree hashing ─────────────────────────────────────────────────────────────
@@ -212,8 +231,13 @@ class TreeHashError(RuntimeError):
     """
 
 
-def _git_or_raise(args: list[str], cwd: str, env: dict[str, str] | None = None) -> str:
-    """Run a git command, raising ``TreeHashError`` on any failure."""
+def _git_or_raise(
+    args: list[str],
+    cwd: str,
+    env: dict[str, str] | None = None,
+    ok: tuple[int, ...] = (0,),
+) -> str:
+    """Run a git command, raising ``TreeHashError`` on an exit outside ``ok``."""
     try:
         proc = subprocess.run(
             ["git", *args],
@@ -225,16 +249,28 @@ def _git_or_raise(args: list[str], cwd: str, env: dict[str, str] | None = None) 
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise TreeHashError(f"git {' '.join(args)}: {exc}") from exc
-    if proc.returncode != 0:
+    if proc.returncode not in ok:
         raise TreeHashError(
             f"git {' '.join(args)} exited {proc.returncode}: {proc.stderr.strip()}"
         )
     return proc.stdout.strip()
 
 
-def _exclude_pathspecs() -> list[str]:
-    """``:(exclude)`` pathspecs for the directories the hash must not see."""
-    return [f":(exclude){p.rstrip('/')}" for p in EXCLUDED_PREFIXES]
+def _exclude_pathspecs(root: str, env: dict[str, str]) -> list[str]:
+    """``:(exclude)`` pathspecs for the excluded directories git does not ignore.
+
+    An ignored directory needs no exclude: `git add -A` never reads it. And
+    naming one in an exclude fails the add. `exclude_matches_pathspec()` in
+    git's dir.c matches exclude items like positive ones, so
+    `:(exclude)docs/holtz` reports a target's ignored `docs` as a path the
+    command tried to add, and `git add` exits 1. `check-ignore` exits 1 when it
+    ignores none of them, which is not an error.
+    """
+    prefixes = [p.rstrip("/") for p in EXCLUDED_PREFIXES]
+    ignored = set(
+        _git_or_raise(["check-ignore", "--", *prefixes], root, env, ok=(0, 1)).splitlines()
+    )
+    return [f":(exclude){p}" for p in prefixes if p not in ignored]
 
 
 def compute_tree_hash(root: str) -> str:
@@ -301,7 +337,7 @@ def compute_tree_hash(root: str) -> str:
         env["GIT_OBJECT_DIRECTORY"] = scratch_objects
         env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = objects_path
 
-        _git_or_raise(["add", "-A", "--", *_exclude_pathspecs()], root, env)
+        _git_or_raise(["add", "-A", "--", *_exclude_pathspecs(root, env)], root, env)
         # `add` never introduces an excluded path, but one may already be in
         # the copied index from a previous commit — STATUS.md is committed by
         # the fix loop — and a committed change there would move the tree oid.
@@ -339,8 +375,8 @@ def suite_python(root: str, cwd: str) -> str:
 
     An in-tree virtualenv first — in the tree being tested, then in the main
     checkout, because a fix subagent's linked worktree does not carry the
-    gitignored venv. Then ``$HOLTZ_PYTHON``, an interpreter path for an
-    environment outside the tree (conda, poetry's cache). Then ``python3``.
+    gitignored venv. Then the one recon recorded, for an environment outside the
+    tree (conda, poetry's cache). Then ``python3``.
     """
     for base in dict.fromkeys((root, _project_anchor(cwd))):
         for name in VENV_DIRS:
@@ -348,12 +384,37 @@ def suite_python(root: str, cwd: str) -> str:
             python = os.path.join(venv, "bin", "python")
             if os.path.isfile(os.path.join(venv, "pyvenv.cfg")) and os.path.isfile(python):
                 return python
-    return os.environ.get("HOLTZ_PYTHON") or "python3"
+    toolchain, _problem = recorded_toolchain(cwd)
+    return str(toolchain["python"]) if toolchain else "python3"
 
 
-def suite_command(root: str, cwd: str) -> str:
+def excluded_tests(cwd: str) -> tuple[list[str], list[str]]:
+    """``(left out, ignored)``: the tests recorded as unable to run here.
+
+    Only what was recorded before the run left recon is left out. A ledger that
+    cannot be read leaves out nothing, which can only run more tests.
+    """
+    binary, config_dir, _problem = sahjhan_target(cwd)
+    if binary is None or config_dir is None:
+        return [], []
+    rows, _problem = query_ledger(
+        binary,
+        config_dir,
+        cwd,
+        f"SELECT test_id, {IN_RECON} AS in_recon "
+        "FROM events WHERE type='test_excluded' ORDER BY seq",
+    )
+    kept: dict[bool, dict[str, None]] = {True: {}, False: {}}
+    for row in rows or []:
+        kept[str(row.get("in_recon")).lower() == "true"][str(row.get("test_id"))] = None
+    return list(kept[True]), [t for t in kept[False] if t not in kept[True]]
+
+
+def suite_command(root: str, cwd: str, excluded: Sequence[str] = ()) -> str:
     """The suite command this run will execute (or did)."""
-    return f"{shlex.quote(suite_python(root, cwd))} {PYTEST_ARGS}"
+    return f"{shlex.quote(suite_python(root, cwd))} {PYTEST_ARGS}" + "".join(
+        f" --deselect={shlex.quote(test_id)}" for test_id in excluded
+    )
 
 
 def accepted_scopes(requested: str) -> tuple[str, ...]:
@@ -533,8 +594,114 @@ def _changed_since(root: str, baseline: str) -> tuple[list[str] | None, str]:
     return sorted(changed), ""
 
 
+def _pytest_config(path: str) -> dict | None:
+    """The pytest settings a file holds, or None if it does not configure pytest."""
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        if name == "pyproject.toml":
+            table = tomllib.loads(text).get("tool", {}).get("pytest")
+            return table.get("ini_options", table) if table else None
+        if name.endswith(".toml"):
+            return tomllib.loads(text).get("pytest", {})
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        parser.read_string(text)
+    except (OSError, ValueError, AttributeError, configparser.Error):
+        return None
+    section = "tool:pytest" if name == "setup.cfg" else "pytest"
+    if parser.has_section(section):
+        return dict(parser[section])
+    return {} if name in ("pytest.ini", ".pytest.ini") else None
+
+
+def _pytest_settings(root: str, cwd: str) -> dict:
+    """The project's pytest settings, found from ``cwd`` up as pytest finds them.
+
+    Read rather than asked of pytest: ``suite_courier.py`` makes the same
+    selection outside the sandbox, where no project code may run.
+    """
+    top, base = os.path.realpath(root), os.path.realpath(cwd)
+    while True:
+        for name in PYTEST_CONFIGS:
+            config = _pytest_config(os.path.join(base, name))
+            if config is not None:
+                return config
+        if base in (top, os.path.dirname(base)):
+            return {}
+        base = os.path.dirname(base)
+
+
+def _python_files(settings: dict) -> list[str]:
+    value = settings.get("python_files", PYTHON_FILES)
+    return shlex.split(value) if isinstance(value, str) else [str(v) for v in value]
+
+
+def _is_test_file(path: str, patterns: Sequence[str]) -> bool:
+    """Whether ``path`` is one of the project's test files, by pytest's own match.
+
+    A pattern has to name tests, with a word in the file's own name. ``*.py``
+    and ``tests/*.py`` match source and helpers too. A helper that selected
+    itself would run nothing, and the tests that cover it would be left out of
+    the green. A file no pattern names needs a ``tests`` edge like any other.
+    """
+    for pattern in patterns:
+        stem = os.path.splitext(os.path.basename(pattern))[0]
+        if not re.search(r"[A-Za-z]{3}", re.sub(r"\[.*?\]", "", stem)):
+            continue
+        if "/" in pattern:
+            matched = fnmatch.fnmatch(path, pattern if os.path.isabs(pattern) else f"*/{pattern}")
+        else:
+            matched = fnmatch.fnmatch(os.path.basename(path), pattern)
+        if matched:
+            return True
+    return False
+
+
+def _tests_reading(rel: str, root: str, settings: dict) -> tuple[set[str] | None, str]:
+    """The test files a changed README could turn red: the ones that name it.
+
+    ``(None, reason)`` when that cannot be told. pytest collects prose when its
+    options say so, a ``conftest.py`` can collect it by a glob, and what a helper
+    beside the tests reads may reach any of them.
+    """
+    if re.search(r"doctest-glob|markdown", str(settings.get("addopts", ""))):
+        return None, f"{rel} changed, and pytest's options collect prose"
+    listed = _git(["ls-files", "-z", "-co", "--exclude-standard"], root)
+    if listed is None:
+        return None, f"{rel} changed, and git could not list what may read it"
+    files = [path for path in listed.split("\0") if path.endswith(".py")]
+    patterns = _python_files(settings)
+    beside_tests = {
+        os.path.dirname(path) for path in files
+        if _is_test_file(os.path.join(root, path), patterns)
+    }
+    names = [os.path.basename(rel)]
+    if suffix := os.path.splitext(rel)[1]:
+        names.append(f"*{suffix}")
+    readers = set()
+    for path in files:
+        if os.path.dirname(path) not in beside_tests and os.path.basename(path) != "conftest.py":
+            continue
+        try:
+            with open(os.path.join(root, path), "rb") as fh:
+                text = fh.read()
+        except OSError:
+            continue  # listed by git and deleted from the tree
+        if not any(name.encode() in text for name in names):
+            continue
+        if not _is_test_file(os.path.join(root, path), patterns):
+            return None, f"{rel} changed, and any test may use {path}, which reads it"
+        readers.add(path)
+    return readers, ""
+
+
 def _load_graph(cwd: str) -> tuple[dict, list] | None:
     """Read the impact graph as *data*, or None if it is unusable.
+
+    ``cwd``'s own, else the audited checkout's: a fixer's worktree has no
+    ``docs/holtz`` when the project does not track it. ``impact_graph.py``
+    looks in the same order, so an edge it adds is an edge this reads.
 
     Parsed here rather than imported from
     ``skills/holtz/scripts/impact_graph.py`` on purpose. This process is the
@@ -544,8 +711,11 @@ def _load_graph(cwd: str) -> tuple[dict, list] | None:
     hole than reading agent-authored *data*. What is needed here is a
     one-hop edge lookup, not a copy of ``blast_radius``.
     """
+    path = os.path.join(cwd, GRAPH_PATH)
+    if not os.path.exists(path):
+        path = os.path.join(_project_anchor(cwd), GRAPH_PATH)
     try:
-        with open(os.path.join(cwd, GRAPH_PATH), encoding="utf-8") as fh:
+        with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         return None
@@ -616,6 +786,8 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
     # answers itself, and a project that has not been mapped yet should not be
     # denied that. Once a source file needs the map, an unreadable one widens.
     graph: tuple[dict, list] | None = None
+    settings = _pytest_settings(root, cwd)
+    patterns = _python_files(settings)
 
     selected: set[str] = set()
     for rel in changed:
@@ -624,7 +796,7 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
             # beneath it. No `tests` edge expresses that, and no selection
             # short of the full suite is honest about it.
             return None, f"{rel} changed — a conftest's reach is every test below it"
-        if _TEST_FILE_RE.match(os.path.basename(rel)):
+        if _is_test_file(os.path.join(root, rel), patterns):
             selected.add(rel)
             continue
         if graph is None:
@@ -633,6 +805,12 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
                 return None, f"no readable impact graph at {GRAPH_PATH}"
         nodes, edges = graph
         covering = _covering_tests(rel, nodes, edges)
+        if not covering and _README_RE.match(os.path.basename(rel)):
+            readers, reason = _tests_reading(rel, root, settings)
+            if readers is None:
+                return None, reason
+            selected |= readers
+            continue
         if not covering:
             return None, (
                 f"no `tests` edge covers {rel} — add one with "
@@ -640,6 +818,8 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
             )
         selected |= covering
 
+    if not selected:
+        return None, "only a README changed, and that selects no test"
     present = sorted(
         path for path in selected if os.path.isfile(os.path.join(root, path))
     )
@@ -648,7 +828,9 @@ def select_affected(root: str, cwd: str) -> tuple[list[str] | None, str]:
     return present, ""
 
 
-def _suite_invocation(cwd: str, root: str, scope: str) -> tuple[str, str]:
+def _suite_invocation(
+    cwd: str, root: str, scope: str, excluded: Sequence[str] = (),
+) -> tuple[str, str]:
     """The command to run and the scope it will actually prove.
 
     The returned scope is what gets recorded, so it is always what ran: a
@@ -656,7 +838,7 @@ def _suite_invocation(cwd: str, root: str, scope: str) -> tuple[str, str]:
     ``full``. Recording the request rather than the result would understate a
     full run, and ``full`` satisfies an ``affected`` check anyway.
     """
-    base = suite_command(root, cwd)
+    base = suite_command(root, cwd, excluded)
     if scope != "affected":
         return base, "full"
 
@@ -675,12 +857,49 @@ def _suite_invocation(cwd: str, root: str, scope: str) -> tuple[str, str]:
 # ── Modes ────────────────────────────────────────────────────────────────────
 
 
+def _suite_env() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
+
+
+def _swallowed_tests(python: str, excluded: Sequence[str], cwd: str) -> list[str]:
+    """The tests ``--deselect`` drops that nobody recorded.
+
+    pytest reads a deselected id as a prefix, so leaving out ``test_pool``
+    leaves out ``test_pool_size`` too. ``test_pool[1]`` is the same test.
+    """
+    open_ids = [test_id for test_id in excluded if not test_id.endswith("]")]
+    named = dict.fromkeys(test_id.split("::", 1)[0] for test_id in open_ids)
+    files = [path for path in named if os.path.isfile(os.path.join(cwd, path))]
+    if not files:
+        return []
+    # `--verbosity=-1` prints one id a line whatever `-q` or `-v` the project's
+    # own `addopts` carries.
+    listed = subprocess.run(
+        [python, "-m", "pytest", "--collect-only", "--verbosity=-1", *files],
+        cwd=cwd, env=_suite_env(), capture_output=True, text=True,
+    ).stdout.splitlines()
+
+    def recorded(line: str) -> bool:
+        return any(line == t or line.startswith((f"{t}[", f"{t}::")) for t in excluded)
+
+    return [line for line in listed if line.startswith(tuple(open_ids)) and not recorded(line)]
+
+
 def _run_suite(command: str, cwd: str) -> subprocess.CompletedProcess:
-    """Run the suite command, echoing its output as it is a user's evidence."""
+    """Run the suite command. Print its output when it fails, its last line when not.
+
+    An agent pipes a green run's pages of progress into `tail`, and a piped run
+    is not recorded.
+    """
     print(f"verify_suite: running {command}", file=sys.stderr)
-    proc = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True)
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
+    proc = subprocess.run(
+        command, shell=True, cwd=cwd, env=_suite_env(), capture_output=True, text=True,
+    )
+    if proc.returncode:
+        sys.stdout.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+    elif lines := proc.stdout.strip().splitlines():
+        print(lines[-1])
     return proc
 
 
@@ -704,13 +923,27 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
     if os.environ.get("HOLTZ_PYTEST"):
         print(
             "verify_suite: $HOLTZ_PYTEST is ignored — the suite is always "
-            "`<python> -m pytest`. Set $HOLTZ_PYTHON to an interpreter path "
-            "for an environment outside the tree.",
+            "`<python> -m pytest`, under an in-tree venv or the interpreter "
+            "recon recorded.",
+            file=sys.stderr,
+        )
+    if os.environ.get("PYTEST_ADDOPTS"):
+        print(
+            "verify_suite: $PYTEST_ADDOPTS is ignored — the suite runs as the "
+            f"project's own files configure it. {_HOW_TO_EXCLUDE}",
+            file=sys.stderr,
+        )
+    excluded, late = excluded_tests(cwd)
+    for test_id in excluded:
+        print(f"verify_suite: not run, as recon recorded: {test_id}", file=sys.stderr)
+    for test_id in late:
+        print(
+            f"verify_suite: recorded after recon and ignored: {test_id}. {_HOW_TO_EXCLUDE}",
             file=sys.stderr,
         )
 
     python = suite_python(root, cwd)
-    command, scope = _suite_invocation(cwd, root, scope)
+    command, scope = _suite_invocation(cwd, root, scope, excluded)
     proc = _run_suite(command, cwd)
 
     if scope == "affected" and proc.returncode in SELECTION_FAILURE_EXITS:
@@ -723,8 +956,14 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
             f"(exit {proc.returncode}) — widening to the full suite",
             file=sys.stderr,
         )
-        command, scope = suite_command(root, cwd), "full"
+        command, scope = suite_command(root, cwd, excluded), "full"
         proc = _run_suite(command, cwd)
+
+    passed = _PASSED_RE.search(proc.stdout)
+    if proc.returncode == 0 and (swallowed := _swallowed_tests(python, excluded, cwd)):
+        proc = _run_suite(
+            " ".join([suite_command(root, cwd), *map(shlex.quote, swallowed)]), cwd,
+        )
 
     if proc.returncode != 0:
         print(
@@ -741,7 +980,6 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
         return proc.returncode
 
     evidence = {"command": command, "scope_ran": scope, "python": python}
-    passed = _PASSED_RE.search(proc.stdout)
     if passed:
         evidence["test_count"] = passed.group(1)
 
@@ -751,7 +989,10 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
     # green. Claude Code 2.x omits `exit_code` from the event and fires
     # PostToolUse only on success, so on its own that signal has no second
     # opinion; this is the second opinion.
-    print(f"PASS: suite green scope={scope} tree_hash={tree_hash}")
+    print(
+        f"PASS: suite green scope={scope} tree_hash={tree_hash} — not recorded yet; "
+        "`suite_green recorded` follows when it is"
+    )
     print(f"{RECORD_MARKER} {json.dumps(evidence, sort_keys=True)}")
     return 0
 
@@ -873,11 +1114,11 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(files))
         return 0
 
-    # Every remaining mode hashes the tree first, and a tree with no single
-    # content has no honest hash. Fail closed here rather than in three places,
-    # and *without* an escape line: `--record` would hit the identical error, so
+    # Every remaining mode hashes the tree first, and a tree git cannot stage
+    # has no honest hash. Fail closed here rather than in three places, and
+    # *without* an escape line: `--record` would hit the identical error, so
     # printing it as the next step would be the #77 shape — a block whose only
-    # stated remedy cannot run. The remedy is to resolve the conflict.
+    # stated remedy cannot run. The remedy is whatever git's message names.
     try:
         if args.print_tree_hash:
             print(compute_tree_hash(root))
@@ -888,8 +1129,8 @@ def main(argv: list[str] | None = None) -> int:
     except TreeHashError as exc:
         print(
             f"FAIL: cannot hash the working tree — {exc}\n"
-            "  A tree with unmerged paths has no single content to prove a "
-            "suite against. Resolve the conflict, then run this again.",
+            "  No suite can be proven against a tree git cannot stage. Fix what "
+            "git reports above, then run this again.",
             file=sys.stderr,
         )
         return 1

@@ -28,12 +28,9 @@ fields = [
     { name = "location", type = "string" },
     { name = "perspective", type = "string", set = "perspective" },
     { name = "description", type = "string" },
-    { name = "predicted_by", type = "string" },
     # Which pattern a sibling was filed under (P0.2's backpressure conjunct).
-    # `predicted_by` cannot carry this: across every archived run it holds a
-    # prediction index (0-7) and never a PAT id, and the two facts answer
-    # different questions. Optional because only Step 11.2's sibling search
-    # attributes a finding to a pattern; audit and lens findings have none.
+    # Optional because only Step 11.2's sibling search attributes a finding to a
+    # pattern; audit and lens findings have none.
     #
     # `pattern_analysis_overdue` counts these only when the id appears in some
     # round's `pattern_ids`, which the courier derives from the brief's own
@@ -186,13 +183,10 @@ id = "hook:enforcement/hooks/pattern_courier.py"
 
 # A stale sweep closed, and what it covered (P0.2, D8).
 #
-# Past ~round 8 this is what discharges the owed round instead of a pattern
-# analysis — the swap the plan's ~220–470 agent-min saving rests on. The sweep
-# is the best-performing mechanism the audited run had: 68 open HIGHs triaged
-# in 14 agent-min, ~3.5 min per retirement against 23.4 for a round, writing no
-# code. It retires board; a round adds to it.
+# One is owed per run, just before the final sweep: `final_sweep_start` asks for
+# it through `stale_sweep_before_final`. It retires board, writing no code.
 #
-# Nothing recorded a sweep before this. Step 11b writes `fix_start` and a
+# It needs an event of its own. The sweep writes `fix_start` and a
 # `cant_reproduce` deferral only for the findings it *retires*, so a sweep
 # where everything still reproduces left no trace, and that deferral is
 # reachable outside a sweep anyway. An obligation cannot be discharged by a
@@ -203,8 +197,7 @@ id = "hook:enforcement/hooks/pattern_courier.py"
 # at every severity, and `stale_sweep.py` refuses unless the verdicts name
 # exactly it. `restricted` + a hash-pinned PostToolUse writer is what keeps
 # that hold — the script runs in the sandboxed shell and cannot reach the
-# daemon, and a weaker sibling event would simply become the cheaper door past
-# round 8, undoing what P5.4 bought for the round it replaces.
+# daemon.
 [events.stale_sweep_complete]
 description = "A stale sweep triaged the whole open board"
 attestation = "tool"
@@ -235,8 +228,10 @@ fields = [
     { name = "member", type = "string" },
 ]
 
+# Only the transition writes it: the engine records the member when the lens
+# gates pass, and refuses `sahjhan event set_member_complete`.
 [[events.set_member_complete.producers]]
-id = "agent:cli"
+id = "engine:emits:set complete perspective"
 
 [events.hardening_complete]
 description = "Per-fix edge case hardening completed"
@@ -318,7 +313,7 @@ fields = [
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
     { name = "patterns_submitted", type = "string", pattern = "^\\d+$" },
-    { name = "outcome", type = "string", pattern = "^(submitted|no_new_patterns|declined_by_user)$" },
+    { name = "outcome", type = "string", pattern = "^(submitted|no_new_patterns|declined_by_user|staged)$" },
 ]
 
 [[events.pattern_contribution_complete.producers]]
@@ -337,6 +332,21 @@ fields = [
 
 [[events.snapshot.producers]]
 id = "agent:cli"
+
+# SUMMARY.md renders on this event and on nothing else. The file tells a later
+# session that a run completed, so its trigger has to be a fact that is only true
+# once the run has converged. `on_transition` would write it at `run_start`.
+[events.run_converged]
+description = "The run converged"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+]
+
+[[events.run_converged.producers]]
+id = "engine:emits:confirm_convergence"
 
 [events.baseline_updated]
 description = "Architecture baseline updated post-convergence"
@@ -364,29 +374,6 @@ fields = [
 
 [[events.living_punchlist_updated.producers]]
 id = "agent:cli"
-
-[events.prediction]
-description = "A predictive recon prediction"
-fields = [
-    { name = "project", type = "string" },
-    { name = "run", type = "string", pattern = "^\\d+$" },
-    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
-    { name = "id", type = "string", pattern = "^\\d+$" },
-    { name = "target", type = "string" },
-    { name = "confidence", type = "string", pattern = "^(HIGH|MEDIUM|LOW)$" },
-    { name = "basis", type = "string" },
-]
-
-[events.prediction_outcome]
-description = "Prediction result"
-fields = [
-    { name = "project", type = "string" },
-    { name = "run", type = "string", pattern = "^\\d+$" },
-    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
-    { name = "prediction_id", type = "string", pattern = "^\\d+$" },
-    { name = "outcome", type = "string", pattern = "^(CONFIRMED|UNCONFIRMED)$" },
-    { name = "finding_id", type = "string", optional = true },
-]
 
 # ── New event types for JSONL migration ──
 
@@ -496,6 +483,25 @@ fields = [
 id = "hook:enforcement/hooks/quiz_vault.py"
 available_in_states = ["recon"]
 
+# One row per batch, counts only: the ledger can be read with `cat`. The rows
+# with `unchecked = "0"` are the finished checks `bank_status` counts.
+[events.quiz_blind_check]
+description = "An agent with no tools answered staged quiz questions; the ones it got right were dropped"
+attestation = "tool"
+restricted = true
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    { name = "asked", type = "string", pattern = "^[1-9]\\d*$" },
+    { name = "guessed", type = "string", pattern = "^\\d+$" },
+    { name = "unchecked", type = "string", pattern = "^\\d+$" },
+]
+
+[[events.quiz_blind_check.producers]]
+id = "hook:enforcement/hooks/quiz_blind_check.py"
+available_in_states = ["recon"]
+
 [events.quiz_posed]
 description = "Quiz questions posed to lens subagent"
 attestation = "tool"
@@ -602,6 +608,10 @@ attestation = "agent"
 fields = [
     { name = "finding_id", type = "string", pattern = "^B[HJ]-\\d{3}$" },
     { name = "test_name", type = "string" },
+    # What was broken on purpose, in a copy, for the test to fail. Set when the
+    # code was right and the finding is about the test: without it the row reads
+    # as a failure of the code as it stood.
+    { name = "mutant", type = "string", pattern = "^\\S.{0,299}$", optional = true },
     { name = "project", type = "string" },
     { name = "run", type = "string", pattern = "^\\d+$" },
     { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
@@ -718,6 +728,51 @@ fields = [
 [[events.suite_green.producers]]
 id = "hook:enforcement/hooks/suite_courier.py"
 
+# A test the audit's environment cannot run, such as one that needs a semaphore
+# the sandbox denies. `verify_suite.py` deselects it from every suite run and
+# STATUS.md and SUMMARY.md list it.
+#
+# Only what is recorded before the run leaves recon counts, so that a fix cannot
+# hide a test it broke. `available_in_states` declares that window for lint; the
+# engine does not enforce it on `sahjhan event`, so `verify_suite.py` reads it off
+# the ledger. A test found after recon is skipped in the project's own files,
+# where the diff shows it.
+[events.test_excluded]
+description = "A test that cannot run in this environment is left out of the suite"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    # A pytest node id that names a test or a class, never a whole file.
+    { name = "test_id", type = "string", pattern = "^[^\\n]+\\.py::[^\\n]+$" },
+    { name = "reason", type = "string", pattern = "^[^\\n]*\\S[^\\n]*$" },
+]
+
+[[events.test_excluded.producers]]
+id = "agent:cli"
+available_in_states = ["recon"]
+
+# What the gates run on this project: its linter, and the interpreter for its
+# suite when the tree holds no virtualenv. `run_lint.py` and `verify_suite.py`
+# read the last one recorded before the run left recon, by `test_excluded`'s
+# rule, so that a fix cannot swap the linter that judges it.
+[events.toolchain_recorded]
+description = "The lint command and the interpreter the gates use on this project"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    # A shell command, run from the project root. `none` for no linter.
+    { name = "lint", type = "string", pattern = "^[^\\n]*\\S[^\\n]*$" },
+    { name = "python", type = "string", pattern = "^(python3|/[^\\n]*[^\\s/])$" },
+]
+
+[[events.toolchain_recorded.producers]]
+id = "agent:cli"
+available_in_states = ["recon"]
+
 [events.fix_start]
 description = "Starting work on a punchlist item"
 attestation = "agent"
@@ -729,6 +784,22 @@ fields = [
 ]
 
 [[events.fix_start.producers]]
+id = "agent:cli"
+
+# The part of a handoff the ledger cannot know: a design choice, a known limit.
+# One line, because HANDOFF.md is reread at every `/clear` and tqdm run 2's own
+# handoffs grew to 100,000 characters.
+[events.decision]
+description = "A decision or known limit the next window needs, in one line"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    { name = "text", type = "string", pattern = "^\\S.{0,299}$" },
+]
+
+[[events.decision.producers]]
 id = "agent:cli"
 
 [events.reference_read]

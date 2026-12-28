@@ -1,6 +1,6 @@
 """The fix loop's taught sequence, executed rather than described.
 
-`phase-fix-loop.md` now tells each fix subagent to commit in its own worktree,
+`fixer-brief.md` tells each fix subagent to commit in its own worktree,
 rebase onto the orchestrator's branch, and only then record `suite_green`; the
 orchestrator fast-forwards. The whole design rests on one identity: **the tree
 the subagent proved is byte-for-byte the tree that lands on the branch.** If it
@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import subprocess
+import textwrap
 
 import pytest
 
@@ -74,6 +76,100 @@ def project(tmp_path):
         return path
 
     return {"root": root, "worktree": worktree}
+
+
+FIXER_BRIEF = os.path.join(
+    REPO_ROOT, "skills", "holtz", "references", "fixer-brief.md"
+)
+
+
+def _taught_start() -> tuple[int, str]:
+    """Where step 0 begins in the brief, and the commands it teaches."""
+    with open(FIXER_BRIEF, encoding="utf-8") as fh:
+        text = fh.read()
+    step = re.search(r"^0\. [^\n]*\n\s+```bash\n(.*?)^\s+```", text, re.M | re.S)
+    assert step, "fixer-brief.md teaches no step 0"
+    return step.start(), textwrap.dedent(step.group(1)).replace("<branch>", "audited")
+
+
+def _run_taught(commands: str, cwd: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", "-c", commands],
+        cwd=cwd, capture_output=True, text=True, env=_clean_env(),
+    )
+
+
+@pytest.fixture
+def cut_from(project):
+    """A worktree cut from ``base`` while the checkout audits another branch.
+
+    Claude Code cuts one from ``origin/<default-branch>`` unless
+    ``worktree.baseRef`` is ``head``, and then from the checkout's own HEAD.
+    """
+    root = project["root"]
+    _git("branch", "audited", cwd=root)
+    _write(root, "alpha.py", "def a():\n    return 'fixed on main'\n")
+    _write(root, "only_on_main.py", "")
+    _git("add", "-A", cwd=root)
+    _git("commit", "-qm", "main moves on", cwd=root)
+    _git("switch", "-q", "audited", cwd=root)
+    _write(root, "beta.py", "def b():\n    return 'audited'\n")
+    _git("commit", "-qam", "the branch under audit", cwd=root)
+
+    def cut(base: str) -> str:
+        path = os.path.join(root, ".claude", "worktrees", f"from-{base}")
+        _git("worktree", "add", "-q", "-b", f"fix/from-{base}", path, base, cwd=root)
+        return path
+
+    return cut
+
+
+@pytest.mark.parametrize("base", ["main", "audited"])
+def test_a_fixer_starts_from_the_audited_branch(project, cut_from, base):
+    """The taught start puts the worktree on the audited code, whatever cut it."""
+    wt = cut_from(base)
+
+    started = _run_taught(_taught_start()[1], wt)
+
+    assert started.returncode == 0, started.stderr
+    assert compute_tree_hash(wt) == compute_tree_hash(project["root"])
+    assert _git("rev-parse", "HEAD", cwd=wt).stdout == _git(
+        "rev-parse", "audited", cwd=wt
+    ).stdout
+
+
+def test_the_taught_check_fails_where_the_start_did_not_take(cut_from):
+    """The last line alone reports a worktree that holds other code, and names it."""
+    check = _taught_start()[1].strip().splitlines()[-1]
+
+    wrong = _run_taught(check, cut_from("main"))
+
+    assert wrong.returncode != 0
+    assert "alpha.py" in wrong.stdout
+
+
+def test_the_taught_start_keeps_uncommitted_work(project, cut_from):
+    """Run by mistake in the audited checkout, it discards nothing."""
+    root = project["root"]
+    _write(root, "alpha.py", "work in progress\n")
+
+    _run_taught(_taught_start()[1], root)
+
+    with open(os.path.join(root, "alpha.py"), encoding="utf-8") as fh:
+        assert fh.read() == "work in progress\n"
+
+
+def test_the_start_is_taught_before_anything_else_a_fixer_does():
+    """A fixer that reads first has read the wrong branch's code."""
+    at, _commands = _taught_start()
+    with open(FIXER_BRIEF, encoding="utf-8") as fh:
+        text = fh.read()
+    sequence = text.index("## Steps")
+    first = text.index("event fix_start", sequence)
+
+    assert sequence < at < first
+    assert "1. " not in text[sequence:at], "a numbered step comes before step 0"
+    assert "Before you read any code" in text[at:first]
 
 
 def _subagent_turn(wt: str, filename: str, body: str, branch: str = "main") -> str:

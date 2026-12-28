@@ -272,7 +272,6 @@ def _parse_table_punchlist(
             "location": location,
             "perspective": perspective,
             "description": description,
-            "predicted_by": "",
             # P0.5 made reachability a required field. A legacy punchlist
             # states none, and inventing `user_reachable` would grade an
             # archive as fix-loop eligible on no evidence. `theoretical` is
@@ -329,7 +328,6 @@ def _parse_block_punchlist(
             "location": location,
             "perspective": perspective,
             "description": description,
-            "predicted_by": "",
             # P0.5 made reachability a required field. A legacy punchlist
             # states none, and inventing `user_reachable` would grade an
             # archive as fix-loop eligible on no evidence. `theoretical` is
@@ -373,7 +371,7 @@ def parse_recon_dir(
     auditor: str,
     project: str = "holtz",
 ) -> list[dict[str, Any]]:
-    """Parse recon directory files into recon_finding and prediction events.
+    """Parse recon directory files into recon_finding events.
 
     Args:
         files: dict mapping filename to content
@@ -392,10 +390,8 @@ def parse_recon_dir(
 
         source = f"recon/{filename}"
 
-        # Step 4 (predictions) gets special handling
+        # Step 4 is one list, not a set of sections
         if step == "4":
-            events.extend(_parse_predictions(content, run, auditor, source, project))
-            # Also emit as recon_finding
             events.append(_make_event("recon_finding", {
                 "phase": "recon",
                 "step": step,
@@ -468,32 +464,6 @@ def _topic_from_filename(filename: str) -> str:
     # Remove numeric prefixes
     name = re.sub(r"^(step)?\d+[a-z]?-?", "", name)
     return name.lower().replace(" ", "-") or "general"
-
-
-def _parse_predictions(
-    content: str,
-    run: str,
-    auditor: str,
-    source: str,
-    project: str,
-) -> list[dict[str, Any]]:
-    """Parse prediction tables from recon step 4 files."""
-    events: list[dict[str, Any]] = []
-    _, masked = mask_code_fences(content)
-
-    # Match table rows: | N | target | confidence | basis |
-    for match in re.finditer(
-        r"\|\s*(\d+)\s*\|\s*(.*?)\s*\|\s*(HIGH|MEDIUM|LOW)\s*\|\s*(.*?)\s*\|",
-        masked,
-    ):
-        events.append(_make_event("prediction", {
-            "id": match.group(1),
-            "target": match.group(2).strip(),
-            "confidence": match.group(3),
-            "basis": match.group(4).strip(),
-        }, run=run, auditor=auditor, project=project, source=source))
-
-    return events
 
 
 # ---------------------------------------------------------------------------
@@ -675,17 +645,15 @@ def _parse_code_findings(
 def parse_summary(
     content: str, run: str, auditor: str, source: str, project: str = "holtz",
 ) -> list[dict[str, Any]]:
-    """Parse SUMMARY.md into run_summary + prediction_outcome events."""
+    """Parse SUMMARY.md into a run_summary event."""
     events: list[dict[str, Any]] = []
 
     # Extract totals — use anchored patterns to avoid matching wrong fields
     total_match = re.search(r"total\s+findings\s*:?\s*(\d+)", content, re.IGNORECASE)
     resolved_match = re.search(r"(?:total\s+)?resolved\s*:?\s*(\d+)", content, re.IGNORECASE)
-    accuracy_match = re.search(r"prediction.*?accuracy.*?(\d+[%.]?\d*)", content, re.IGNORECASE)
 
     total = total_match.group(1) if total_match else "0"
     resolved = resolved_match.group(1) if resolved_match else "0"
-    accuracy = accuracy_match.group(1) if accuracy_match else ""
 
     # Extract recommendations section
     rec_match = re.search(r"## Recommendations?\s*\n(.*?)(?=\n##|\Z)", content, re.DOTALL)
@@ -696,20 +664,8 @@ def parse_summary(
         "step": "20",
         "total_findings": total,
         "resolved": resolved,
-        "prediction_accuracy": accuracy,
         "recommendations": recommendations,
     }, run=run, auditor=auditor, project=project, source=source))
-
-    # Extract prediction outcomes from tables
-    for match in re.finditer(
-        r"\|\s*(\d+)\s*\|.*?\|\s*(CONFIRMED|UNCONFIRMED)\s*\|",
-        content,
-    ):
-        events.append(_make_event("prediction_outcome", {
-            "prediction_id": match.group(1),
-            "outcome": match.group(2),
-            "finding_id": "",
-        }, run=run, auditor=auditor, project=project, source=source))
 
     return events
 

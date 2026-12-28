@@ -30,6 +30,13 @@ digraph {
     fillcolor="#bee3f8"
     color="#3182ce"
   ]
+  handover [
+    label="Open CRITICAL or\nreachable HIGH?"
+    shape=diamond
+    fillcolor="#fefcbf"
+    color="#d69e2e"
+    fontcolor="#744210"
+  ]
   fix_loop [
     label="Step 10 (next fix)\n→ Step 11 (every 3-5)\n→ suite + linters"
   ]
@@ -47,7 +54,7 @@ digraph {
     fontcolor="#742a2a"
   ]
   lens_clean [
-    label="Current lens:\nCRITICALs fixed AND\nreachable HIGHs closed AND\nquiz passed + suite green?"
+    label="Current lens:\nswept clean twice AND\nquiz passed + suite green?"
     shape=diamond
     fillcolor="#fefcbf"
     color="#d69e2e"
@@ -64,7 +71,7 @@ digraph {
     fontcolor="#744210"
   ]
   next_lens [
-    label="Rotate to next lens\n(gap-fill, focused,\nor full sweep)"
+    label="Sweep the lens\n(gap-fill, focused,\nor full sweep)"
   ]
   harden [
     label="Harden fault-injected\nfindings, one commit\nper module"
@@ -76,7 +83,7 @@ digraph {
     fontcolor="#44337a"
   ]
   clean [
-    label="New findings?"
+    label="New CRITICAL or\nreachable HIGH?"
     shape=diamond
     fillcolor="#fefcbf"
     color="#d69e2e"
@@ -102,15 +109,17 @@ digraph {
     fontcolor="#742a2a"
   ]
 
-  recover -> fix_loop
+  recover -> handover
+  handover -> fix_loop [label="yes"]
+  handover -> lens_clean [label="no"]
   fix_loop -> breaker
   breaker -> escape [label="yes"]
-  breaker -> lens_clean [label="no"]
+  breaker -> handover [label="no"]
   escape -> recover [style=dashed]
   lens_clean -> mark [label="yes"]
-  lens_clean -> recover [label="no\n(continue fixing)" style=dashed]
+  lens_clean -> next_lens [label="no"]
   mark -> all_done
-  all_done -> next_lens [label="no"]
+  all_done -> next_lens [label="no\n(rotate)"]
   next_lens -> recover [style=dashed]
   all_done -> harden [label="yes"]
   harden -> final

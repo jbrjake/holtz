@@ -214,6 +214,33 @@ class TestARebasedCommitIsDischarged:
 
 
 @pytest.mark.slow
+class TestAQuietCommitIsChargedByItsHash:
+    """`git commit -q` prints no hash. 172 of tqdm run 2's 209 commits were quiet,
+    each was charged as `unknown`, and the count of pending commits rose to 171."""
+
+    @pytest.mark.parametrize("worktree", ["", "wt"], ids=["in the project", "in a worktree"])
+    def test_it_is_discharged_when_its_finding_is_registered(self, two_actors, worktree):
+        two_actors.git_init()
+        if worktree:
+            two_actors.git("worktree", "add", "-b", "work-a", worktree)
+        made = two_actors.real_commit(
+            "agent-a", "fix_a.py", "fix(a): thing\n\nBH-101", quiet=True, worktree=worktree)
+        assert two_actors.charges("agent-a") == {"agent-a": 1}
+
+        two_actors.sibling_fix_commit("BH-101", commit_hash=made)
+        two_actors.fix_commit_transition("BH-101")
+        assert two_actors.charges("agent-a") == {"agent-a": None}
+        assert "pending commits" not in two_actors.state_line()
+
+    def test_it_stays_charged_while_its_finding_is_not(self, two_actors):
+        two_actors.git_init()
+        two_actors.real_commit("agent-a", "fix_a.py", "fix(a): thing\n\nBH-101", quiet=True)
+        made = two_actors.real_commit("agent-b", "fix_b.py", "fix(b): thing\n\nBH-102", quiet=True)
+        two_actors.sibling_fix_commit("BH-102", commit_hash=made)
+        two_actors.fix_commit_transition("BH-102")
+        assert two_actors.charges("agent-a", "agent-b") == {"agent-a": 1, "agent-b": None}
+
+
 class TestTheStatusLineReturnsToZero:
     """V2 — the observable symptom, read where a session reads it.
 

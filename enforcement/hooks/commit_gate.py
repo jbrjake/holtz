@@ -10,6 +10,7 @@ PreToolUse hook for Bash. Reads the enforcement cache and decides:
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -22,6 +23,7 @@ from _common import (  # noqa: E402
     exit_warn,
     read_event,
     resolve_config_dir,
+    run_was_ended,
 )
 from _protocol_cache import (  # noqa: E402
     compute_obligations,
@@ -36,6 +38,7 @@ from _protocol_cache import (  # noqa: E402
     pending_commits_for,
     read_cache_with_boundary,
 )
+from _registered_commits import commit_message  # noqa: E402
 from _shell_norm import shell_segments  # noqa: E402
 
 
@@ -49,6 +52,44 @@ def _is_test_cmd(cmd: str) -> bool:
         seg.startswith(("pytest", "python -m pytest"))
         for seg in shell_segments(cmd)
     )
+
+
+def _hardening_route(cwd: str, commits: list[str]) -> str:
+    """How to register a commit that hardens `fault_injected` findings, or "".
+
+    `fix_commit` refuses those findings, so naming it would be no way out. The
+    batch is one commit per module naming every open finding in it, so a commit
+    that names some of them is amended to hold the rest first — `--amend` is not
+    a second commit, and this gate allows it.
+
+    "" too when the ledger or git cannot say: the caller then names `fix_commit`,
+    which is right for every other commit.
+    """
+    # Imported here because it loads the merge's parsers, and this hook runs on
+    # every Bash call.
+    sys.path.insert(0, os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    from hardening_batch import TAUGHT_PREFIX, board  # noqa: PLC0415
+
+    state, _problem = board(cwd)
+    if state is None:
+        return ""
+    for commit in commits:
+        message = commit_message(cwd, commit)
+        for module, ids in state.modules.items():
+            if not any(item in message for item in ids):
+                continue
+            rest = [item for item in ids if item not in message]
+            amend = (
+                f"it names only part of {module}'s fault_injected findings. Put "
+                f"{', '.join(rest)} in the same commit with `git commit --amend`, then "
+                if rest else ""
+            )
+            return (
+                f"{amend}run {TAUGHT_PREFIX} --module {shlex.quote(module)} "
+                "as its own Bash call before committing again."
+            )
+    return ""
 
 
 def main() -> None:
@@ -80,8 +121,8 @@ def main() -> None:
     if is_sahjhan_cmd(cmd):
         exit_ok("PreToolUse")
 
-    # Stale enforcement: pass through without blocking
-    if not is_enforcement_fresh(cache):
+    # Stale enforcement, or a run the user ended: pass through without blocking
+    if not is_enforcement_fresh(cache) or run_was_ended(cwd):
         exit_ok("PreToolUse")
 
     # Unconditional: in fix_loop, git commit requires prior fix_commit
@@ -107,9 +148,12 @@ def main() -> None:
             exit_block(
                 f"BLOCKED: {len(commits)} unregistered commit(s): "
                 f"{', '.join(commits)}. Register from the tree holding the "
-                f"commit — run sahjhan --config-dir {config_dir} transition "
-                f"fix_commit BH-NNN, where BH-NNN is the finding that commit "
-                f"fixes, before committing again."
+                f"commit — " + (
+                    _hardening_route(cwd, commits)
+                    or f"run sahjhan --config-dir {config_dir} transition "
+                       f"fix_commit BH-NNN, where BH-NNN is the finding that "
+                       f"commit fixes, before committing again."
+                )
             )
 
     # Same actor the tracker charged, so what this reads is this caller's own

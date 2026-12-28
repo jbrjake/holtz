@@ -57,6 +57,7 @@ from _common import (  # noqa: E402
     bash_output,
     exit_ok,
     exit_warn,
+    project_name,
     read_event,
     record_authed_event,
 )
@@ -111,7 +112,12 @@ def _warn_if_it_meant_to_record(command: str, event: dict) -> None:
         return
     if not looks_like_a_record(command, SCRIPT_TAIL):
         return
-    exit_warn(not_the_taught_form('pattern_analysis_complete', TAUGHT_PREFIX), "PostToolUse")
+    exit_warn(
+        not_the_taught_form(
+            "pattern_analysis_complete", TAUGHT_PREFIX, command, SCRIPT_TAIL, _siblings,
+        ),
+        "PostToolUse",
+    )
 
 
 def main() -> None:
@@ -165,7 +171,7 @@ def main() -> None:
     assert result is not None
 
     fields = {
-        "project": os.path.basename(root),
+        "project": project_name(cwd),
         "run": result.run,
         "auditor": "holtz",
         "phase": ROUND_PHASE,

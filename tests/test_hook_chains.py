@@ -255,6 +255,9 @@ class TestFullRoundTrip:
     def test_commit_round_trip_with_enforcement(self, mock_daemon, tmp_path, monkeypatch):
         """git commit round trip: PreToolUse allows, PostToolUse records."""
         monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", str(tmp_path))
+        # The refusal reads the ledger, and a plugin root with no engine in it
+        # downloads one.
+        (tmp_path / "bin").symlink_to(REPO_ROOT / "bin")
 
         mock_daemon.state = {
             "active": True,

@@ -197,6 +197,22 @@ class TestEachDegradePathSaysSo:
 
         assert DEGRADED in context
         assert "did not complete (TimeoutExpired)" in context
+        assert "Protocol state is unknown" in context, "no status-cache.json was written"
+
+    def test_a_timeout_falls_back_to_the_cached_state(self, tmp_path, mock_daemon):
+        """With agents running test suites, `status` timed out 62 times in tqdm
+        run 2 while status-cache.json held the state."""
+        (_audit_dir(tmp_path) / "status-cache.json").write_text(
+            '{"current_state": "awaiting_clear"}', encoding="utf-8")
+        _seed_cache(tmp_path)
+        _status_binary(tmp_path, "    exec sleep 20")
+
+        context = context_of(primer(tmp_path))
+
+        assert DEGRADED in context and "did not complete (TimeoutExpired)" in context
+        assert "The state is 'awaiting_clear' by status-cache.json" in context
+        # Not the bare word: the engine's Linux binary has it in its name.
+        assert "Protocol state is unknown" not in context
 
     def test_a_status_that_exits_nonzero_says_so(self, tmp_path, mock_daemon):
         """Path 2: a corrupt ledger or unreadable config.

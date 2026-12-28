@@ -38,11 +38,62 @@ def test_a_lens_is_clean_when_its_criticals_and_reachable_highs_are_closed() -> 
     assert not missing, f"the lens-clean test omits {missing}: {label!r}"
 
 
+@pytest.mark.parametrize("drawn", ["phase-fix-loop.md", "holtz-convergence.svg"])
+def test_only_what_converge_refuses_sends_a_final_sweep_back(drawn: str) -> None:
+    """RULED (Jon, 2026-12-24). The README shows the svg."""
+    if drawn.endswith(".svg"):
+        text = (DOC.parents[3] / "docs" / "diagrams" / drawn).read_text(encoding="utf-8")
+    else:
+        text = _labels()["clean"]
+    assert "New findings?" not in text
+    assert "New CRITICAL or" in text and "reachable HIGH?" in text
+
+
 def test_a_completed_lens_goes_straight_to_the_all_lenses_check() -> None:
     assert ("mark", "all_done") in _edges(), (
         "after `set complete perspective` the diagram does not ask whether all "
         "lenses are complete"
     )
+
+
+@pytest.mark.parametrize("sweep", ["gap_fill", "focused", "full_sweep"])
+def test_a_sweep_reaches_the_fixes_by_the_state_it_ran_in(sweep: str) -> None:
+    """`lens_rotate` leaves the run in `audit`, whose way out is `fix_loop_start`.
+    The first lens, and every second sweep, runs in `fix_loop` and needs none."""
+    after = {b for a, b in _edges() if a == sweep}
+    assert after == {"swept_in"}
+    assert "audit" in _labels()["swept_in"]
+    ways = {b for a, b in _edges() if a == "swept_in"}
+    assert ways == {"to_fixes", "handover"}
+    assert "fix_loop_start" in _labels()["to_fixes"]
+
+
+@pytest.mark.parametrize("edge", [
+    ("recover", "handover"),
+    ("handover", "fix_loop"),
+    ("breaker", "handover"),
+    ("handover", "swept"),
+    ("swept", "scope_check"),
+    ("swept", "lens_clean"),
+    ("lens_clean", "scope_check"),
+])
+def test_the_fixes_hand_over_to_the_lens_sweeps(edge: tuple[str, str]) -> None:
+    assert edge in _edges(), f"the diagram has no {edge[0]} -> {edge[1]} edge"
+
+
+def test_a_lens_that_is_not_clean_does_not_end_the_window() -> None:
+    """After the `/clear` the run would be back at the fixes, still unswept."""
+    assert ("lens_clean", "boundary") not in _edges()
+
+
+@pytest.mark.parametrize("drawn", ["phase-fix-loop.md", "holtz-convergence.svg"])
+def test_the_hand_over_is_drawn_at_the_line_converge_draws(drawn: str) -> None:
+    if drawn.endswith(".svg"):
+        text = (DOC.parents[3] / "docs" / "diagrams" / drawn).read_text(encoding="utf-8")
+    else:
+        text = _labels()["handover"]
+        assert "MEDIUM" not in text and "LOW" not in text
+    assert "Open CRITICAL or" in text and "reachable HIGH?" in text
 
 
 @pytest.mark.parametrize("edge", [

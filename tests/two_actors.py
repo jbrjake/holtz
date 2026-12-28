@@ -33,9 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from git_env import scrubbed_env  # noqa: E402
 from hook_runner import run_hook  # noqa: E402
-
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
+from seeded_plugin import seed  # noqa: E402
 
 ORCHESTRATOR = ""
 
@@ -83,7 +81,7 @@ class TwoActors:
     def env(self, **overrides: str) -> dict[str, str]:
         return scrubbed_env(
             SAHJHAN_DAEMON_SOCKET=str(self.daemon["sock_path"]),
-            CLAUDE_PLUGIN_ROOT=REPO_ROOT,
+            CLAUDE_PLUGIN_ROOT=str(self.daemon["plugin_root"]),
             **overrides,
         )
 
@@ -106,7 +104,7 @@ class TwoActors:
 
     def hook(self, hook_name: str, event: dict) -> dict:
         return run_hook(
-            os.path.join(ENFORCEMENT_HOOKS_DIR, hook_name),
+            os.path.join(self.daemon["hooks_dir"], hook_name),
             {"cwd": self.project_root, **event},
             cwd=self.project_root,
             env=self.env(),
@@ -146,16 +144,20 @@ class TwoActors:
         """Step: the actor records its failing test on the ledger."""
         self.sahjhan(*record_command(finding_id, test_name).split()[1:])
 
-    def courier(self, actor: str, finding_id: str, test_name: str) -> dict:
+    def courier(
+        self, actor: str, finding_id: str, test_name: str, engine: str = "sahjhan"
+    ) -> dict:
         """Step: the PostToolUse courier names the actor behind that record.
 
         The command text is the same line the actor ran, because that is what
         Claude Code hands the hook — the courier's job is to attribute it, and
-        replaying it here is what makes the attribution testable.
+        replaying it here is what makes the attribution testable. ``engine`` is
+        how the actor typed the binary's name.
         """
+        command = record_command(finding_id, test_name).replace("sahjhan", engine, 1)
         return self.hook("tdd_courier.py", {
             "tool_name": "Bash",
-            "tool_input": {"command": record_command(finding_id, test_name)},
+            "tool_input": {"command": command},
             "tool_response": {"exit_code": 0, "stdout": "", "stderr": ""},
             "agent_id": actor,
         })
@@ -187,17 +189,12 @@ class TwoActors:
         `git rev-parse --short=7 HEAD`, so it names the commit the transition
         registered and is how the discharge finds the bucket holding it.
 
-        Recorded as events rather than driven through `sahjhan transition
-        fix_commit`, whose own gates (suite green, blast radius, hardening) are
-        a different subject and would have to be faked to get here.
+        Recorded as a seeded move and an event rather than driven through
+        `sahjhan transition fix_commit`, whose own gates (suite green, blast
+        radius, hardening) are a different subject and would have to be faked
+        to get here.
         """
-        self.sahjhan(
-            "event", "state_transition",
-            "--field", "from=fix_loop", "--field", "to=fix_loop",
-            "--field", "command=fix_commit",
-            "--field", "run=1", "--field", "auditor=holtz",
-            "--field", "project=holtz",
-        )
+        self.sahjhan(*seed("fix_loop"))
         self.sahjhan(
             "event", "finding_resolved",
             "--field", "project=holtz", "--field", "run=1",
@@ -345,23 +342,31 @@ class TwoActors:
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(body)
 
-    def real_commit(self, actor: str, name: str, message: str) -> str:
+    def real_commit(
+        self, actor: str, name: str, message: str, *, quiet: bool = False, worktree: str = "",
+    ) -> str:
         """``actor`` really commits ``name``, and PostToolUse charges what git printed.
 
         The stdout handed to the tracker is git's own, not a template: the
         charge is a substring of that line, and a fixture that composed the
         line itself could not fail the way production fails.
+
+        ``quiet`` commits with ``-q``. ``worktree`` is a directory under the
+        project the line changes to first, as a fix subagent's does.
         """
-        self.write(name, f"{name}\n")
-        self.git("add", name)
-        stdout = self.git("commit", "-m", message).stdout
+        self.write(os.path.join(worktree, name), f"{name}\n")
+        there = ("-C", worktree) if worktree else ()
+        flags = ("-q", "-m") if quiet else ("-m",)
+        self.git(*there, "add", name)
+        stdout = self.git(*there, "commit", *flags, message).stdout
         self.hook("protocol_tracker.py", {
             "tool_name": "Bash",
-            "tool_input": {"command": f'git add {name} && git commit -m "{message}"'},
+            "tool_input": {"command": (f"cd {worktree} && " if worktree else "")
+                           + f'git add {name} && git commit {" ".join(flags)} "{message}"'},
             "tool_response": {"exit_code": 0, "stdout": stdout, "stderr": ""},
             "agent_id": actor,
         })
-        return self.git("rev-parse", "--short=7", "HEAD").stdout.strip()
+        return self.git(*there, "rev-parse", "--short=7", "HEAD").stdout.strip()
 
     def rebase_onto_moved_tip(self, branch: str) -> str:
         """Move `main` under ``branch`` and rebase, rewriting every hash on it.

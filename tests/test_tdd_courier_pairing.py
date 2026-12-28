@@ -97,6 +97,18 @@ class TestItem19EvidencePairsByRow:
         two_actors.courier(actor, finding_id, test_name)
         assert len(two_actors.evidence_rows()) == before
 
+    def test_the_binary_name_the_primer_prints_yields_evidence(self, two_actors):
+        """A record typed with it opens that actor's next edit."""
+        engine = two_actors.daemon["binary"]
+        assert os.path.basename(engine).startswith("sahjhan-"), engine
+
+        two_actors.record("BH-101", "test_alpha")
+        two_actors.courier("agent-a", "BH-101", "test_alpha", engine=engine)
+
+        assert [r["finding_id"] for r in two_actors.evidence_for("agent-a")] == ["BH-101"]
+        assert _decision(two_actors.edit("agent-a")) == "allow"
+        assert _decision(two_actors.edit("agent-b")) == "deny"
+
     def test_an_actor_cannot_ride_a_siblings_unpaired_row(self, two_actors):
         """The gate-bypass half of item 19, stated as its own claim.
 

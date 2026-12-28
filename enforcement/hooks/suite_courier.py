@@ -25,7 +25,7 @@ the command succeeded, and the script says it saw green. Neither is something
 the agent can produce by asking.
 
 The command must also be a single shell segment matching the invocation
-`phase-fix-loop.md` prescribes, so there is no `echo 'SUITE-GREEN: …'` and no
+`fixer-brief.md` prescribes, so there is no `echo 'SUITE-GREEN: …'` and no
 work chained around a real run.
 
 The marker is only as good as the script that printed it, so three more checks
@@ -61,6 +61,7 @@ from _recorded_command import (  # noqa: E402
     looks_like_a_record,
     not_the_taught_form,
 )
+from run_lint import interpreter_problem  # noqa: E402
 from verify_suite import (  # noqa: E402
     _COMMIT_RE,
     RECORD_MARKER,
@@ -79,7 +80,7 @@ from _common import (  # noqa: E402
     bash_output,
     exit_ok,
     exit_warn,
-    project_anchor,
+    project_name,
     read_event,
     record_authed_event,
 )
@@ -96,14 +97,6 @@ _PLUGIN_ROOT = os.path.dirname(_CONFIG_DIR)
 PINNED_SCRIPT = os.path.join(_CONFIG_DIR, "scripts", "verify_suite.py")
 MANIFEST = os.path.join(_CONFIG_DIR, "trusted-callers.toml")
 _MANIFEST_KEY = "scripts/verify_suite.py"
-
-# The first bytes of a compiled executable: ELF; Mach-O in both widths and
-# byte orders; a universal binary.
-_EXECUTABLE_MAGIC = (
-    b"\x7fELF",
-    b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
-    b"\xca\xfe\xba\xbe",
-)
 
 
 def _executed_script(segment: str, cwd: str) -> str:
@@ -143,26 +136,6 @@ def _script_problem(segment: str, cwd: str) -> str | None:
     if script != os.path.realpath(PINNED_SCRIPT):
         return f"{script} is not the plugin's verify_suite.py ({PINNED_SCRIPT})."
     return _pin_problem(script, MANIFEST)
-
-
-def _interpreter_problem(python: str, cwd: str) -> str | None:
-    """Why the interpreter the run named is not a compiled executable, or None.
-
-    Read, never run: executing it here would run agent-chosen code outside
-    the sandbox. A bare name like ``python3`` resolves through the agent's
-    PATH, which this hook cannot see, so only a named path is inspected. A
-    file with no ``#!`` is refused too — ``sh`` runs one as a script.
-    """
-    if os.sep not in python:
-        return None
-    try:
-        with open(os.path.realpath(os.path.join(cwd, python)), "rb") as fh:
-            head = fh.read(4)
-    except OSError as exc:
-        return f"the interpreter {python} cannot be read ({exc})."
-    if not head.startswith(_EXECUTABLE_MAGIC):
-        return f"the interpreter {python} is not a compiled executable."
-    return None
 
 
 def _evidence(output: str) -> dict | None:
@@ -240,7 +213,10 @@ def _warn_if_it_meant_to_record(command: str, event: dict) -> None:
         return
     if not looks_like_a_record(command, SCRIPT_TAIL):
         return
-    exit_warn(not_the_taught_form('suite_green', TAUGHT_PREFIX), "PostToolUse")
+    exit_warn(
+        not_the_taught_form("suite_green", TAUGHT_PREFIX, command, SCRIPT_TAIL, _scope),
+        "PostToolUse",
+    )
 
 
 def main() -> None:
@@ -261,6 +237,16 @@ def main() -> None:
     problem = _script_problem(_split_shell_segments(command)[0], cwd)
     if problem:
         exit_warn(f"suite_green NOT recorded: {problem}", "PostToolUse")
+
+    if (event.get("tool_response") or {}).get("backgroundTaskId"):
+        # Claude Code answers at once for a call it backgrounds, with nothing on
+        # stdout yet.
+        exit_warn(
+            "suite_green NOT recorded: the run moved to the background, and the "
+            "recorder saw no result from it, green or not. Run the same command "
+            "again in the foreground, with the Bash tool's timeout at 600000.",
+            "PostToolUse",
+        )
 
     evidence = _evidence(bash_output(event))
     if evidence is None:
@@ -285,7 +271,7 @@ def main() -> None:
             "PostToolUse",
         )
     assert isinstance(python, str)
-    problem = _interpreter_problem(python, cwd)
+    problem = interpreter_problem(python, cwd)
     if problem:
         exit_warn(f"suite_green NOT recorded: {problem}", "PostToolUse")
 
@@ -318,7 +304,7 @@ def main() -> None:
         # so a three-wide run recorded three different project names for one
         # project. `tree_hash` and the scope below stay on `root` on purpose:
         # those describe the tree that was actually tested.
-        "project": os.path.basename(project_anchor(cwd)),
+        "project": project_name(cwd),
         "run": _run_number(cwd),
         "auditor": "holtz",
         "tree_hash": compute_tree_hash(root),
@@ -342,7 +328,11 @@ def main() -> None:
             "PostToolUse",
         )
 
-    exit_ok()
+    exit_warn(
+        f"suite_green recorded: scope={fields['scope']}, {count} passed, "
+        f"tree {fields['tree_hash'][:12]}.",
+        "PostToolUse",
+    )
 
 
 if __name__ == "__main__":

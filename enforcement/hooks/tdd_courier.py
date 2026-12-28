@@ -132,9 +132,7 @@ def _chains_the_record(command: str) -> bool:
     subagent writing `pytest …; sahjhan event test_failed_before_fix …` records
     nothing, and the next thing it sees is the TDD gate refusing its source
     edit — which is item 19's mis-attribution one step further on, except there
-    is no evidence row to mis-attribute. `phase-fix-loop.md` teaches this step
-    without the "run it alone" warning its three siblings carry, so the shape
-    is one the document invites.
+    is no evidence row to mis-attribute.
     """
     segments = _split_shell_segments(command)
     return len(segments) > 1 and any(

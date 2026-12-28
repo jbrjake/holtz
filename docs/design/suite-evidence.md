@@ -214,10 +214,12 @@ quietly drop out of it:
 
 | Changed file | Result |
 |---|---|
-| a test file (`test_*.py` / `*_test.py`) | selects itself |
+| a test file, by the project's own `python_files` (a pattern that names no tests, like `*.py`, is not used) | selects itself |
 | any `conftest.py` | **widens** — its reach is every test below it, and no edge says so |
 | a source file with a `tests` edge | selects the covering tests |
 | a source file with no `tests` edge | **widens** |
+| a README with no `tests` edge | selects the test files that name it, if any. **Widens** when any test may read it: a helper beside the tests or a `conftest.py` names it or globs its kind, or pytest's options collect prose |
+| nothing but a README no test names | **widens** |
 | an edge naming a test file that no longer exists | **widens** |
 | no readable graph | **widens** |
 | nothing changed since the baseline | **widens** (never "run zero tests") |
@@ -285,9 +287,10 @@ cost this mechanism removes would come back unnoticed.
 in-tree virtualenv — a `.venv/` or `venv/` holding `pyvenv.cfg`, which uv,
 virtualenv and in-project poetry all write — is used first, looked for in the
 tree being tested and then in the main checkout, since a fix subagent's linked
-worktree does not carry the gitignored venv. Otherwise `$HOLTZ_PYTHON` names an
-interpreter outside the tree (conda, poetry's cache); otherwise `python3`. There
-is no free-form command setting, so nothing can make the suite `true` (D-v).
+worktree does not carry the gitignored venv. Otherwise it is the interpreter
+recon recorded in `toolchain_recorded`, for one outside the tree (conda, poetry's
+cache). There is no free-form command setting, so nothing can make the suite
+`true` (D-v).
 
 **What the courier checks before it records.** The script the command ran must
 be the plugin's own `verify_suite.py`, and its sha256 must match its row in

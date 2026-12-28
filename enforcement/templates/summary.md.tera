@@ -11,32 +11,60 @@
 **Ledger:** {{ ledger_len }} events
 **Violations:** {{ violations }}
 
-{# ── Compute finding counts (unique_by deduplicates by fields.id) ── #}
-{% set findings = events | where_eq(attribute="event_type", value="finding") -%}
-{% set resolutions = events | where_eq(attribute="event_type", value="finding_resolved") | unique_by(attribute="fields.id") -%}
-{% set deferrals = events | where_eq(attribute="event_type", value="finding_deferred") | unique_by(attribute="fields.id") -%}
-{% set finding_count = findings | length -%}
-{% set resolved_count = resolutions | length -%}
-{% set deferred_count = deferrals | length -%}
+{# ── Finding counts, by status.md.tera's rule: one bucket per finding id,
+   resolved before deferred ──
+   `unique_by` keeps the latest filing, which is the correction. Membership
+   rather than subtraction, because a deferred finding can be fixed anyway and
+   is then in both sets. #}
+{% set findings = events | where_eq(attribute="event_type", value="finding") | unique_by(attribute="fields.id") -%}
+{% set resolved_ids = events | where_eq(attribute="event_type", value="finding_resolved") | unique_by(attribute="fields.id") | map(attribute="fields.id") -%}
+{% set deferred_ids = events | where_eq(attribute="event_type", value="finding_deferred") | unique_by(attribute="fields.id") | map(attribute="fields.id") -%}
+{% set_global open_count = 0 -%}
+{% set_global resolved_count = 0 -%}
+{% set_global deferred_count = 0 -%}
+{% for f in findings -%}
+{% if resolved_ids is containing(f.fields.id) %}{% set_global resolved_count = resolved_count + 1 %}
+{%- elif deferred_ids is containing(f.fields.id) %}{% set_global deferred_count = deferred_count + 1 %}
+{%- else %}{% set_global open_count = open_count + 1 %}{% endif -%}
+{% endfor -%}
 {% set fix_iterations = events | where_eq(attribute="event_type", value="state_transition") | where_eq(attribute="fields.command", value="fix_commit") | length -%}
 
 ## Results
 
 | Metric | Value |
 |--------|-------|
-| Total findings | {{ finding_count }} |
+| Total findings | {{ findings | length }} |
 | Resolved | {{ resolved_count }} |
 | Deferred | {{ deferred_count }} |
-| Open at convergence | {{ finding_count - resolved_count - deferred_count }} |
+| Open at convergence | {{ open_count }} |
 | Perspectives completed | {{ sets.perspective.completed }} / {{ sets.perspective.total }} |
 | Fix iterations | {{ fix_iterations }} |
 | Protocol violations | {{ violations }} |
 
+{# The toolchain, and the tests verify_suite.py left out: recorded before the run left recon. #}
+{%- set_global in_recon = true -%}
+{% set_global excluded = [] -%}
+{% set_global lint = "" -%}
+{% for e in events -%}
+{% if e.event_type == "state_transition" %}{% if e.fields.to != "recon" %}{% set_global in_recon = false %}{% endif %}
+{%- elif e.event_type == "test_excluded" %}{% if in_recon %}{% set_global excluded = excluded | concat(with=e) %}{% endif %}
+{%- elif e.event_type == "toolchain_recorded" %}{% if in_recon %}{% set_global lint = e.fields.lint %}{% endif %}{% endif -%}
+{% endfor -%}
+{% if lint == "none" %}
+**Lint:** not checked, recon recorded no linter
+{% elif lint != "" %}
+**Lint:** `{{ lint }}`
+{% endif -%}
+{% if excluded | length > 0 %}
+## Tests Not Run
+
+{% for e in excluded -%}
+- `{{ e.fields.test_id }}`: {{ e.fields.reason }}
+{% endfor %}
+{% endif -%}
 ## Findings by Severity
 
-{# ── Count findings per severity (resolved_ids built once above) ── #}
-{% set resolved_ids = resolutions | map(attribute="fields.id") -%}
-{% set deferred_ids = deferrals | map(attribute="fields.id") -%}
+{# ── Count findings per severity ── #}
 | Severity | Found | Resolved | Deferred |
 |----------|-------|----------|----------|
 {% for severity in ["CRITICAL", "HIGH", "MEDIUM", "LOW"] -%}
@@ -44,8 +72,8 @@
 {% set_global sev_resolved = 0 -%}
 {% set_global sev_deferred = 0 -%}
 {% for e in sev_findings -%}
-{% if resolved_ids is containing(e.fields.id) %}{% set_global sev_resolved = sev_resolved + 1 %}{% endif -%}
-{% if deferred_ids is containing(e.fields.id) %}{% set_global sev_deferred = sev_deferred + 1 %}{% endif -%}
+{% if resolved_ids is containing(e.fields.id) %}{% set_global sev_resolved = sev_resolved + 1 %}
+{%- elif deferred_ids is containing(e.fields.id) %}{% set_global sev_deferred = sev_deferred + 1 %}{% endif -%}
 {% endfor -%}
 {% if sev_findings | length > 0 -%}
 | {{ severity }} | {{ sev_findings | length }} | {{ sev_resolved }} | {{ sev_deferred }} |
@@ -54,7 +82,7 @@
 
 ## Findings by Perspective
 
-{# ── Count findings per perspective (reuses resolved_ids from above) ── #}
+{# ── Count findings per perspective ── #}
 | Perspective | Found | Resolved | Deferred |
 |-------------|-------|----------|----------|
 {% for m in sets.perspective.members -%}
@@ -62,8 +90,8 @@
 {% set_global persp_resolved = 0 -%}
 {% set_global persp_deferred = 0 -%}
 {% for e in persp_findings -%}
-{% if resolved_ids is containing(e.fields.id) %}{% set_global persp_resolved = persp_resolved + 1 %}{% endif -%}
-{% if deferred_ids is containing(e.fields.id) %}{% set_global persp_deferred = persp_deferred + 1 %}{% endif -%}
+{% if resolved_ids is containing(e.fields.id) %}{% set_global persp_resolved = persp_resolved + 1 %}
+{%- elif deferred_ids is containing(e.fields.id) %}{% set_global persp_deferred = persp_deferred + 1 %}{% endif -%}
 {% endfor -%}
 {% if persp_findings | length > 0 -%}
 | {{ m.name }} | {{ persp_findings | length }} | {{ persp_resolved }} | {{ persp_deferred }} |
@@ -81,25 +109,6 @@
 
 {% for m in sets.perspective.members -%}
 - [{% if m.done %}x{% else %} {% endif %}] {{ m.name }}
-{% endfor %}
-
-## Predictions
-
-{# ── Prediction tracking from events ── #}
-{% set predictions = events | where_eq(attribute="event_type", value="prediction") -%}
-{% set outcomes = events | where_eq(attribute="event_type", value="prediction_outcome") -%}
-| ID | Target | Confidence | Outcome | Finding |
-|----|--------|------------|---------|---------|
-{% for e in predictions -%}
-{% set_global outcome = "PENDING" -%}
-{% set_global finding_id = "—" -%}
-{% for o in outcomes -%}
-{% if o.fields.prediction_id == e.fields.id -%}
-{% set_global outcome = o.fields.outcome -%}
-{% if o.fields.finding_id %}{% set_global finding_id = o.fields.finding_id %}{% endif -%}
-{% endif -%}
-{% endfor -%}
-| {{ e.fields.id }} | {{ e.fields.target }} | {{ e.fields.confidence }} | {{ outcome }} | {{ finding_id }} |
 {% endfor %}
 
 ## Justine Findings

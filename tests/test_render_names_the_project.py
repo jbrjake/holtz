@@ -44,7 +44,7 @@ def _finding(binary: str, project_root: str, finding_id: str, project: str) -> N
         "--field", "phase=audit", "--field", "step=6", "--field", f"id={finding_id}",
         "--field", "severity=HIGH", "--field", "category=correctness",
         "--field", "location=src/x.py:10", "--field", "perspective=integration",
-        "--field", "predicted_by=none", "--field", "reachability=user_reachable",
+        "--field", "reachability=user_reachable",
         "--field", "description=d",
     )
 
@@ -82,7 +82,8 @@ def test_status_names_the_audited_project(run_one):
 
 
 def test_summary_names_the_audited_project(run_one):
-    """SUMMARY.md renders on ``converged``; a bare ``sahjhan render`` writes it too."""
+    """Written here by a bare ``sahjhan render``, which ignores triggers. When a
+    run writes it is ``test_summary_render.py``'s subject."""
     binary, root = run_one
     _finding(binary, root, "BH-001", "tqdm")
     _sahjhan(binary, root, "render")

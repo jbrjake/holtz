@@ -197,6 +197,15 @@ class TestProtocolCache:
         assert is_sahjhan_cmd("sahjhan-aarch64-apple-darwin status")
         assert is_sahjhan_cmd("sahjhan-x86_64-unknown-linux-gnu transition run_start")
 
+    @pytest.mark.parametrize("command", [
+        "/tmp/sahjhan-test/run.sh", "bash /tmp/sahjhan-test/run.sh", "sahjhandler status",
+    ])
+    def test_a_path_through_a_directory_named_like_the_engine_is_not_it(self, command):
+        """The commit gate lets every sahjhan command through."""
+        from _protocol_cache import contains_sahjhan_cmd, is_sahjhan_cmd
+        assert not is_sahjhan_cmd(command)
+        assert not contains_sahjhan_cmd(f"cd repo && {command}")
+
     def test_sahjhan_cmd_with_redirect(self):
         """Issue #29 R1: 2>&1 must not break sahjhan detection."""
         from _protocol_cache import is_sahjhan_cmd
@@ -898,6 +907,73 @@ class TestProtocolTracker:
         updated = read_cache(str(tmp_path))
         assert is_enforcement_fresh(updated), "Sahjhan command should reactivate freshness"
 
+    @staticmethod
+    def _track(tmp_path, command, *, minutes_idle, output=""):
+        """Run the tracker on one Bash line, ``minutes_idle`` after the last sahjhan command.
+
+        Returns the stamp the cache held before the line, and the cache after it.
+        """
+        from datetime import datetime, timedelta, timezone
+
+        from _protocol_cache import empty_cache, read_cache, write_cache
+        stamp = (datetime.now(timezone.utc) - timedelta(minutes=minutes_idle)).isoformat()  # noqa: UP017
+        cache = empty_cache()
+        cache["state"] = "fix_loop"
+        cache["last_sahjhan_cmd"] = stamp
+        write_cache(str(tmp_path), cache)
+        code, _output, _ = run_enforcement_hook("protocol_tracker.py", {
+            "tool_name": "Bash",
+            "tool_input": {"command": command},
+            "tool_response": {"exit_code": 0, "output": output},
+            "cwd": str(tmp_path),
+        })
+        assert code == 0
+        return stamp, read_cache(str(tmp_path))
+
+    @pytest.mark.parametrize("command", [
+        "cd /project && sahjhan --config-dir /p/enforcement transition resume",
+        "sahjhan --config-dir /p/enforcement transition resume | tail -5",
+        "/p/bin/sahjhan --config-dir /p/enforcement status 2>&1 | head; cat notes.md",
+    ])
+    def test_a_stale_cache_compound_line_refreshes(self, tmp_path, mock_daemon, command):
+        """A resume typed inside a longer line turns enforcement back on."""
+        from _protocol_cache import is_enforcement_fresh
+        _stamp, updated = self._track(tmp_path, command, minutes_idle=600)
+        assert is_enforcement_fresh(updated), updated
+
+    def test_a_stale_cache_line_that_only_prints_sahjhan_stays_stale(self, tmp_path, mock_daemon):
+        """Naming sahjhan is not running it."""
+        stamp, updated = self._track(
+            tmp_path, "cd /project && echo run sahjhan status", minutes_idle=600,
+        )
+        assert updated["last_sahjhan_cmd"] == stamp
+
+    @pytest.mark.parametrize("minutes_idle", [600, 10], ids=["stale", "fresh"])
+    def test_a_commit_and_a_sahjhan_command_in_one_line_both_count(
+        self, tmp_path, mock_daemon, minutes_idle
+    ):
+        """The commit is charged and the cache is stamped, whatever its age."""
+        stamp, updated = self._track(
+            tmp_path, "git commit -m 'fix: stuff' && sahjhan status",
+            minutes_idle=minutes_idle,
+            output="[dev abc1234] fix: stuff\nstate: fix_loop (10 events, chain valid)",
+        )
+        assert updated["unregistered_commits"] == {"": ["abc1234"]}
+        assert updated["last_sahjhan_cmd"] > stamp
+
+    @pytest.mark.parametrize("minutes_idle", [600, 10], ids=["stale", "fresh"])
+    def test_a_commit_registered_in_its_own_line_is_not_left_charged(
+        self, tmp_path, mock_daemon, minutes_idle
+    ):
+        """`fix_commit` runs after the commit it registers, so it discharges it."""
+        stamp, updated = self._track(
+            tmp_path,
+            "git commit -m 'fix: BH-001' && sahjhan transition fix_commit BH-001",
+            minutes_idle=minutes_idle, output="[dev abc1234] fix: BH-001",
+        )
+        assert updated["unregistered_commits"] == {}, updated
+        assert updated["last_sahjhan_cmd"] > stamp
+
 
 class TestCommitGate:
     """Tests for commit_gate.py PreToolUse hook."""
@@ -1528,8 +1604,8 @@ class TestStopHookDaemonCleanupGating:
             assert exc_info.value.code == 0
         mock_stop.assert_not_called()
 
-    def test_idle_still_kills_daemon(self, tmp_path, mock_daemon):
-        """idle: stop allowed AND daemon killed (no audit to resume)."""
+    def test_finalized_still_kills_daemon(self, tmp_path, mock_daemon):
+        """finalized: stop allowed AND daemon killed (no audit to resume)."""
         from datetime import datetime, timezone
         from unittest.mock import patch
 
@@ -1538,7 +1614,7 @@ class TestStopHookDaemonCleanupGating:
         from _protocol_cache import empty_cache, write_cache
 
         cache = empty_cache()
-        cache["state"] = "idle"
+        cache["state"] = "finalized"
         cache["last_sahjhan_cmd"] = datetime.now(timezone.utc).isoformat()  # noqa: UP017
         write_cache(str(tmp_path), cache)
 
@@ -1548,7 +1624,6 @@ class TestStopHookDaemonCleanupGating:
             patch.object(stop_hook, "read_event", return_value={"cwd": str(tmp_path)}),
             patch.object(stop_hook, "_has_active_audit", return_value=True),
             patch.object(stop_hook, "_read_init_pid", return_value=os.getpid()),
-            patch.object(stop_hook, "_is_process_alive", return_value=True),
         ):
             with pytest.raises(SystemExit) as exc_info:
                 stop_hook.main()

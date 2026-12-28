@@ -18,7 +18,7 @@ It sandboxes your shell away from the daemon socket that holds the quiz answers.
 
 #### Run Initialization
 
-Determine the run number N (check `docs/holtz/runs/` for existing runs, or start at 1), then set up the run ledger and protocol state — **both commands must succeed before any events are recorded:**
+Determine the run number N (check `docs/holtz/runs/` for existing runs, or start at 1). `<project>` in the commands below is the name of the audited project's folder. Then set up the run ledger and protocol state — **both commands must succeed before any events are recorded:**
 
 > **`--config-dir` is required** when running as an installed plugin. The enforcement config lives in the plugin cache at `$CLAUDE_PLUGIN_ROOT/enforcement`, not in the target project. All sahjhan commands must include `--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"`. Without it, sahjhan looks for `enforcement/` relative to CWD (the target project) and fails.
 
@@ -31,7 +31,7 @@ sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition run_start
 
 The `--activate` flag sets the active-ledger marker so all subsequent sahjhan commands automatically target this run's ledger. No `--ledger run-N` needed on individual commands.
 
-**If the daemon dies mid-run, the audit is over.** It holds the session key in memory; nothing can resume a ledger sealed against a key that no longer exists. Report it, name `/tmp/sahjhan-daemon.log` as where the crash output is, and stop. Starting a fresh run is the user's call.
+**If the daemon dies mid-run, the audit is over.** Report it, name `/tmp/sahjhan-daemon.log` as where the crash output is, and stop. Starting a fresh run is the user's call: they type `holtz-start` to arm for it.
 
 #### Reference Reader Subagent
 
@@ -77,13 +77,13 @@ Use the returned brief as your working reference for Step 0. Do NOT read the ful
 
 Use the reference reader brief for recon procedures (Steps 0-4, mutation scanning, pattern library, architecture drift, predictive recon). If the brief is insufficient for a specific step, re-read [references/recon-procedures.md](references/recon-procedures.md) directly.
 
-Read [references/impact-graph-operations.md](references/impact-graph-operations.md) for all graph CLI commands (initialization, reconciliation, edge operations, blast radius, risk scores).
+Read [references/impact-graph-operations.md](references/impact-graph-operations.md) for all graph CLI commands (initialization, reconciliation, edge operations, blast radius).
 
 Create `docs/holtz/` and `docs/holtz/recon/`. Read project structure, docs, CLAUDE.md, architecture. Initialize or reconcile the impact graph. Run architecture drift detection.
 
 Output: `docs/holtz/recon/step0-project-overview.md`
 
-**After each step:** record a `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_step` with the step number and artifact path. Additionally, record significant findings as `recon_finding` events (e.g., `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_finding --field project=holtz --field run=N --field auditor=holtz --field phase=recon --field step=N --field topic=architecture --field content="..."`) so they are captured in the ledger alongside the markdown artifacts.
+**After each step:** record a `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_step` with the step number and artifact path. Additionally, record significant findings as `recon_finding` events (e.g., `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event recon_finding --field project=<project> --field run=N --field auditor=holtz --field phase=recon --field step=N --field topic=architecture --field content="..."`) so they are captured in the ledger alongside the markdown artifacts.
 
 ### Step 1: Run Toolchain (Subagent)
 
@@ -94,6 +94,25 @@ Dispatch a subagent to run in parallel:
 - Run linters/type checkers if configured
 
 Output: `docs/holtz/recon/step1-toolchain.md`
+
+**The linter and the interpreter the gates use:** record them once the subagent reports.
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event toolchain_recorded --field project=<project> --field run=N --field auditor=holtz --field lint="python3 -m flake8 --max-line-length 99 tqdm tests" --field python=python3
+```
+
+- `lint`: the command the subagent linted with, as it ran from the project root (`.venv/bin/ruff check .`, `poetry run ruff check .`). `none` if the project has no linter. Each lens and `converge` need it to exit 0.
+- `python`: `python3`, or the absolute path of the interpreter that has the project's packages if it is outside the tree (conda, poetry's cache). Name a real interpreter, not a shim script. An in-tree `.venv/` or `venv/` is used without being named.
+
+`recon_complete` tries both. It refuses a lint command that does not start or takes over 30 seconds, and an interpreter path that does not run pytest. Lint errors do not stop it. To correct either, record both again.
+
+**A test that cannot run in this environment** (it needs a network, or a semaphore the sandbox denies): record it now, one command per test. Suite runs leave it out, and STATUS.md lists it.
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_excluded --field project=<project> --field run=N --field auditor=holtz --field test_id="tests/test_pool.py::test_workers" --field reason="needs a semaphore the sandbox denies"
+```
+
+Both events count only when recorded during recon. After it, skip a test in the project's own files.
 
 ### Step 2: Code Signals (Subagent)
 
@@ -117,7 +136,7 @@ Output: `docs/holtz/recon/step3-recon-summary.md`
 
 ### Step 4: Predictions
 
-Use extended thinking (ultrathink). Rank where bugs are likely to be found using seven input sources: pattern brief, impact graph risk scores, impact graph edges, git churn, prior run findings, recon observations, and cold file inventory. When `cold_file_ratio` exceeds 40%, add at least 3 cold files to predictions as MEDIUM-confidence targets with basis "never audited — unknown risk," prioritizing files closest to entry points or with the most inbound impact graph edges. Each prediction includes: Target, Predicted Issue, Confidence (HIGH/MEDIUM/LOW), Basis, Lens, Graph Support, Outcome.
+Use extended thinking (ultrathink). Rank where bugs are likely to be found using six input sources: pattern brief, impact graph edges, git churn, prior run findings, recon observations, and cold file inventory. When `cold_file_ratio` exceeds 40%, add at least 3 cold files to predictions as MEDIUM-confidence targets with basis "never audited — unknown risk," prioritizing files closest to entry points or with the most inbound impact graph edges. Each prediction includes: Target, Predicted Issue, Confidence (HIGH/MEDIUM/LOW), Basis, Lens, Graph Support, Outcome.
 
 Output: `docs/holtz/recon/step4-predictions.md`
 
@@ -130,17 +149,33 @@ The lens quiz is what stops a later sweep from rubber-stamping "I looked again."
 Dispatch a **quiz-generation subagent** (its context is discarded — the main context never sees the answers). Instruct it to:
 
 1. Read `docs/holtz/impact-graph.json` and the recon summary. For each of the 13 lenses (`python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/parse_lens_registry.py` for the list), pick anchor points from the graph — high-risk nodes, hot edges, the specific functions/classes/constants that lens cares about **in this project**.
-2. For each anchor, author one multiple-choice question whose correct answer is only knowable by reading that source, with the answer text verifiably present in the anchored symbol. Aim for ~5 questions per lens.
+2. For each anchor, author one multiple-choice question that someone who has not read that source gets wrong. Aim for ~5 questions per lens.
+   - Ask what the code does in a specific case, an exact literal, an order of operations, a condition, or which branch runs. Pick details where a reader going by names, documentation or general knowledge would choose a wrong option.
+   - Take the three wrong options from real identifiers, values and behaviours in the same file or its neighbours, each plausible to an expert who has not read it.
+   - Keep the four options alike in length and detail. Spread the correct letters evenly over A to D. Do not give the answer away in the question.
+   - Before staging one, answer it by elimination, general knowledge and good engineering sense. If that gets it right, replace it.
+   - Check the answer against the lines that decide it.
 3. Stage each question as it goes (one Bash call per question):
    ```
    python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/quiz_stage.py \
      --lens <lens> --question "<q>" --answer <A-D> \
      --option "<opt1>" --option "<opt2>" --option "<opt3>" --option "<opt4>" \
      --source "path/to/file.py::symbol" \
+     --evidence '<the line of that symbol that decides the answer, copied exactly>' \
      --keyword <k1> --keyword <k2> --keyword <k3>
    ```
-   A trusted courier hook (`quiz_capture.py`) captures each and appends it to the vault. Questions whose answer is **not** verifiable against the current source are silently dropped — so anchor to real symbols. Nothing is written to disk; the bank lives only in the daemon vault.
-4. When done, finalize once: `python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/quiz_stage.py --finalize` (this records `quiz_bank_generated`, which unblocks `recon_complete`).
+   A trusted courier hook (`quiz_capture.py`) captures each and appends it to the vault. Repeat `--evidence` when more than one line decides the answer. A question whose evidence is not in the symbol is not staged, and the hook says so: correct it and stage it again. Nothing is written to disk; the bank lives only in the daemon vault.
+4. End when every lens has its questions. Report how many each lens has, and no question text.
+
+Then check the questions blind and finalize, from the main context:
+
+1. Dispatch `Agent(subagent_type="holtz:quiz-blind-reader", prompt="Take the quiz.")`. It has no tools. Its stop hook asks it the staged questions and drops the ones it gets right. Its last line starts `BLIND CHECK:`.
+2. If that line asks for more questions, continue the quiz-generation subagent with the lenses and counts it names, or dispatch a new one with the same instructions. Then dispatch a new blind reader.
+3. When the line says the bank is ready, finalize once:
+   ```bash
+   python3 ${CLAUDE_PLUGIN_ROOT}/skills/holtz/scripts/quiz_stage.py --finalize
+   ```
+   This records `quiz_bank_generated`, which unblocks `recon_complete`. If the hook answers `NOT finalized`, do what it says and finalize again.
 
 The subagent knows the answers because it wrote them — that is fine. The protection is temporal: the answers leave context at the next `/clear`, and the vault is unreadable by any Claude tool. A later sweep must re-read the code to pass. See [ARCHITECTURE.md](../../../docs/ARCHITECTURE.md) (Lens quiz) and issue #73.
 

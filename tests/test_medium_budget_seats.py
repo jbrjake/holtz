@@ -58,8 +58,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.integration]
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 def _transitions() -> list[dict]:
@@ -89,8 +89,7 @@ def _budget_seats() -> set[tuple[str, str, str]]:
 
 
 def _at_final_sweep(run) -> None:
-    run.sah("event", "state_transition", "--field", "from=all_perspectives_clean",
-            "--field", "to=final_sweep", "--field", "command=final_sweep_start")
+    run.enter("final_sweep")
 
 
 def _converge_check(run) -> str:

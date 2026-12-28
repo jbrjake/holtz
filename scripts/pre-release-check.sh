@@ -46,6 +46,9 @@ run_check "Enforcement Lint" bash scripts/lint-enforcement.sh
 
 # --- Contract and schema gates ---
 run_check "Contract Gate" python3 scripts/contract_gate.py
+# CI runs this only on pull_request: skill edits since main need contract-test
+# changes or [skip-contract] in one of HEAD's 50 newest commit messages.
+run_check "Contract Test Sync" bash scripts/check_contract_test_sync.sh
 run_check "Schema Freshness" python3 -m pytest tests/test_hook_schema_freshness.py -v
 
 # --- Sahjhan pin single-source-of-truth (prevents marker/pin drift) ---

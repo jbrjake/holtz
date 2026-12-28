@@ -1,6 +1,6 @@
 # Pattern Library Contribution Protocol
 
-Run this protocol after convergence is reached and before writing the final summary.
+Run sections 1-4 after convergence. Run section 5 only when the user asks for it, in the same session or a later one.
 
 ## 1. Discover New Patterns
 
@@ -23,34 +23,28 @@ Remove ALL of the following before any external submission:
 
 The resulting pattern file must read as completely generic.
 
-## 4. Ask Permission
+## 4. Stage
 
-> "This run discovered {N} patterns not in the upstream Holtz pattern library:
-> - {pattern name 1}: {one-line description}
-> - {pattern name 2}: {one-line description}
->
-> Would you like me to submit a PR to github.com/jbrjake/holtz adding these
-> to the global pattern library? All project-specific details will be scrubbed.
-> You can review the PR before it's merged."
+Write the scrubbed pattern file(s) to `docs/holtz/pattern-submissions/` (Justine: `docs/holtz/justine/pattern-submissions/`). Write `PR-BODY.md` beside them with:
 
-## 5. Submission Tiers (try in order 1 → 2 → 3)
+- the PR title, `feat(patterns): add {pattern name}`
+- the PR body: the pattern, its detection heuristic, and the discovery context (scrubbed)
+- how to submit by hand:
+  1. Fork the repo: https://github.com/jbrjake/holtz/fork
+  2. Add the pattern file(s) to `skills/holtz/patterns/` in your fork
+  3. Open a PR using the title and body in this file
+
+Submit nothing. The run goes on.
+
+## 5. Submit, When the User Asks
+
+Try in order 1 → 2 → 3.
 
 **Tier 1 — `gh` CLI available:**
-Verify `gh auth status` succeeds. Fork `github.com/jbrjake/holtz` (or use existing fork). Create branch `patterns/{pattern-name}`. Add scrubbed pattern file(s) to `skills/holtz/patterns/`. Open PR via `gh pr create` with title `feat(patterns): add {pattern name}` and body describing the pattern, detection heuristic, and discovery context (scrubbed).
+Verify `gh auth status` succeeds. Fork `github.com/jbrjake/holtz` (or use existing fork). Create branch `patterns/{pattern-name}`. Add the staged pattern file(s) to `skills/holtz/patterns/`. Open PR via `gh pr create` with the title and body in `PR-BODY.md`.
 
 **Tier 2 — GitHub MCP server available (no `gh` CLI):**
 Check for GitHub-related MCP tools. Use MCP to fork, create branch, commit files, and open PR with the same title and body format as Tier 1.
 
 **Tier 3 — No programmatic GitHub access:**
-Write the scrubbed pattern file(s) to `docs/{auditor}/pattern-submissions/`. Generate `docs/{auditor}/pattern-submissions/PR-BODY.md` containing the PR title, full body text, and the pattern file content inline. Present:
-
-> "I don't have programmatic access to GitHub. I've staged the pattern file(s)
-> and a draft PR body at `docs/{auditor}/pattern-submissions/`. To submit:
->
-> 1. Fork the repo: https://github.com/jbrjake/holtz/fork
-> 2. Add the pattern file(s) to `skills/holtz/patterns/` in your fork
-> 3. Open a PR using the body in `PR-BODY.md`"
-
-## 6. If Declined
-
-No action. The pattern remains in the project-specific pattern brief only.
+Tell the user, and point to the steps in `PR-BODY.md`.

@@ -315,6 +315,29 @@ class TestCommitGateDenyMessages:
         _assert_no_parse_artifacts(reason, "commit-gate/unregistered")
         _assert_actionable(reason, "commit-gate/unregistered")
 
+    @pytest.mark.parametrize(("command", "runs"), [("ls", True), ("git commit -m x", False)])
+    def test_an_advisory_never_says_blocked(self, mock_daemon, tmp_path, command, runs):
+        """The same obligation is a block for the commit and advice for the rest."""
+        from datetime import datetime
+        now = datetime.now(timezone.utc).isoformat()  # noqa: UP017
+        mock_daemon.state = {
+            "active": True, "state": "fix_loop", "stall": 0,
+            "unregistered_commits": ["abc1234"], "last_sahjhan_cmd": now,
+            "pattern_analysis_overdue": False, "perspective": "integration",
+            "perspectives_done": 3, "perspectives_total": 13, "last_refresh": now,
+        }
+        output = _run_hook(COMMIT_GATE, {
+            "tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(tmp_path)})
+        reason = _get_pre_tool_reason(output)
+        advice = output.get("hookSpecificOutput", {}).get("additionalContext", "")
+        if runs:
+            assert reason is None
+            assert advice.startswith("PROTOCOL: 1 unregistered commits")
+            assert "BLOCKED" not in advice
+            assert "before the next git commit" in advice
+        else:
+            assert reason.startswith("BLOCKED: 1 unregistered")
+
     def test_stall_message(self, mock_daemon, tmp_path):
         """Stall threshold deny mentions command count and required action."""
         from datetime import datetime

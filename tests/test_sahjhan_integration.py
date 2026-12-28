@@ -794,6 +794,7 @@ _MEASURED_BY_HAND: dict[tuple[str, str], tuple[bool, str]] = {
     ("node", "--permission"): (False, "denies the probe's reads of its own scripts"),
     ("node", "--enable-fips"): (False, "needs an OpenSSL FIPS provider"),
     ("node", "--force-fips"): (False, "needs an OpenSSL FIPS provider"),
+    ("node", "--config-file"): (False, "fails without node.config.json"),
     ("node", "--experimental-default-config-file"): (False, "fails without node.config.json"),
     ("node", "--experimental-config-file"): (False, "reads its value only after ="),
     ("node", "--snapshot-blob"): (True, "opens its word as a snapshot and fails"),
@@ -2341,6 +2342,44 @@ class TestTheStopHookLetsBackgroundAgentsFinish:
         assert output.get("decision") != "block", output
         assert "3 background agents" in output.get("systemMessage", ""), output
 
+    @staticmethod
+    def _go_idle(tmp_path):
+        """Age the cache past the freshness window, as a long agent run does."""
+        from _protocol_cache import read_cache, write_cache
+        cache = read_cache(str(tmp_path))
+        cache["last_sahjhan_cmd"] = "2025-01-01T00:00:00+00:00"
+        write_cache(str(tmp_path), cache)
+
+    def test_an_idle_run_with_agents_says_what_a_fresh_one_does(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "audit")
+        fresh = self._stop(tmp_path, [_background_task()])
+        self._go_idle(tmp_path)
+        assert self._stop(tmp_path, [_background_task()]) == fresh
+        assert "1 background agent" in fresh.get("systemMessage", ""), fresh
+
+    def test_an_idle_run_the_user_ended_lets_the_turn_end_in_silence(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "audit")
+        self._go_idle(tmp_path)
+        (tmp_path / "docs" / "holtz" / ".sahjhan" / "ended-run").write_text("0\n")
+        assert self._stop(tmp_path, []) == {}
+
+    def test_an_idle_run_an_update_ended_says_it_is_over(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "audit")
+        self._go_idle(tmp_path)
+        _create_mock_binary(tmp_path, 'echo "error: config integrity violation" >&2; exit 2')
+        output = self._stop(tmp_path, [])
+        assert "This run is over" in output.get("systemMessage", ""), output
+
+    def test_an_idle_run_is_told_how_to_go_on_and_how_to_end(self, tmp_path, mock_daemon):
+        TestStopHook._setup_active_audit(tmp_path, "audit")
+        self._go_idle(tmp_path)
+        output = self._stop(tmp_path, [])
+        said = output.get("systemMessage", "")
+        assert output.get("decision") != "block", output
+        assert "'audit'" in said and " status`" in said and "holtz-stop" in said, output
+        # The directory holds the live audit.
+        assert ".sahjhan/" not in said, output
+
     def test_an_agent_lets_the_turn_end_on_the_status_cache_fallback(self, tmp_path, mock_daemon):
         sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
         (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
@@ -2373,6 +2412,7 @@ class TestTheStopHookLetsBackgroundAgentsFinish:
         (sahjhan_dir / "daemon-init-pid").write_text(str(os.getpid()))
         (sahjhan_dir / "status-cache.json").write_text(json.dumps({"current_state": "recon"}))
         assert self._stop(tmp_path, []).get("decision") == "block"
+        assert not (tmp_path / "bin").exists(), "a turn end downloaded the engine"
 
     def test_the_block_names_holtz_stop_as_the_escape(self, tmp_path, mock_daemon):
         TestStopHook._setup_active_audit(tmp_path, "recon")

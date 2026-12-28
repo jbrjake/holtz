@@ -13,6 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib  # type: ignore[no-redef]
+
 REPO_ROOT = Path(__file__).parent.parent
 _HOOK = REPO_ROOT / "enforcement" / "hooks" / "quiz_capture.py"
 
@@ -51,8 +56,13 @@ _QUESTION = {
     "a": "B",
     "opts": ["shutil.copy2", "tempfile + os.replace", "open() mode w", "json.dump direct"],
     "source": "src/thing.py::save",
+    "evidence": ["os.replace(tmp, path)"],
     "keywords": ["save", "atomic", "thing"],
 }
+
+
+def _bank(mock_daemon) -> list[dict]:
+    return json.loads(mock_daemon.vault.get("quiz-bank", "[]"))
 
 
 def _bash_event(output: str, cwd: str) -> dict:
@@ -117,18 +127,37 @@ def test_multiple_questions_accumulate(tmp_path, mock_daemon):
     assert len(stored) == 2
 
 
-def test_finalize_records_quiz_bank_generated(tmp_path, mock_daemon):
-    _target_source(tmp_path)
-    # Stage one, then finalize.
-    marker = "QUIZ-QUESTION: " + json.dumps(_QUESTION, separators=(",", ":"))
-    _run(_bash_event(marker, str(tmp_path)), str(tmp_path))
-    _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
-    generated = [
-        e for e in mock_daemon.recorded_events
+def _generated(mock_daemon) -> list[dict]:
+    return [
+        e["fields"] for e in mock_daemon.recorded_events
         if e.get("event_type") == "quiz_bank_generated"
     ]
-    assert len(generated) == 1
-    assert generated[0]["fields"]["question_count"] == "1"
+
+
+def test_finalize_records_quiz_bank_generated(tmp_path, mock_daemon):
+    config = tomllib.loads((REPO_ROOT / "enforcement" / "protocol.toml").read_text())
+    mock_daemon.vault["quiz-bank"] = json.dumps([
+        {**_QUESTION, "lens": lens, "checked": True}
+        for lens in config["sets"]["perspective"]["values"] for _ in range(5)
+    ]).encode()
+    _, out = _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
+    assert "finalized" not in out, out
+    assert [g["question_count"] for g in _generated(mock_daemon)] == ["65"]
+
+
+def test_finalize_is_refused_until_every_question_is_checked(tmp_path, mock_daemon):
+    _target_source(tmp_path)
+    marker = "QUIZ-QUESTION: " + json.dumps({**_QUESTION, "checked": True})
+    _run(_bash_event(marker, str(tmp_path)), str(tmp_path))
+    _, out = _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
+    assert "NOT finalized. 1 questions have not been through the blind check" in out
+    assert _generated(mock_daemon) == []
+
+
+def test_finalize_says_so_when_the_daemon_will_not_answer(tmp_path, mock_daemon):
+    mock_daemon.refuse_boundary = "settings_missing"
+    _, out = _run(_bash_event("QUIZ-BANK-FINALIZE:", str(tmp_path)), str(tmp_path))
+    assert "NOT finalized." in out and "More questions" not in out, out
 
 
 def test_stale_question_is_dropped(tmp_path, mock_daemon):
@@ -138,6 +167,26 @@ def test_stale_question_is_dropped(tmp_path, mock_daemon):
     code, _ = _run(_bash_event(marker, str(tmp_path)), str(tmp_path))
     assert code == 0
     assert "quiz-bank" not in mock_daemon.vault
+
+
+def test_an_answer_the_source_never_spells_is_staged(tmp_path, mock_daemon):
+    """Asking for a behaviour is what makes a question hard to guess. 1 in 20 of
+    the questions no blind reader could answer had its answer in the source."""
+    _target_source(tmp_path)
+    behaviour = {**_QUESTION, "q": "What is left behind when os.replace raises?", "a": "C",
+                 "opts": ["nothing", "a truncated target", "the temporary file", "a .bak copy"]}
+    _run(_bash_event("QUIZ-QUESTION: " + json.dumps(behaviour), str(tmp_path)), str(tmp_path))
+    assert [q["q"] for q in _bank(mock_daemon)] == [behaviour["q"]]
+
+
+def test_a_question_without_its_evidence_is_refused_by_name(tmp_path, mock_daemon):
+    _target_source(tmp_path)
+    for evidence in (["os.rename(tmp, path)"], ["os.replace(tmp, path)", "os.fsync(fd) here"], [], None):
+        _, out = _run(_bash_event(
+            "QUIZ-QUESTION: " + json.dumps({**_QUESTION, "evidence": evidence}), str(tmp_path),
+        ), str(tmp_path))
+        assert "NOT staged" in out and "src/thing.py::save" in out, (evidence, out)
+    assert _bank(mock_daemon) == []
 
 
 def test_non_bash_event_is_noop(tmp_path, mock_daemon):

@@ -11,15 +11,15 @@ from urllib.request import urlopen
 
 # ── Pinned version and integrity checksums ──
 
-SAHJHAN_VERSION = "0.29.0"
+SAHJHAN_VERSION = "0.29.2"
 _RELEASE_BASE = "https://github.com/jbrjake/sahjhan/releases/download"
 _BOOTSTRAP_COOLDOWN = 3600  # seconds before retrying after failure
 
 SAHJHAN_CHECKSUMS: dict[str, str] = {
-    "aarch64-apple-darwin": "782e9dd00759bdeb709e3cfc0461b19d14221586a9ea90dc431598b0b0aae51c",
-    "x86_64-apple-darwin": "5e053a275043a7b94944a5f2d39f3675baf0c71e3f71a6c945a1adad7cd8495f",
-    "x86_64-unknown-linux-gnu": "ceaf3fc1971df362fa2f0f5a6cfd80d69828b01a3e5658d522b214e2a9e5a714",
-    "aarch64-unknown-linux-gnu": "10b03609e89b04f6b1613f0b79be8dff4a553cf986f3a4deff91a00cb060f0b9",
+    "aarch64-apple-darwin": "3db2f97cbd3947d1c22481c1468ad06d54c2354342f90fb3fe0eee441d89eb74",
+    "x86_64-apple-darwin": "48a45398071c073146222d437c66fe9331a04d62ae79564bdad8a21bc0af66e1",
+    "x86_64-unknown-linux-gnu": "44bbd8734115029c297ab664515342cfcaa5b1ae027655daecada3b72f971d09",
+    "aarch64-unknown-linux-gnu": "de5ca9070db1303ece5d2d7354d33bd0b8f8a6038dae677d8c9c1f4cb3ec7081",
 }
 
 # ── Platform resolution ──

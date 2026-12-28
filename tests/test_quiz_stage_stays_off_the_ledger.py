@@ -48,6 +48,8 @@ RECON_DOC = REPO_ROOT / "skills" / "holtz" / "references" / "phase-recon.md"
 QUESTION = "Which value does frobnicate return qbank-question-7c1e"
 OPTIONS = ("qbank-opt-a-7c1e", "qbank-opt-b-7c1e", "qbank-opt-c-7c1e", "qbank-opt-d-7c1e")
 SOURCE = "pkg/sentinel.py::frobnicate"
+#: Holds an option's text, so its own way into the ledger would be caught too.
+EVIDENCE = 'return "qbank-opt-c-7c1e"'
 KEYWORDS = ("qbank-kw-one-7c1e", "qbank-kw-two-7c1e", "qbank-kw-three-7c1e")
 
 #: Everything a reader of the ledger must not learn. `--answer` is the
@@ -74,6 +76,7 @@ def _taught_staging_command(answer: str = "C") -> str:
         "<opt3>": OPTIONS[2],
         "<opt4>": OPTIONS[3],
         "path/to/file.py::symbol": SOURCE,
+        "<the line of that symbol that decides the answer, copied exactly>": EVIDENCE,
         "<k1>": KEYWORDS[0],
         "<k2>": KEYWORDS[1],
         "<k3>": KEYWORDS[2],

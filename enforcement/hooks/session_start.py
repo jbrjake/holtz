@@ -43,12 +43,14 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
 from _common import (  # noqa: E402
-    _is_process_alive,
-    _read_init_pid,
+    TERMINATED_MESSAGE,
     _write_terminated_marker,
     audit_data_dir,
     exit_ok,
     exit_warn,
+    lost_run_pid,
+    nothing_under_way,
+    project_name,
     read_event,
     record_authed_event,
     resolve_config_dir,
@@ -59,15 +61,6 @@ from _resolve import ensure_sahjhan  # noqa: E402
 # SessionStart `source` values that mean the prior context is gone.
 # `resume` and `fork` are excluded: both carry the transcript forward.
 RESET_SOURCES = frozenset({"clear", "compact", "startup"})
-
-_TERMINATED_MSG = (
-    "AUDIT TERMINATED: daemon died — session key lost. "
-    "The ledger is unwritable. This audit cannot be completed. "
-    "Check /tmp/sahjhan-daemon.log for crash output. "
-    "A new daemon has a new key and cannot resume this ledger. "
-    "Disable the plugin with /plugin to restore tool access; "
-    "to start a new audit, remove docs/holtz/.sahjhan/ first."
-)
 
 _AUTH_FAILURE_MSG = (
     "⛔ ENFORCEMENT FAILURE — STOP IMMEDIATELY\n\n"
@@ -149,7 +142,7 @@ def main() -> None:
 
     try:
         result = subprocess.run(
-            [binary, "--config-dir", config_dir, "status"],
+            [binary, "--config-dir", config_dir, "status", "--no-gates"],
             capture_output=True,
             text=True,
             timeout=5,
@@ -170,7 +163,7 @@ def main() -> None:
         record_authed_event(
             "context_reset",
             {
-                "project": "holtz",
+                "project": project_name(cwd),
                 "run": _run_number(status, data_dir),
                 "auditor": "holtz",
                 "trigger": "session_start",
@@ -179,12 +172,14 @@ def main() -> None:
             cwd=cwd,
         )
     except (OSError, subprocess.TimeoutExpired, RuntimeError):
-        # Don't restart the daemon — a new one has a new key and the old
-        # ledger is sealed. Distinguish death from a live-but-rejecting daemon.
-        init_pid = _read_init_pid(cwd)
-        if init_pid is not None and not _is_process_alive(init_pid):
+        # Don't restart the daemon — the quiz answers it held are gone either
+        # way. Distinguish death from a live-but-rejecting daemon.
+        init_pid = lost_run_pid(cwd)
+        if init_pid is not None:
             _write_terminated_marker(cwd, init_pid, detected_by="session_start")
-            exit_warn(_TERMINATED_MSG, "SessionStart")
+            exit_warn(TERMINATED_MESSAGE, "SessionStart")
+        if nothing_under_way(cwd):
+            exit_ok()  # no run whose gate this event would open
         exit_warn(_AUTH_FAILURE_MSG, "SessionStart")
 
     exit_ok()

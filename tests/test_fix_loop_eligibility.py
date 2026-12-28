@@ -138,6 +138,27 @@ class TestTheEligibilityPredicate:
         assert any(gate.get("query") == ELIGIBILITY_QUERY
                    for gate in _gates("fix_commit"))
 
+    @pytest.mark.parametrize(("item", "said", "unsaid"), [
+        ("1a2b3c4", "no finding is filed under this id", "re-file"),
+        ("BH-009", "no finding is filed under this id", "re-file"),
+        ("BH-001", "only user_reachable findings", "no finding is filed"),
+    ])
+    def test_an_unknown_id_is_refused_as_unknown(self, tmp_path, item, said, unsaid):
+        """A fixer in tqdm run 2 passed a commit hash, was told to re-file the
+        finding, and concluded it was graded wrong."""
+        from seeded_plugin import make_seeded_plugin, seed  # noqa: PLC0415
+
+        root = tmp_path / "project"
+        root.mkdir()
+        config = str(make_seeded_plugin(tmp_path) / "enforcement")
+        board = _Board(str(root), config_dir=config)
+        board.sah(*seed("fix_loop"))
+        board.file("BH-001", "a.py:1", reachability="fault_injected")
+        refused = board.sah("transition", "fix_commit", item, check=False)
+        told = refused.stdout + refused.stderr
+        assert refused.returncode != 0
+        assert said in told and unsaid not in told, told
+
     def test_fix_commit_does_not_gate_on_openness(self):
         """Kept from the theoretical-deferral work, and still load-bearing:
         `fix_commit` is the route a re-graded finding takes back onto the

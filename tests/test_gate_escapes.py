@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -29,9 +28,11 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_DIR = REPO_ROOT / "enforcement"
 DOC = REPO_ROOT / "skills" / "holtz" / "references" / "phase-convergence.md"
 sys.path.insert(0, str(REPO_ROOT / "enforcement" / "hooks"))
+sys.path.insert(0, str(REPO_ROOT / "tests"))
+
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 
 LENS = "security"
 
@@ -39,10 +40,9 @@ pytestmark = pytest.mark.integration
 
 
 def _derived_plugin_root(tmp_path: Path) -> Path:
-    """A plugin root whose `enforcement/` is the real one, `quiz_exhausted`
-    unrestricted — the one change the test needs, and asserted to be one."""
-    root = tmp_path / "plugin"
-    shutil.copytree(CONFIG_DIR, root / "enforcement")
+    """The seeded plugin, `quiz_exhausted` unrestricted — the one change the
+    test needs to a shipped declaration, and asserted to be one."""
+    root = make_seeded_plugin(tmp_path)
     events = root / "enforcement" / "events.toml"
     text = events.read_text(encoding="utf-8")
     start = text.index("[events.quiz_exhausted]\n")
@@ -70,7 +70,7 @@ class _Project:
         self.root.mkdir()
         # `converge` also runs the lint and the suite gate; neither is under
         # test here, and both are cheap to answer without running anything.
-        self.env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.plugin), "HOLTZ_LINT": "true"}
+        self.env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.plugin)}
         self.sah("init")
         self.sah("ledger", "create", "--from", "run", "1", "--activate")
 
@@ -107,8 +107,7 @@ class TestTheQuizGateNamesTheHumanEscape:
 
     def test_the_block_names_it_and_the_taught_command_clears_it(self, tmp_path):
         project = _Project(tmp_path)
-        project.sah("event", "state_transition", "--field", "from=all_perspectives_clean",
-                    "--field", "to=final_sweep", "--field", "command=final_sweep_start")
+        project.sah(*seed("final_sweep"))
         project.sah("event", "quiz_exhausted", "--field", "project=t", "--field", "run=1",
                     "--field", "auditor=holtz", "--field", f"perspective={LENS}")
 

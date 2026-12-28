@@ -5,6 +5,6 @@
     "UserPromptSubmit": ["primer.py"],
     "SessionStart": ["session_start.py"],
     "Stop": ["stop_hook.py"],
-    "SubagentStop": ["lens_quiz.py", "subagent_findings_check.py"]
+    "SubagentStop": ["lens_quiz.py", "quiz_blind_check.py", "subagent_findings_check.py"]
   }
 }

@@ -22,6 +22,15 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def _start_a_run(tmp_path):
+    """Leave `idle`: a dead daemon costs an audit only once a run has begun."""
+    subprocess.run(
+        [SAHJHAN, "--config-dir", CONFIG_DIR, "transition", "run_start"],
+        capture_output=True, text=True, timeout=5, cwd=str(tmp_path),
+        check=True,
+    )
+
+
 def _init_sahjhan(tmp_path):
     """Initialize sahjhan working directory so status commands succeed."""
     subprocess.run(
@@ -58,6 +67,7 @@ class TestPrimerTerminatedAudit:
     def test_no_restart_attempt_on_socket_failure(self, tmp_path):
         """Socket failure does not attempt daemon restart."""
         _init_sahjhan(tmp_path)
+        _start_a_run(tmp_path)
         sahjhan_dir = tmp_path / "docs" / "holtz" / ".sahjhan"
         (sahjhan_dir / "daemon-init-pid").write_text("99999999\n")
 
@@ -192,3 +202,30 @@ class TestPrimerNeverRecordsContextReset:
         assert "ENFORCEMENT FAILURE" not in context, (
             f"a healthy daemon must not report failure. Got: {context!r}"
         )
+
+
+@pytest.mark.hook_e2e
+class TestAfterHoltzStop:
+    """The receipt says the project is the user's again, so no hook objects."""
+
+    @pytest.mark.parametrize(("hook", "event"), [
+        ("primer.py", {"prompt": "hi"}),
+        ("session_start.py", {"source": "startup"}),
+    ])
+    def test_a_run_ended_by_holtz_stop_is_no_failure(self, tmp_path, hook, event):
+        _init_sahjhan(tmp_path)
+        _start_a_run(tmp_path)
+        env = {**os.environ, "HOME": str(tmp_path / "home"),
+               "SAHJHAN_DAEMON_SOCKET": str(tmp_path / "none.sock")}
+        event = {"cwd": str(tmp_path), **event}
+
+        def said() -> str:
+            _, output, _ = run_enforcement_hook(hook, event, cwd=str(tmp_path), env=env)
+            return output.get("hookSpecificOutput", {}).get("additionalContext", "")
+
+        assert "ENFORCEMENT FAILURE" in said(), "the control: a run nobody ended"
+        run_enforcement_hook(
+            "sandbox_control.py", {"cwd": str(tmp_path), "prompt": "holtz-stop"},
+            cwd=str(tmp_path), env=env,
+        )
+        assert said() == ""

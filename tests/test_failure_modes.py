@@ -19,6 +19,7 @@ import os
 import shutil
 import signal
 import socket
+import subprocess
 import tempfile
 import threading
 import time
@@ -371,6 +372,12 @@ class TestDaemonDeathMidSession:
         project_root = real_daemon["project_root"]
         pid = real_daemon["pid"]
         proc = real_daemon["proc"]
+        # A dead daemon costs an audit only once a run has begun.
+        subprocess.run(
+            [real_daemon["binary"], "--config-dir", real_daemon["config_dir"],
+             "transition", "run_start"],
+            cwd=project_root, check=True, capture_output=True,
+        )
 
         os.kill(pid, signal.SIGKILL)
         proc.wait(timeout=5)

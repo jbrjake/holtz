@@ -15,10 +15,12 @@ having.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -60,17 +62,17 @@ def ledger(tmp_path):
         assert result.returncode == 0, f"{args}\n{result.stdout}\n{result.stderr}"
 
     def file_finding(finding_id, description="a finding", severity="HIGH",
-                     location="src/x.py:10"):
+                     location="src/x.py:10", reachability="user_reachable"):
         sah("event", "finding", "--field", f"id={finding_id}",
             "--field", f"severity={severity}", "--field", "category=correctness",
             "--field", f"location={location}", "--field", "perspective=integration",
-            "--field", "predicted_by=none", "--field", "reachability=user_reachable",
+            "--field", f"reachability={reachability}",
             "--field", f"description={description}",
             *_COMMON)
 
-    def resolve(finding_id):
+    def resolve(finding_id, commit_hash="abc1234", *extra):
         sah("event", "finding_resolved", "--field", f"id={finding_id}",
-            "--field", "commit_hash=abc1234", *_COMMON)
+            "--field", f"commit_hash={commit_hash}", *extra, *_COMMON)
 
     def defer(finding_id):
         sah("event", "finding_deferred", "--field", f"id={finding_id}",
@@ -290,6 +292,106 @@ class TestFindingsShow:
         assert "BH-999" in result.stderr
 
 
+class TestFindingsByCause:
+    """RULED (Jon, 2026-12-24): two open findings that trace to the same fix commit
+    go to one fixer, who redesigns that change."""
+
+    def test_two_open_findings_one_fix_caused_are_a_group(self, ledger):
+        file_finding, resolve, _defer, run, _ = ledger
+        file_finding("BH-001")
+        resolve("BH-001", "abc1234")
+        file_finding("BH-002", "the cache is never cleared, caused by abc1234")
+        assert "0 fix commit(s)" in run("by-cause").stdout, "one is a patch"
+        file_finding("BH-003", "and it races on close, caused by abc12345")
+        out = run("by-cause").stdout
+        assert "abc1234 (closed BH-001) caused 2 open findings:" in out
+        assert re.findall(r"^  (B[HJ]-\d{3})", out, re.M) == ["BH-002", "BH-003"]
+        assert "1 fix commit(s) to redesign" in out
+
+    def test_what_does_not_count(self, ledger):
+        """In tqdm run 2, 205 of 461 findings named a fix commit for some reason."""
+        file_finding, resolve, defer, run, _ = ledger
+        file_finding("BH-001")
+        resolve("BH-001", "abc1234")
+        file_finding("BH-002", "broken, caused by abc1234")
+        file_finding("BH-003", "abc1234 did not cover this caller")
+        file_finding("BH-004", "older than the run, caused by fffffff")
+        file_finding("BH-005", "broken, caused by abc1234", reachability="fault_injected")
+        file_finding("BH-006", "broken, caused by abc1234")
+        defer("BH-006")
+        file_finding("BH-007", "broken, caused by abc1234")
+        resolve("BH-007", "def5678")
+        assert "0 fix commit(s)" in run("by-cause").stdout
+
+    def test_a_merge_is_not_a_fix(self, ledger):
+        """A merge stamps whatever HEAD was, which caused nothing."""
+        file_finding, resolve, _defer, run, _ = ledger
+        file_finding("BH-001")
+        file_finding("BH-002", "x, caused by abc1234")
+        file_finding("BH-003", "y, caused by abc1234")
+        resolve("BH-001", "abc1234", "--field", "merged_into=BH-002")
+        assert "0 fix commit(s)" in run("by-cause").stdout
+
+    def test_it_reads_the_phrase_the_format_teaches(self, ledger):
+        file_finding, resolve, _defer, run, _ = ledger
+        references = os.path.join(REPO_ROOT, "skills", "holtz", "references")
+        with open(os.path.join(references, "punchlist-format.md"), encoding="utf-8") as fh:
+            taught = re.search(r"end the `description` with\s+`([^`]+)`", fh.read())
+        assert taught and "<hash>" in taught.group(1), "punchlist-format.md names no cause"
+        phrase = taught.group(1).replace("<hash>", "abc1234")
+        file_finding("BH-001")
+        resolve("BH-001", "abc1234")
+        file_finding("BH-002", f"one {phrase}")
+        file_finding("BH-003", f"two {phrase}")
+        assert "1 fix commit(s)" in run("by-cause").stdout
+        with open(os.path.join(references, "phase-fix-loop.md"), encoding="utf-8") as fh:
+            loop = fh.read()
+        assert loop.index("findings.py by-cause") < loop.index("**Step A — Dispatch")
+
+
+@pytest.mark.integration
+class TestTheHandOver:
+    """Step 10 hands over to lens rotation where the gates stop refusing."""
+
+    def _taught(self):
+        doc = os.path.join(REPO_ROOT, "skills", "holtz", "references", "phase-fix-loop.md")
+        with open(doc, encoding="utf-8") as fh:
+            step = fh.read().split("Hand over to [Step 14]", 1)[1].split("**Step A", 1)[0]
+        return [args.split() for args in re.findall(r"findings\.py (list .*--count)$", step, re.M)]
+
+    def _gate(self, name, root):
+        with open(os.path.join(CONFIG_DIR, "protocol.toml"), "rb") as fh:
+            sql = tomllib.load(fh)["queries"][name]["sql"]
+        out = subprocess.run(
+            [_binary(), "--config-dir", CONFIG_DIR, "query", sql, "--format", "json"],
+            capture_output=True, text=True, cwd=root, timeout=30, check=True,
+        ).stdout
+        answer, = json.loads(out)[0].values()
+        assert answer in ("true", "false"), answer
+        return answer == "true"
+
+    @pytest.mark.parametrize(("board", "hands_over"), [
+        ([("CRITICAL", "user_reachable", False)], False),
+        ([("CRITICAL", "fault_injected", False)], False),
+        ([("HIGH", "user_reachable", False)], False),
+        ([("HIGH", "fault_injected", False)], True),
+        ([("MEDIUM", "user_reachable", False), ("LOW", "user_reachable", False)], True),
+        ([("CRITICAL", "user_reachable", True), ("HIGH", "user_reachable", True)], True),
+    ])
+    def test_the_taught_counts_agree_with_the_gates(self, ledger, tmp_path, board, hands_over):
+        file_finding, resolve, _, run, _ = ledger
+        for number, (severity, reachability, closed) in enumerate(board, start=1):
+            file_finding(f"BH-{number:03d}", severity=severity, reachability=reachability)
+            if closed:
+                resolve(f"BH-{number:03d}")
+        taught = self._taught()
+        assert len(taught) == 2
+        assert ([run(*args).stdout.strip() for args in taught] == ["0", "0"]) is hands_over
+        gates = [self._gate(name, tmp_path)
+                 for name in ("all_critical_resolved", "all_user_reachable_high_closed")]
+        assert all(gates) is hands_over
+
+
 class TestAuditedFiles:
     """Recon decides which files are cold from the ledger, not from a render.
 
@@ -351,6 +453,29 @@ class TestAuditedFiles:
         result = run("audited-files")
         assert result.returncode == 0, result.stderr
         assert self._paths(result.stdout) == {"src/old.py", "src/new.py"}
+
+    def test_a_hotspot_is_a_file_two_runs_named(self, ledger, tmp_path):
+        """Runs are told apart by their ledgers: `run` is typed, and here it is always 1."""
+        file_finding, _, _, run, _ = ledger
+
+        def next_run(n):
+            subprocess.run(
+                [_binary(), "--config-dir", CONFIG_DIR, "ledger", "create",
+                 "--from", "run", n, "--activate"],
+                capture_output=True, text=True, cwd=str(tmp_path), timeout=30, check=True)
+
+        file_finding("BH-001", "once", location="src/once.py:1")
+        file_finding("BH-002", "once more", location="src/once.py:9")
+        file_finding("BH-003", "b", location="src/b.py:1,src/worst.py:2")
+        next_run("2")
+        file_finding("BH-001", "b again", location="src/b.py:4")
+        file_finding("BH-002", "worst", location="src/worst.py:4")
+        next_run("3")
+        file_finding("BH-001", "worst", location="src/worst.py:5")
+
+        result = run("audited-files", "--min-runs", "2")
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == ["3  src/worst.py", "2  src/b.py"]
 
     def test_a_project_with_no_ledger_reports_nothing(self, tmp_path):
         """First run: no ledger anywhere, so every file is cold. An empty

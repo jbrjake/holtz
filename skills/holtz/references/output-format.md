@@ -43,41 +43,19 @@ When a bug is confirmed, emit a visually prominent callout:
 ```
   ██ BUG CONFIRMED: {ID} ({SEVERITY}, {category})
   ██ {one-line description}
-  ██ Predicted by: Prediction {N} ({confidence}) — {basis}
 ```
 
-The `Predicted by` line is only included when the finding matches a prediction. Example:
+Example:
 
 ```
   ██ BUG CONFIRMED: BH-004 (MEDIUM, bug/logic)
   ██ parse_brief field extraction leaks across fields on empty values
-  ██ Predicted by: Prediction 1 (HIGH) — regex-newline-leak pattern library
 ```
 
 For non-bug findings (test-quality, doc-drift, design), use a lighter callout:
 
 ```
   ▸ FINDING: {ID} ({SEVERITY}, {category}) — {one-line description}
-```
-
-## Prediction Scorecard
-
-After the audit phases (Steps 6-8), before the merge, show prediction results:
-
-```
-  Predictions: {confirmed}/{total} confirmed
-    ✓ P{N} ({confidence})  {target}  → {punchlist ID}
-    ✗ P{N} ({confidence})  {target}  → {reason not confirmed}
-```
-
-Example:
-```
-  Predictions: 2/5 confirmed
-    ✓ P1 (HIGH)  regex-newline-leak in parse_brief:53     → BH-004
-    ✗ P2 (MED)   CRLF in header regex                     → not a bug
-    ✓ P3 (MED)   code-fence-unaware in parse_brief        → BH-005
-    ✗ P4 (HIGH)  README counts stale                      → counts correct
-    ✗ P5 (LOW)   hook coverage artifact                   → not a real gap
 ```
 
 ## Merge Summary
@@ -117,7 +95,7 @@ At convergence (after convergence_check.py returns exit 0):
 ═══════════════════════════════════════════════════════════════════════════
   CONVERGED
 
-  {N} findings ({breakdown by severity}) — all resolved
+  {N} findings ({breakdown by severity}) — {resolved} resolved, {deferred} deferred, {open} open
   {tests} tests passing | {linter status} | {type checker status} | {coverage}%
   {N} commits: {short hashes}
 

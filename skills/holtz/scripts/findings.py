@@ -5,6 +5,7 @@
     findings.py list --all       every finding, with status
     findings.py list --severity CRITICAL HIGH
     findings.py show BH-001      one finding's full record
+    findings.py by-cause         fix commits that caused two or more open findings
     findings.py audited-files    every file any run's findings have named
 
 The punchlist is a rendered *view*; this reads the thing it is a view of, so
@@ -134,8 +135,8 @@ def _paths_in(location: str) -> list[str]:
     return paths
 
 
-def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
-    """Every file path any finding, in any run of this project, has named.
+def _audited_files(binary: str, config_dir: str, cwd: str) -> dict[str, set[str]]:
+    """Every file path any finding, in any run of this project, has named, with the ledgers they are in.
 
     Status is deliberately not consulted: a resolved finding is proof the file
     was audited just as much as an open one, and it is the *converged* run —
@@ -143,7 +144,7 @@ def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
     """
     result = subprocess.run(
         [binary, "--config-dir", config_dir, "query", "--glob", LEDGER_GLOB,
-         "SELECT DISTINCT location FROM events WHERE type='finding'",
+         "SELECT DISTINCT _source, location FROM events WHERE type='finding'",
          "--format", "jsonl"],
         capture_output=True, text=True, cwd=cwd, timeout=120,
     )
@@ -151,11 +152,11 @@ def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
         if "no files matched pattern" in result.stderr:
             # A project with no ledger has audited nothing. That is the answer,
             # not an error: it is the first run, and every file is cold.
-            return []
+            return {}
         print(f"ERROR: sahjhan query failed: {result.stderr.strip()}", file=sys.stderr)
         sys.exit(1)
 
-    paths: set[str] = set()
+    paths: dict[str, set[str]] = {}
     for line in result.stdout.splitlines():
         line = line.strip()
         if not line:
@@ -164,8 +165,40 @@ def _audited_files(binary: str, config_dir: str, cwd: str) -> list[str]:
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        paths.update(_paths_in(str(row.get("location", ""))))
-    return sorted(paths)
+        for path in _paths_in(str(row.get("location", ""))):
+            paths.setdefault(path, set()).add(str(row.get("_source", "")))
+    return paths
+
+
+#: How a filing names the fix that introduced its defect: `punchlist-format.md`.
+_CAUSED_BY = re.compile(r"\bcaused by `?([0-9a-f]{7,40})\b", re.IGNORECASE)
+
+
+def _by_cause(
+    findings: list[dict], resolutions: list[dict]
+) -> list[tuple[str, list[str], list[dict]]]:
+    """``(commit, ids it closed, findings it caused)`` for each fix to redesign.
+
+    A fix is one of this run's: a commit that closed a finding. It is listed when
+    two or more open findings say it caused them, and only `user_reachable` ones
+    count, because `fix_commit` refuses the rest. A description that mentions a
+    commit for another reason does not count either.
+    """
+    closed: dict[str, list[str]] = {}
+    for event in resolutions:
+        if _field(event, "merged_into") in ("", "None", "NULL"):
+            closed.setdefault(_field(event, "commit_hash"), []).append(_field(event, "id"))
+    closed.pop("", None)
+
+    caused: dict[str, list[dict]] = {}
+    for finding in findings:
+        if finding["status"] != "OPEN" or finding["reachability"] != "user_reachable":
+            continue
+        named = {h.lower() for h in _CAUSED_BY.findall(finding["description"])}
+        for commit in closed:
+            if any(commit.startswith(h) or h.startswith(commit) for h in named):
+                caused.setdefault(commit, []).append(finding)
+    return [(commit, closed[commit], group) for commit, group in caused.items() if len(group) > 1]
 
 
 def _one_line(finding: dict, width: int = 90) -> str:
@@ -205,8 +238,14 @@ def main() -> None:
     show = sub.add_parser("show", help="one finding's full record")
     show.add_argument("finding_id")
 
-    sub.add_parser("audited-files",
-                   help="every file any run's findings have named, one per line")
+    sub.add_parser("by-cause",
+                   help="fix commits that caused two or more open findings")
+
+    audited = sub.add_parser("audited-files",
+                             help="every file any run's findings have named, one per line")
+    audited.add_argument("--min-runs", type=int, default=0, metavar="N",
+                         help="only those findings of N or more runs name, most runs first, "
+                              "each after its number of runs")
 
     args = parser.parse_args()
 
@@ -221,8 +260,10 @@ def main() -> None:
         sys.exit(1)
 
     if args.command == "audited-files":
-        for path in _audited_files(binary, config_dir, cwd):
-            print(path)
+        named = _audited_files(binary, config_dir, cwd)
+        for path in sorted(named, key=lambda p: (-len(named[p]) if args.min_runs else 0, p)):
+            if len(named[path]) >= args.min_runs:
+                print(f"{len(named[path])}  {path}" if args.min_runs else path)
         return
 
     findings = _collect(binary, config_dir, cwd)
@@ -236,6 +277,15 @@ def main() -> None:
                 return
         print(f"ERROR: no finding {args.finding_id}", file=sys.stderr)
         sys.exit(1)
+
+    if args.command == "by-cause":
+        groups = _by_cause(findings, _query(binary, config_dir, cwd, "finding_resolved"))
+        for commit, ids, group in groups:
+            print(f"{commit} (closed {', '.join(ids)}) caused {len(group)} open findings:")
+            for finding in group:
+                print(f"  {_one_line(finding)}")
+        print(f"\n{len(groups)} fix commit(s) to redesign")
+        return
 
     if not args.all:
         findings = [f for f in findings if f["status"] == "OPEN"]

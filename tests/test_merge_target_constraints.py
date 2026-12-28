@@ -33,8 +33,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.integration]
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 def _refused(result) -> bool:

@@ -47,18 +47,68 @@ exit_stop_warn: Callable[[str], NoReturn] = _mod.exit_stop_warn
 exit_stop_block: Callable[[str], NoReturn] = _mod.exit_stop_block
 mask_fenced_blocks: Callable[[str], str] = _mod.mask_fenced_blocks
 
-# Two sets because "allowed to stop [the turn]" ≠ "safe to kill daemon".
+# Two sets because "allowed to stop [the turn]" ≠ "no run needs the daemon".
 # awaiting_clear allows stop (the turn is done) but the daemon must
 # survive — it holds the HMAC session key for the resuming session.
 # When adding states, decide: does the audit resume after this? If yes,
 # put it in STOP_ALLOWED only. If the audit is over, put it in both.
-# Shared by stop_hook.py (stop gating + daemon cleanup) and
-# _sahjhan_bootstrap.py (graduated `sahjhan daemon stop` policy, #57).
+# DAEMON_CLEANUP says the agent may run `sahjhan daemon stop`
+# (_sahjhan_bootstrap.py, #57) and that a dead daemon cost no run
+# (`nothing_under_way`). Whether a hook should stop a live one is
+# `daemon_is_done`, which asks more than the state.
 # awaiting_human (#69): a reversible pause so the agent can yield to answer a
 # user question mid-audit. Stop is allowed, but — like awaiting_clear — the
 # daemon must survive so `sahjhan transition resume` continues the run.
 STOP_ALLOWED_STATES = {"idle", "finalized", "awaiting_clear", "awaiting_human", ""}
 DAEMON_CLEANUP_STATES = {"idle", "finalized", ""}
+
+#: How sahjhan refuses a ledger whose config is not the one it was sealed to.
+#: Every command but `query` and `ledger create` exits 2 with it.
+SEAL_BROKEN = "config integrity violation"
+
+#: Set by a hook in the environment of a `sahjhan status` that evaluates gates.
+#: The lint gate runs a command the agent recorded, and a hook is outside the
+#: agent's sandbox, so `run_lint.py` fails when this is set and runs nothing.
+IN_HOOK = "HOLTZ_IN_HOOK"
+
+
+#: The two ways a run ends unfinished. A run is sealed to the config it was made
+#: under, and resealing needs the session key, which no hook hands out. The quiz
+#: bank lives only in the daemon's memory and is writable only in recon, and a
+#: lens completes only on a quiz posed from it.
+ENDED_BY_UPDATE = (
+    "holtz's enforcement config has changed since it was created, as an update "
+    "to holtz does, so sahjhan refuses it"
+)
+ENDED_WITH_DAEMON = (
+    "its daemon is gone, and with it the lens quiz answers only the daemon held"
+)
+
+#: Said by every hook that finds the daemon dead with a run under way.
+TERMINATED_MESSAGE = (
+    "AUDIT TERMINATED: the daemon died during the run, and the lens quiz "
+    "answers only it held are gone, so this run is over. "
+    "Check /tmp/sahjhan-daemon.log for crash output. "
+    "The user types `holtz-start` to arm for the next audit, or `holtz-stop` "
+    "to end here. Tools work again after either."
+)
+
+#: The words `sandbox_control.py` acts on, each a whole prompt.
+ARM_WORD = "holtz-start"
+DISARM_WORD = "holtz-stop"
+
+
+def run_is_over(state: str, config_dir: str, why: str) -> str:
+    """What to say about a run that ended unfinished, and the way on."""
+    return (
+        f"This run is over. It stopped in state '{state}', and {why}. Its "
+        "ledger stays in "
+        "docs/holtz/runs/. To audit again, archive its documents as SKILL.md's "
+        "resume list says, then start the next run: "
+        f"`sahjhan --config-dir {config_dir} ledger create --from run N "
+        f"--activate`, then `sahjhan --config-dir {config_dir} transition "
+        "run_start`."
+    )
 
 
 def _enforcement_root() -> str:
@@ -223,7 +273,17 @@ def exit_enforcement_error(
         # would otherwise wave through exactly the situation it exists for.
         if boundary:
             exit_boundary_missing(boundary, hook_type)
-        if is_enforcement_fresh(cache):
+        # A run refused for its config has no rules left to run. A finished one
+        # had nothing to hold this call for; an unfinished one is over, and
+        # the engine's own message offers only a reseal, so add the way on.
+        finished = False
+        if SEAL_BROKEN in reason:
+            state = read_status_cache_state(cwd)
+            finished = state in DAEMON_CLEANUP_STATES
+            reason += "\n\n" + run_is_over(
+                state or "unknown", resolve_config_dir(cwd)[0], ENDED_BY_UPDATE,
+            )
+        if is_enforcement_fresh(cache) and not finished:
             if hook_type == "PreToolUse":
                 exit_block(f"ENFORCEMENT DEGRADED: {reason}")
             else:
@@ -349,6 +409,52 @@ def project_anchor(cwd: str) -> str:
         current = parent
 
 
+def project_name(cwd: str) -> str:
+    """The audited project's name: its folder's, from anywhere inside it.
+
+    A linked worktree has a folder name of its own, and a subdirectory another.
+    """
+    return os.path.basename(project_anchor(cwd)) or "project"
+
+
+def _working_tree(path: str) -> str | None:
+    """The repository checkout that holds the directory ``path``, if any."""
+    current = os.path.realpath(path)
+    while not os.path.exists(os.path.join(current, ".git")):
+        parent = os.path.dirname(current)
+        if parent == current:
+            return None
+        current = parent
+    return current
+
+
+def source_path(path: str, place: str, cwd: str) -> str | None:
+    """``path`` from the top of its project, or None when writing it owes no
+    failing test: it is under ``docs/``, or in no checkout of the project the
+    session at ``cwd`` is working on. ``place`` is the directory a relative
+    ``path`` is read from.
+
+    The checkout the file is in decides, not the directory the session sits
+    in. ``src/a.py`` is ``src/a.py`` from ``tests/`` and from a linked
+    worktree, and the TDD gate's ``tests/**`` is matched against that name. A
+    clone of the project somewhere else is another project.
+    """
+    resolved = os.path.realpath(os.path.join(place, path))
+    session = _working_tree(cwd)
+    tree = _working_tree(os.path.dirname(resolved))
+    if session is None:
+        roots = [os.path.realpath(cwd)]
+    elif tree is not None and project_anchor(tree) == project_anchor(session):
+        roots = [tree]
+    else:
+        roots = [session, project_anchor(session)]
+    for root in roots:
+        rel = os.path.relpath(resolved, root)
+        if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+            return None if rel.split(os.sep, 1)[0] == "docs" else rel
+    return None
+
+
 def audit_data_dir(cwd: str) -> str:
     """Where this project's audit state lives, from anywhere inside it.
 
@@ -364,6 +470,26 @@ def audit_data_dir(cwd: str) -> str:
     The socket was already anchored (D40). The probe next to it was not.
     """
     return os.path.join(project_anchor(cwd), "docs", "holtz", ".sahjhan")
+
+
+def read_status_cache_state(cwd: str) -> str | None:
+    """The active run's state, read from sahjhan's status-cache.json.
+
+    Sahjhan writes this file after every init and transition (since v0.8.0).
+    It is what a hook has left when the engine or the daemon will not answer:
+    the daemon is alive but the enforcement cache is unreachable (sahjhan
+    #26), or the engine refuses the run. None when the file is unreadable.
+    """
+    cache_path = os.path.join(audit_data_dir(cwd), "status-cache.json")
+    try:
+        with open(cache_path, encoding="utf-8") as f:
+            data = json.load(f)
+        # Sahjhan's status-cache.json writes the protocol state under
+        # ``current_state``. Older docs/tests assumed a bare ``state`` key;
+        # keep that as a fallback in case the on-disk layout evolves.
+        return data.get("current_state") or data.get("state") or ""
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def audit_active(cwd: str) -> bool:
@@ -615,6 +741,82 @@ def _is_process_alive(pid: int) -> bool:
         return True  # EPERM → process exists, we just can't signal it
     except (OSError, ProcessLookupError):
         return False
+
+
+def nothing_under_way(cwd: str) -> bool:
+    """Whether there is neither a live daemon nor a run that needs one.
+
+    An audit is `idle` until `run_start` and has nothing left to record once it
+    is `finalized` or the user has ended it, so a daemon that is gone then took
+    nothing with it. A state that cannot be read counts as a run under way.
+    """
+    pid = _read_init_pid(cwd)
+    if pid is not None and _is_process_alive(pid):
+        return False
+    return read_status_cache_state(cwd) in DAEMON_CLEANUP_STATES or run_was_ended(cwd)
+
+
+def get_run_number(cwd: str) -> str:
+    """Current run number from the sahjhan active-ledger marker ('0' if none)."""
+    active_file = os.path.join(audit_data_dir(cwd), "active-ledger")
+    try:
+        with open(active_file, encoding="utf-8") as f:
+            return f.read().strip().replace("run-", "") or "0"
+    except OSError:
+        return "0"
+
+
+def end_run(cwd: str) -> bool:
+    """Record that the run under way is over. False when there is none.
+
+    The user's two words end a run: `holtz-stop` stops its daemon, and
+    `holtz-start` replaces one that died. The ledger still says `recon` or
+    `fix_loop`, so the hooks need telling. The record names the run, so it
+    lapses when `ledger create --activate` makes the next one.
+    """
+    state = read_status_cache_state(cwd)
+    if state is None or state in DAEMON_CLEANUP_STATES or run_was_ended(cwd):
+        return False
+    with open(os.path.join(audit_data_dir(cwd), "ended-run"), "w", encoding="utf-8") as f:
+        f.write(get_run_number(cwd) + "\n")
+    return True
+
+
+def run_was_ended(cwd: str) -> bool:
+    """Whether the active run is the one ``end_run`` recorded."""
+    try:
+        with open(os.path.join(audit_data_dir(cwd), "ended-run"), encoding="utf-8") as f:
+            return f.read().strip() == get_run_number(cwd)
+    except OSError:
+        return False
+
+
+def lost_run_pid(cwd: str) -> int | None:
+    """The PID of a daemon that died holding a run's session key, or None."""
+    pid = _read_init_pid(cwd)
+    if pid is None or _is_process_alive(pid) or nothing_under_way(cwd):
+        return None
+    return pid
+
+
+def daemon_is_done(cwd: str, state: str) -> bool:
+    """Whether the daemon served a run that is now finished, so may be stopped.
+
+    The state alone does not say. No transition enters `idle`, so an idle
+    audit is one the user armed and has not started. And a daemon started after
+    the run finished is armed for the next audit. sahjhan writes
+    status-cache.json on `init` and on each transition, so its time is when the
+    run finished; `holtz-start` writes `daemon-init-pid` when it arms.
+    """
+    if state != "finalized":
+        return False
+    data_dir = audit_data_dir(cwd)
+    try:
+        armed = os.path.getmtime(os.path.join(data_dir, "daemon-init-pid"))
+        finished = os.path.getmtime(os.path.join(data_dir, "status-cache.json"))
+    except OSError:
+        return True
+    return armed <= finished
 
 
 def _write_terminated_marker(

@@ -112,6 +112,24 @@ class TestModuleOf:
         assert hb.module_of("   ") is None
         assert hb.module_of(":88") is None
 
+    @pytest.mark.parametrize("location,module", [
+        ("tqdm/_monitor.py:38-39 (atexit.register(self.exit)); tqdm/std.py:12", "tqdm"),
+        ("tests/tests_tqdm.py:1111-1118,1709-1721,1347,1365;tests/conftest.py:11-15", "tests"),
+        ("`tests/a.py:39` and `lib/b.py:51`", "tests"),
+        ("enforcement/hooks/", "enforcement/hooks"),
+        ("Makefile", "."),
+    ])
+    def test_a_prose_location_is_the_directory_of_its_first_file(self, location, module):
+        """The first two are BH-073's and an atexit finding's, from tqdm run 2,
+        where the module names were the text up to the last slash."""
+        assert hb.module_of(location) == module
+
+    @pytest.mark.parametrize("location", [
+        "Project root (missing `.github/workflows/` or equivalent)", "every test file",
+    ])
+    def test_text_that_names_no_file_has_no_module(self, location):
+        assert hb.module_of(location) is None
+
 
 # ── The board ────────────────────────────────────────────────────────────────
 
@@ -168,7 +186,7 @@ class _Board:
         self.sah("event", "finding", "--field", f"id={finding_id}",
                  "--field", f"severity={severity}", "--field", "category=bug/logic",
                  "--field", f"location={location}", "--field", f"perspective={perspective}",
-                 "--field", "predicted_by=none", "--field", f"reachability={reachability}",
+                 "--field", f"reachability={reachability}",
                  "--field", "description=x", *_COMMON)
 
     def resolve(self, finding_id, commit_hash="abc1234"):

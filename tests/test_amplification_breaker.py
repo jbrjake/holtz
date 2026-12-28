@@ -10,6 +10,9 @@ nothing in the protocol measured that. This is the thing that notices:
 evaluated at each pattern round, tripping when `A > 1.0` for three
 *consecutive* rounds.
 
+Once rounds stop, `/clear` windows take their place, and it trips when three in a
+row each filed more than they closed.
+
 The block lands on `pattern_done` — the edge that returns to `fix_loop` — so a
 tripped breaker stops the next fix being dispatched rather than firing between
 a verified fix and its own commit. Its escape is one
@@ -36,10 +39,9 @@ import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(REPO_ROOT, "enforcement")
-HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
-SCRIPTS_DIR = os.path.join(REPO_ROOT, "enforcement", "scripts")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
+from seeded_plugin import seed  # noqa: E402
 from test_pattern_round import BRIEF, _entry, _write  # noqa: E402
 
 pytestmark = [pytest.mark.slow, pytest.mark.integration]
@@ -74,7 +76,7 @@ def _named_query(name: str) -> str:
 class _Run:
     """A ledger in the fix loop, driven the way the skill files drive one."""
 
-    def __init__(self, real_daemon, run_number: int = 1):
+    def __init__(self, seeded_daemon, run_number: int = 1):
         """``run_number`` picks the ledger, so one daemon can hold two runs.
 
         V5 needs a diverging run and a converging run compared *in one test* —
@@ -83,8 +85,8 @@ class _Run:
         yields one daemon, so the second arm gets its own ledger here rather
         than its own daemon.
         """
-        self.d = real_daemon
-        self.root = real_daemon["project_root"]
+        self.d = seeded_daemon
+        self.root = seeded_daemon["project_root"]
         subprocess.run(["git", "init", "-q", self.root], check=True, capture_output=True)
         # A real run always has a HEAD: `fix_commit` and `merge_finding` both
         # stamp `commit_hash` from `git rev-parse --short=7 HEAD`, which exits
@@ -94,8 +96,7 @@ class _Run:
                      ["commit", "-q", "--allow-empty", "-m", "root"]):
             subprocess.run(["git", "-C", self.root, *args], check=True, capture_output=True)
         self.sah("ledger", "create", "--from", "run", str(run_number), "--activate")
-        self.sah("event", "state_transition", "--field", "from=merge_done",
-                 "--field", "to=fix_loop", "--field", "command=fix_loop_start")
+        self.enter("fix_loop")
         self._pat = 0
         # The pattern brief is a file in a shared project root, so two runs
         # writing PAT-001 over each other would have the second arm's rounds
@@ -118,13 +119,17 @@ class _Run:
             assert result.returncode == 0, f"{args}\n{result.stdout}\n{result.stderr}"
         return result
 
+    def enter(self, state):
+        """Put the run in ``state`` through a seed, past the gates on the way."""
+        self.sah(*seed(state))
+
     def file(self, finding_id, severity="HIGH", pattern_id=None,
              reachability="user_reachable", perspective="component"):
         attribution = ["--field", f"pattern_id={pattern_id}"] if pattern_id else []
         self.sah("event", "finding", "--field", f"id={finding_id}",
                  "--field", f"severity={severity}", "--field", "category=bug",
                  "--field", "location=a.py:1", "--field", f"perspective={perspective}",
-                 "--field", "predicted_by=none", "--field", f"reachability={reachability}",
+                 "--field", f"reachability={reachability}",
                  "--field", "description=x",
                  *attribution, *_COMMON)
 
@@ -151,7 +156,7 @@ class _Run:
         _write(self.root, BRIEF, "# Brief\n\n" + "".join(
             _entry(pat_id, 1) for pat_id in pat_ids))
 
-        script = os.path.join(SCRIPTS_DIR, "pattern_round.py")
+        script = os.path.join(self.d["scripts_dir"], "pattern_round.py")
         command = f"python3 {script} --record --siblings-found 0"
         env = {**os.environ, "SAHJHAN_DAEMON_SOCKET": self.d["sock_path"]}
         record = subprocess.run(
@@ -160,7 +165,7 @@ class _Run:
         )
         assert record.returncode == 0, f"{record.stdout}\n{record.stderr}"
         courier = subprocess.run(
-            [sys.executable, os.path.join(HOOKS_DIR, "pattern_courier.py")],
+            [sys.executable, os.path.join(self.d["hooks_dir"], "pattern_courier.py")],
             input=json.dumps({
                 "tool_name": "Bash",
                 "tool_input": {"command": command},
@@ -180,7 +185,7 @@ class _Run:
         restricted event. Defaults to sweeping whatever is open, which is what
         `--show` would tell the agent.
         """
-        script = os.path.join(SCRIPTS_DIR, "stale_sweep.py")
+        script = os.path.join(self.d["scripts_dir"], "stale_sweep.py")
         if not present and not retired:
             present = json.loads(self.sah(
                 "query",
@@ -203,7 +208,7 @@ class _Run:
         )
         assert record.returncode == 0, f"{record.stdout}\n{record.stderr}"
         courier = subprocess.run(
-            [sys.executable, os.path.join(HOOKS_DIR, "stale_sweep_courier.py")],
+            [sys.executable, os.path.join(self.d["hooks_dir"], "stale_sweep_courier.py")],
             input=json.dumps({
                 "tool_name": "Bash",
                 "tool_input": {"command": command},
@@ -223,8 +228,7 @@ class _Run:
         return self.answer("amplification_diverging") == "true"
 
     def enter_pattern_analysis(self):
-        self.sah("event", "state_transition", "--field", "from=fix_loop",
-                 "--field", "to=pattern_analysis", "--field", "command=pattern_check")
+        self.enter("pattern_analysis")
 
     def merge(self, finding_id, into, check=True):
         return self.sah("transition", "merge_finding", finding_id, into, check=check)
@@ -248,8 +252,8 @@ class _Run:
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 class TestTheMeasurement:
@@ -335,8 +339,7 @@ class TestTheMeasurement:
             run.file(f"BH-{n}02")
             run.resolve(f"BH-{n}01")
             run.round()
-        run.sah("event", "state_transition", "--field", "from=perspective_clean",
-                "--field", "to=fix_loop", "--field", "command=lens_rotate")
+        run.enter("fix_loop")
         run.file("BH-301")
         run.file("BH-302")
         run.resolve("BH-301")
@@ -345,6 +348,123 @@ class TestTheMeasurement:
         assert run.diverging(), (
             "a re-entry to fix_loop reset the measurement window"
         )
+
+
+class TestClearWindowsTakeOverWhenRoundsStop:
+    """RULED (Jon, 2026-12-24): once pattern rounds stop, the breaker compares what
+    was filed with what was closed in each `/clear` window.
+
+    In tqdm run 2 nine windows in a row filed 156 and closed 78, after round 8, and
+    the breaker read `false` throughout.
+    """
+
+    #: Those nine, as (filed, closed), a third the size.
+    RUN_2 = [(7, 2), (5, 2), (8, 3), (4, 4), (4, 2), (6, 4), (4, 2), (6, 2), (7, 5)]
+
+    @pytest.fixture
+    def after(self, run):
+        """A run whose rounds stopped at the eighth, with a backlog to close."""
+        self.ids = iter(range(100, 1000))
+        self.open: list[str] = []
+        self._work(run, 12, 0)
+        for finding in self.open:
+            run.resolve(finding)
+        self.open.clear()
+        for _ in range(8):
+            run.round()
+        self._clear(run)
+        assert not run.diverging()
+        return run
+
+    def _work(self, run, filed: int, closed: int) -> None:
+        for _ in range(filed):
+            self.open.append(f"BH-{next(self.ids)}")
+            run.file(self.open[-1], severity="LOW")
+        for _ in range(closed):
+            run.resolve(self.open.pop(0))
+
+    @staticmethod
+    def _clear(run) -> None:
+        run.enter("awaiting_clear")
+        run.enter("fix_loop")
+
+    def test_run_2s_nine_windows_trip_it_after_round_eight(self, after):
+        read = []
+        for filed, closed in [*self.RUN_2, (1, 6)]:
+            self._work(after, filed, closed)
+            read.append(after.diverging())
+            self._clear(after)
+        # The fourth of these files as many as it closes, so the streak restarts.
+        assert read == [False, False, True, False, False, False, True, True, True, False]
+
+    def test_the_boundary_blocks_and_the_batch_clears_it(self, after):
+        for _ in range(3):
+            self._work(after, 2, 1)
+            self._clear(after)
+        assert after.diverging()
+        out = after.gate_check("iteration_boundary")
+        assert any("✗" in ln and "defer batch --severity low,medium" in ln
+                   for ln in out.splitlines()), out
+
+        def converge() -> str:
+            after.enter("final_sweep")
+            lines = [ln.strip() for ln in after.gate_check("converge").splitlines()
+                     if "amplification_diverging" in ln]
+            assert len(lines) == 1, lines
+            return lines[0]
+
+        refused = converge()
+        assert refused.startswith("✗") and "run `sweep_dirty`" in refused, refused
+        after.sah("transition", "sweep_dirty")
+        assert after.defer_batch().returncode == 0
+        assert not after.diverging(), "this window has retired more than it filed"
+        assert converge().startswith("✓")
+
+    def test_clearing_into_an_empty_window_does_not_end_a_streak(self, after):
+        for _ in range(3):
+            self._work(after, 2, 1)
+            self._clear(after)
+            self._clear(after)
+        assert after.diverging()
+
+    def test_a_correction_is_not_a_filing(self, after):
+        for old in ("BH-100", "BH-101", "BH-102"):
+            self._work(after, 1, 1)
+            after.file(old, severity="MEDIUM")  # filed in the first window
+            self._clear(after)
+        assert not after.diverging()
+
+    def test_while_rounds_run_the_windows_do_not_count(self, run):
+        self.ids, self.open = iter(range(100, 1000)), []
+        self._work(run, 12, 12)
+        for _ in range(7):
+            run.round()
+        for _ in range(3):
+            self._clear(run)
+            self._work(run, 2, 1)
+        assert not run.diverging(), "the last three rounds did not diverge"
+
+    def test_two_rounds_that_find_nothing_hand_over_too(self, run):
+        self.ids, self.open = iter(range(100, 1000)), []
+        self._work(run, 12, 12)
+        for _ in range(3):
+            run.round(["PAT-001"])
+        for _ in range(3):
+            self._clear(run)
+            self._work(run, 2, 1)
+        assert run.diverging()
+
+    def test_a_streak_of_rounds_does_not_outlive_the_rounds(self, run):
+        """Its last answer would stand for good, and `converge` waits on it."""
+        self.ids, self.open = iter(range(100, 1000)), []
+        for n in range(8):
+            self._work(run, 2, 1)
+            if n == 6:
+                assert run.diverging(), "six rounds of it, by rounds"
+            run.round()
+        self._clear(run)
+        self._work(run, 0, 1)
+        assert not run.diverging()
 
 
 class TestTheBlock:
@@ -738,7 +858,7 @@ class TestTheBreakerMeasuresWhatItsTitleSays:
             run.defer(f"{prefix}-{n}02")
             run.round()
 
-    def test_a_converging_run_and_a_diverging_run_read_differently(self, real_daemon):
+    def test_a_converging_run_and_a_diverging_run_read_differently(self, seeded_daemon):
         """Both drives in one test, so the comparison is the assertion.
 
         Two separate tests each asserting one value can both pass while the
@@ -749,11 +869,11 @@ class TestTheBreakerMeasuresWhatItsTitleSays:
         # constrains a finding id to `^B[HJ]-\d{3}$`, so those are the only two
         # available. They land in separate ledgers, so reuse would be safe —
         # distinct ids just make a failure readable.
-        diverging_run = _Run(real_daemon, run_number=1)
+        diverging_run = _Run(seeded_daemon, run_number=1)
         self._diverging(diverging_run, "BH")
         diverged = diverging_run.diverging()
 
-        converging_run = _Run(real_daemon, run_number=2)
+        converging_run = _Run(seeded_daemon, run_number=2)
         self._converging(converging_run, "BJ")
         converged = converging_run.diverging()
 

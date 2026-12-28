@@ -17,7 +17,10 @@ gates = [
     { type = "ledger_has_event", event = "justine_dispatched", min_count = 1, intent = "Justine must be dispatched for parallel audit — dispatch her, then record `sahjhan event justine_dispatched`" },
     { type = "ledger_has_event", event = "snapshot", min_count = 1, intent = "pre-audit edge count snapshot needed for comparison — record it with `sahjhan event snapshot` (key=pre_audit_edge_count)" },
     { type = "ledger_lacks_event", event = "finding", filter = { phase = "audit" }, intent = "no audit-phase findings should exist before recon is complete — file recon-time findings with `sahjhan event recon_finding`; an audit-phase finding already on this ledger cannot be withdrawn, so stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },
-    { type = "ledger_has_event", event = "quiz_bank_generated", min_count = 1, intent = "lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later" },
+    { type = "ledger_has_event", event = "quiz_bank_generated", min_count = 1, intent = "lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, dispatch the holtz:quiz-blind-reader agent, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later" },
+    # Here and not on a later gate: an event recorded after recon does not count,
+    # so one no gate can use has to be found while it can still be corrected.
+    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py" --can-run', timeout = 70, evidence = "toolchain_recorded", intent = "the gates need a lint command and an interpreter that run here — record them with `sahjhan event toolchain_recorded` (lint=none if the project has no linter)" },
 ]
 
 # ── Audit ──
@@ -128,7 +131,7 @@ gates = [
 #
 # The suite command itself (and why it is `-x --ff` and never `--lf`) now lives
 # in exactly one place: `DEFAULT_PYTEST` in verify_suite.py. Only its
-# interpreter varies — an in-tree venv, or `$HOLTZ_PYTHON` — decided there too.
+# interpreter varies — an in-tree venv, or the one recon recorded — decided there too.
 [[transitions]]
 from = "fix_loop"
 to = "fix_loop"
@@ -140,8 +143,13 @@ gates = [
     # does not gate events (D30). Its escapes had to exist first, one per
     # grade: `fault_injected` is closed by Step 15's hardening batch, and a
     # `theoretical` auto-deferral now clears `all_critical_resolved`. A probe
-    # that establishes a path re-files the finding and this gate opens.
-    { type = "query", query = "item_is_user_reachable", expect = "true", intent = "only user_reachable findings are fix-loop eligible — harden a fault_injected one with Step 15's batch, or re-file it with a path a probe established" },
+    # that establishes a path re-files a `fault_injected` finding and this gate
+    # opens. A deferred one is filed again under a new id.
+    # First, because an id nobody filed fails every gate below as well, and each
+    # of those says what is wrong with a finding.
+    { type = "query", query = "item_filed", expect = "true", intent = "no finding is filed under this id — pass the finding's own id, such as BH-012, not a commit hash" },
+    { type = "query", query = "item_is_user_reachable", expect = "true", intent = "only user_reachable findings are fix-loop eligible — harden a fault_injected one with Step 15's batch, or re-file it if a probe established a path; a theoretical one is deferred, so file that defect as a new finding" },
+    { type = "query", query = "item_has_failing_test", expect = "true", intent = "this finding needs a failing test of its own — record it with `sahjhan event test_failed_before_fix`, naming this finding_id, alone on its Bash line" },
     # `anchor = "caller"` on both tree-reading gates (sahjhan >= 0.25.0).
     #
     # The orchestrator's path is unchanged and this is a no-op for it: it runs
@@ -160,8 +168,8 @@ gates = [
     # a separate issue (#48): #46's ask covered gates only.
     { type = "command_succeeds", cmd = "git log -1 --format=%B | grep -q '{{item_id}}'", anchor = "caller", intent = "commit must reference the punchlist item — amend it so the message names the finding id (`git commit --amend`)" },
     { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/verify_suite.py" --check --scope affected', anchor = "caller", timeout = 60, evidence = "suite_green", intent = "test suite must pass after fix — record it with `verify_suite.py --record --scope affected`" },
-    { type = "ledger_has_event_since", event = "blast_radius", since = "last_transition", intent = "blast radius must be checked after each fix — `sahjhan event blast_radius`" },
-    { type = "ledger_has_event_since", event = "hardening_complete", since = "last_transition", intent = "edge cases must be hardened after each fix — `sahjhan event hardening_complete`" },
+    { type = "query", query = "item_has_blast_radius", expect = "true", intent = "this finding needs its own blast radius check since its last `fix_start` — record it with `sahjhan event blast_radius`, naming this finding_id" },
+    { type = "query", query = "item_has_hardening_complete", expect = "true", intent = "this finding's edge cases must be hardened since its last `fix_start` — record it with `sahjhan event hardening_complete`, naming this finding_id" },
     { type = "query", sql = "SELECT count(*) < 15 FROM events WHERE type='state_transition' AND command='fix_commit' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE type='state_transition' AND command='iteration_boundary'), 0)", expect = "true", intent = "circuit breaker: max 15 fixes per iteration (scoped since the last iteration_boundary /clear, so the cap resets each context reset instead of capping the whole run) — this iteration is spent: end it with `iteration_boundary`, whose own refusal names anything it still needs first, then have the user `/clear`" },
 ]
 # fix_commit AUTO-EMITS finding_resolved (sahjhan >= 0.18.0). Recording the
@@ -247,7 +255,7 @@ to = "fix_loop"
 command = "defer_cant_reproduce"
 args = ["item_id"]
 gates = [
-    { type = "query", sql = "SELECT count(*) >= 1 FROM events WHERE type='finding' AND id='{{item_id}}'", expect = "true", intent = "finding must exist — name a filed id, or file it first with `sahjhan event finding`" },
+    { type = "query", query = "item_filed", expect = "true", intent = "finding must exist — name a filed id, or file it first with `sahjhan event finding`" },
     { type = "query", query = "item_open", expect = "true" },
     { type = "ledger_has_event_since", event = "fix_start", since = "last_transition", intent = "must have started working on this item — `sahjhan event fix_start` for it first" },
     { type = "command_succeeds", cmd = "test -f docs/holtz/investigations/{{item_id}}.md && test -s docs/holtz/investigations/{{item_id}}.md", intent = "reproduction attempts must be documented in the investigation file, `docs/holtz/investigations/<id>.md`" },
@@ -264,6 +272,24 @@ gates = [
 # otherwise. The gate evaluates before the emit, so this cannot satisfy itself.
 emits = [
     { event = "finding_deferred", fields = { id = "{{item_id}}", reason = "cant_reproduce", evidence_path = "docs/holtz/investigations/{{item_id}}.md", project = "{{project}}", run = "{{run}}", auditor = "{{auditor}}", phase = "fix_loop", step = "10" } },
+]
+
+# The same edge from where the one stale sweep runs, which is after every lens is
+# complete and before the final sweep. Without it the sweep could find a finding
+# not reproducible and have no way to retire it.
+[[transitions]]
+from = "all_perspectives_clean"
+to = "all_perspectives_clean"
+command = "defer_cant_reproduce"
+args = ["item_id"]
+gates = [
+    { type = "query", query = "item_filed", expect = "true", intent = "finding must exist — name a filed id, or file it first with `sahjhan event finding`" },
+    { type = "query", query = "item_open", expect = "true" },
+    { type = "ledger_has_event_since", event = "fix_start", since = "last_transition", intent = "must have started working on this item — `sahjhan event fix_start` for it first" },
+    { type = "command_succeeds", cmd = "test -f docs/holtz/investigations/{{item_id}}.md && test -s docs/holtz/investigations/{{item_id}}.md", intent = "reproduction attempts must be documented in the investigation file, `docs/holtz/investigations/<id>.md`" },
+]
+emits = [
+    { event = "finding_deferred", fields = { id = "{{item_id}}", reason = "cant_reproduce", evidence_path = "docs/holtz/investigations/{{item_id}}.md", project = "{{project}}", run = "{{run}}", auditor = "{{auditor}}", phase = "convergence", step = "15" } },
 ]
 
 # ── Deferral: LOW severity ──
@@ -359,7 +385,7 @@ gates = [
     #
     # The escape is reachable from here without new edges: `defer_low` and
     # `defer_medium` are both declared `fix_loop -> fix_loop`.
-    { type = "any_of", intent = "amplification: more findings filed than resolved for 3 consecutive rounds — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
+    { type = "any_of", intent = "amplification: more findings filed than retired for 3 consecutive rounds, or for 3 /clear windows once rounds have stopped — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
         { type = "query", query = "amplification_diverging", expect = "false" },
         { type = "all_of", gates = [
             { type = "query", query = "open_low_count", expect = "0" },
@@ -428,11 +454,11 @@ gates = [
     # #82: the predicate itself now lives in protocol.toml [queries], shared
     # with iteration_boundary's block and the commit gate's. See that comment.
     # Blocked either because fewer than 3 findings have been resolved since the
-    # last round, or because the last two rounds added no pattern and the
-    # obligation has lapsed. The second case has no escape to print and needs
+    # last round, or because the obligation has lapsed: eight rounds have run, or
+    # the last two added no pattern. A lapse has no escape to print and needs
     # none: a round is still available without this transition — Step 11's
     # usual path stays in `fix_loop` and records with `pattern_round.py`.
-    { type = "query", query = "pattern_analysis_overdue", expect = "true", intent = "pattern analysis needs 3+ findings resolved since the last one, and is no longer owed once two consecutive rounds added no pattern — it is not owed yet: keep working findings with `fix_commit`" },
+    { type = "query", query = "pattern_analysis_overdue", expect = "true", intent = "pattern analysis needs 3+ findings resolved since the last one, and is no longer owed after eight rounds or once two consecutive rounds added no pattern — it is not owed: keep working findings with `fix_commit`" },
 ]
 
 [[transitions]]
@@ -456,7 +482,7 @@ gates = [
     # escape cannot clear it is #77's deadlock. Spending a budget cannot be
     # refused. `medium_deferral_budget` is reused with the opposite expectation
     # rather than restated, so the cap and this cannot disagree.
-    { type = "any_of", intent = "amplification: more findings filed than resolved for 3 consecutive rounds — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
+    { type = "any_of", intent = "amplification: more findings filed than retired for 3 consecutive rounds, or for 3 /clear windows once rounds have stopped — run `sahjhan defer batch --severity low,medium` to clear every open LOW and spend the MEDIUM budget", gates = [
         { type = "query", query = "amplification_diverging", expect = "false" },
         { type = "all_of", gates = [
             { type = "query", query = "open_low_count", expect = "0" },
@@ -535,10 +561,9 @@ gates = [
     # Same named query as `pattern_check`'s gate with the opposite expectation,
     # so the escape this prints is ready exactly when this blocks (#82).
     { type = "query", query = "pattern_analysis_overdue", expect = "false", intent = "pattern analysis required after 3+ fixes — run pattern_check before completing the perspective" },
-    { type = "query", sql = "SELECT count(*) >= 2 FROM events WHERE type='iteration_complete' AND perspective='{{current_perspective}}'", expect = "true", intent = "two clean iterations required for stability — record each with `sahjhan event iteration_complete`" },
-    { type = "min_elapsed", event = "iteration_complete", seconds = 120, intent = "prevent rapid-fire gaming of iteration count — wait 120 s after the last iteration_complete" },
+    { type = "query", query = "lens_swept_clean_twice", expect = "true", intent = "two sweeps of this lens are required, each with a clean iteration recorded after it — start a sweep with `sahjhan event lens_sweep_started`, and record `sahjhan event iteration_complete` once no CRITICAL and no user_reachable HIGH is open under this lens" },
     { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/verify_suite.py" --check --scope full', timeout = 60, evidence = "suite_green", intent = "tests must pass — record the full suite with `verify_suite.py --record --scope full`" },
-    { type = "command_succeeds", cmd = "${HOLTZ_LINT:-ruff check .}", timeout = 30, intent = "no lint violations — run `ruff check .` (or $HOLTZ_LINT) and fix what it reports" },
+    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py"', timeout = 70, evidence = "toolchain_recorded", intent = "no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports" },
     { type = "no_violations", intent = "no unresolved protocol violations — a violation is permanent, so this run cannot pass here; stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },
     { type = "query", sql = "SELECT count(*) >= 1 FROM events WHERE type='quiz_answered' AND pass='true' AND perspective='{{current_perspective}}'", expect = "true", intent = "lens quiz must be passed — re-run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses and grades the quiz" },
     { type = "query", sql = "SELECT count(*) >= 1 FROM events WHERE type='quiz_posed' AND perspective='{{current_perspective}}'", expect = "true", intent = "quiz must be posed by enforcement hook before completion — run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses the quiz" },
@@ -568,7 +593,9 @@ gates = [
 from = "all_perspectives_clean"
 to = "final_sweep"
 command = "final_sweep_start"
-gates = []
+gates = [
+    { type = "query", query = "stale_sweep_before_final", expect = "true", intent = "one stale sweep of the open findings is owed before the final sweep — triage every one and record it with `stale_sweep.py --record --present <ids> --retired <ids>`" },
+]
 
 [[transitions]]
 from = "final_sweep"
@@ -577,7 +604,7 @@ command = "converge"
 gates = [
     { type = "set_covered", set = "perspective", event = "set_member_complete", field = "member", intent = "all lenses must be complete — complete each remaining one with `set complete perspective`" },
     { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/verify_suite.py" --check --scope full', timeout = 60, evidence = "suite_green", intent = "tests must pass — record the full suite with `verify_suite.py --record --scope full`" },
-    { type = "command_succeeds", cmd = "${HOLTZ_LINT:-ruff check .}", timeout = 30, intent = "no lint violations — run `ruff check .` (or $HOLTZ_LINT) and fix what it reports" },
+    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py"', timeout = 70, evidence = "toolchain_recorded", intent = "no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports" },
     # P0.1's convergence redefinition (D4), replacing `all_findings_closed`.
     # The audited run's open count rose 124 -> 273 and fell exactly once, so
     # "every finding closed" was unreachable and the run could not terminate;
@@ -602,7 +629,7 @@ gates = [
     # before the resweep and `transition converge` in `phase-convergence.md`.
     { type = "query", query = "no_open_fault_injected", expect = "true", intent = "every fault_injected finding must be hardened or deferred — run Step 15's `hardening_batch.py --record --module <dir>`, one commit per module" },
     { type = "query", query = "all_user_reachable_high_closed", expect = "true", intent = "every user-reachable HIGH must be resolved or deferred — run `sweep_dirty` and work them" },
-    { type = "query", query = "amplification_diverging", expect = "false", intent = "the run is still filing faster than it retires over the last 3 rounds — run `sweep_dirty`, then `sahjhan defer batch --severity low,medium` and work a round, so the next round retires more than it files" },
+    { type = "query", query = "amplification_diverging", expect = "false", intent = "the run is still filing faster than it retires, over the last 3 rounds or, once rounds have stopped, the last 3 /clear windows — run `sweep_dirty`, then `sahjhan defer batch --severity low,medium`, and fix findings until this round or window has retired more than it filed" },
     { type = "query", query = "deferral_record_complete", expect = "true", intent = "every deferral must name a finding this run filed — file it with `sahjhan event finding`, or re-file under the id the deferral means" },
     { type = "no_violations", intent = "no unresolved protocol violations — a violation is permanent, so this run cannot pass here; stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },
     { type = "query", query = "quiz_exhaustions_resolved", expect = "true", intent = "no unresolved quiz exhaustions — only the user can accept an exhausted lens: ask them to run `! sahjhan event quiz_exhausted_resolved` as phase-convergence.md shows, or to start a fresh run" },
@@ -619,6 +646,10 @@ from = "final_sweep_clean"
 to = "converged"
 command = "confirm_convergence"
 gates = []
+# SUMMARY.md renders on this event (renders.toml).
+emits = [
+    { event = "run_converged", fields = { project = "{{project}}", run = "{{run}}", auditor = "{{auditor}}" } },
+]
 
 [[transitions]]
 from = "converged"
@@ -627,5 +658,5 @@ command = "finalize"
 gates = [
     { type = "ledger_has_event", event = "baseline_updated", intent = "architecture baseline must be updated — `sahjhan event baseline_updated`" },
     { type = "ledger_has_event", event = "living_punchlist_updated", intent = "living punchlist must be updated — `sahjhan event living_punchlist_updated`" },
-    { type = "ledger_has_event", event = "pattern_contribution_complete", intent = "pattern contribution must be completed or skipped — `sahjhan event pattern_contribution_complete` with its outcome" },
+    { type = "ledger_has_event", event = "pattern_contribution_complete", intent = "new patterns must be staged, or found not to exist — `sahjhan event pattern_contribution_complete` with outcome `staged` or `no_new_patterns`" },
 ]

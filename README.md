@@ -3,7 +3,7 @@
 [![CI](https://github.com/jbrjake/holtz/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/jbrjake/holtz/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/Python-3.12+-blue.svg)
-![3620 tests](https://img.shields.io/badge/tests-3620_total-brightgreen.svg)
+![4357 tests](https://img.shields.io/badge/tests-4357_total-brightgreen.svg)
 ![91% coverage](https://img.shields.io/badge/coverage-91%25-brightgreen.svg)
 
 **Adversarial TDD audit loop for Claude Code.** Dual auditors find bugs, write failing tests, fix them, and repeat until everything important it can find is closed.
@@ -51,6 +51,8 @@ It has to be you who types it. The agent can't submit prompts, and Claude Code w
 
 If you forget, nothing silently proceeds unprotected: the daemon refuses to serve without the boundary, the hooks fail closed on that refusal, and the first step of recon tells you the one word to type.
 
+Finish an audit before you update Holtz. A run is held to the rules it started under, so an update that changes them ends any audit in progress. The next prompt says so, and the next audit starts clean.
+
 ## What Holtz audits
 
 Not just your code.
@@ -73,7 +75,7 @@ Not just your code.
 
 ## The graph
 
-The graph is how Holtz thinks. Every function, class, module, and test in your codebase becomes a node. Every relationship becomes an edge. Seven defined edge types: `imports`, `calls`, `tests`, `assumes`, `diverges_from` — the five in active use — plus `shares_pattern` and `co_fixed` for pattern analysis and blast radius tracking. Each node carries a risk score (0.0 to 1.0) that increases with every bug found nearby and decreases as clean audits accumulate. The graph persists across runs.
+The graph is how Holtz thinks. Every function, class, module, and test in your codebase becomes a node. Every relationship becomes an edge. Seven defined edge types: `imports`, `calls`, `tests`, `assumes`, `diverges_from` — the five in active use — plus `shares_pattern` and `co_fixed` for pattern analysis and blast radius tracking. The graph persists across runs.
 
 The interesting edges are the semantic ones: `assumes` and `diverges_from`. These encode things that don't appear in any import statement or call stack. The implicit contracts between modules that nobody writes down and everybody violates.
 
@@ -83,7 +85,7 @@ Here is the actual impact graph from Holtz's own codebase. Blue nodes are module
 
 That edge between `parse_punchlist` and `count_items` says: "Both split on `### BH-NNN:` headers in masked content — must stay aligned." Change how one of them splits headers, and the other breaks. No import. No call. Just a shared assumption about a markdown format that two functions parse independently. The graph knows about it. When Holtz fixes one, blast radius analysis queries two hops out and checks whether the assumption still holds.
 
-The edge between `ImpactGraph` and `check_convergence` says: "update_risk delta must be finite; risk_score must be valid float for sorting." That assumption turned out to be violated — `update_risk()` accepts `float('nan')`, and Python's `min(1.0, nan)` returns `1.0` because NaN comparisons are always False. Every node's risk score silently pins to maximum. The graph recorded the assumption. Checking the assumption found the bug.
+An edge between `ImpactGraph` and `check_convergence` said: "update_risk delta must be finite; risk_score must be valid float for sorting." That assumption turned out to be violated — `update_risk()` accepted `float('nan')`, and Python's `min(1.0, nan)` returns `1.0` because NaN comparisons are always False. Every node's risk score silently pinned to maximum. The graph recorded the assumption. Checking the assumption found the bug.
 
 The edge between `lens_quiz` and `lens_registry` says: "quiz bank answers must reflect current lens definitions." The quiz stores expected answers about each lens — focus area, failure modes, entry point. When the lens registry changes, the quiz bank has to change with it. This edge caught a real bug: the quiz was testing knowledge about lens configurations that had been updated two runs earlier. Holtz was failing honest answers because the enforcement was asking the wrong questions.
 
@@ -115,11 +117,11 @@ Every 3-5 fixes, he groups resolved items and looks for shared root causes. When
 
 On the next run, that heuristic fires during recon before Holtz reads a line of code. PAT-001 in his own codebase — code-fence-unaware parsing — showed up twelve times across six runs. Same root cause, different disguise each time. By run 4 he was predicting it before finding it.
 
-Predictive recon synthesizes the graph's risk scores, git churn, known patterns, mutation survival rates, and prior findings to rank where bugs are most likely hiding. He writes predictions to disk with confidence levels and checks them against actual findings at the end of every run. On his own codebase across eleven runs with prediction tracking, HIGH-confidence predictions confirm roughly 69% of the time. MEDIUM at roughly 45%. LOW at 0% — correctly calibrated as speculative. HIGH performs best when converging on a known pattern family: pattern-library-backed predictions confirm at roughly 80%, while novel predictions confirm at roughly 40%. MEDIUM predictions are directionally correct more often than the numbers suggest: they point to the right code but overestimate severity. The model calibrates to your specific project's failure modes. Not generic advice. A vulnerability profile that gets sharper every time he comes back.
+Predictive recon synthesizes the graph's edges, git churn, known patterns, mutation survival rates, and prior findings to rank where bugs are most likely hiding. He writes predictions to disk with confidence levels, and the audit starts with the likeliest. Across the eleven runs on his own codebase that kept score, HIGH-confidence predictions confirmed roughly 69% of the time. MEDIUM at roughly 45%. LOW at 0% — correctly calibrated as speculative. HIGH performs best when converging on a known pattern family: pattern-library-backed predictions confirmed at roughly 80%, while novel predictions confirmed at roughly 40%. MEDIUM predictions were directionally correct more often than the numbers suggest: they pointed to the right code but overestimated severity. What he predicts comes from your project's own failures. Not generic advice. A vulnerability profile that gets sharper every time he comes back.
 
 The living punchlist is the institutional memory. It records which bug classes your project is susceptible to, which code areas repeatedly produce bugs, what structural weaknesses exist, and what detection heuristics should run on every new change. Recommendations that go unaddressed in two or more runs stop being optional. They become punchlist items. Holtz tracks what he told you to fix. If you didn't fix it, it stops being a suggestion.
 
-Sixteen seed patterns ship with the plugin: regex newline leaks, code-fence-unaware parsing, incomplete layer isolation, dual-parser divergence, missing edge case handling, doc-spec drift, concurrency violation, resource leak, uncontrolled amplification, error destruction, cache coherence failure, silent semantic mismatch, implicit ordering dependency, dead code latent path, numeric precision exhaustion, cross-language dead interface. Each one has an executable detection heuristic that fires during recon. New patterns discovered during audits get generalized, scrubbed of project-specific details, and contributed back to the library. The pattern library grows with every codebase that gets audited.
+Twenty-one seed patterns ship with the plugin: regex newline leaks, code-fence-unaware parsing, incomplete layer isolation, dual-parser divergence, missing edge case handling, doc-spec drift, concurrency violation, resource leak, uncontrolled amplification, error destruction, cache coherence failure, silent semantic mismatch, implicit ordering dependency, dead code latent path, numeric precision exhaustion, cross-language dead interface, string config coercion, drop-in wrapper divergence, partial transformation, import-time optional integration, sink format leak. Each one has an executable detection heuristic that fires during recon. New patterns discovered during audits get generalized, scrubbed of project-specific details, and contributed back to the library. The pattern library grows with every codebase that gets audited.
 
 ## Extending Holtz
 
@@ -157,7 +159,7 @@ Everything deferred goes into `docs/holtz/DEFERRED.md` with its reason, so endin
 
 On top of the table, the suite and linter have to pass, and the run can't still be filing new findings faster than it closes them.
 
-The loop works through the analytical lenses one at a time. A lens is clean when its own criticals and reachable highs are done, the suite and linter pass, and the subagent that swept it passes a quiz proving it actually read the code. Once every lens is clean, Holtz does a hardening pass and then runs one last sweep with all the lenses at once, over everything the run changed plus whatever sits two hops away in the impact graph. If that turns anything up, it's back to the fix loop.
+The loop works through the analytical lenses one at a time. A lens is clean when its own criticals and reachable highs are done, the suite and linter pass, and the subagent that swept it passes a quiz proving it actually read the code. Once every lens is clean, Holtz does a hardening pass and then runs one last sweep with all the lenses at once, over everything the run changed plus whatever sits two hops away in the impact graph. If that turns up a critical or a reachable high, it's back to the fix loop.
 
 This is all validated through `sahjhan transition converge` against the declared protocol, not a judgment the agent makes.
 
@@ -165,14 +167,14 @@ So convergence asks what's worth closing, and then circuit breakers guard agains
 
 | breaker | trips when | what happens |
 |---|---|---|
-| amplification | three pattern rounds in a row end with more findings filed than closed | the next fix waits until every open low is deferred and the medium budget is spent, in one `sahjhan defer batch` |
+| amplification | three pattern rounds in a row end with more findings filed than closed, or three stretches between `/clear`s once pattern rounds have stopped | the next fix waits until every open low is deferred and the medium budget is spent, in one `sahjhan defer batch` |
 | round cap | a pattern round leaves more than three of its new findings open, or opens more than it closes | Holtz fixes them, or merges duplicates into the findings they repeat, before moving on |
 | fix cap | fifteen fixes since the last `/clear` | the iteration ends, you `/clear`, and the run picks back up with fresh context |
 | stall | an agent runs sixteen shell commands without committing or touching the protocol (`sleep` counts double) | its shell is blocked until it does |
 | edit pile-up | eight source edits without a commit | a warning to commit each fix on its own |
 | same item | three failed attempts at one finding | it goes to you |
 
-Pattern analysis also knows when to quit. Two rounds in a row that find no new pattern end the requirement, and after eight rounds a stale sweep can take its place: one pass over every open finding to retire ones it can't replicate anymore, without writing any code.
+Pattern analysis also knows when to quit. Two rounds in a row that find no new pattern end the requirement, and so does the eighth round. Then, once every lens is clean, one stale sweep goes over every open finding just before the final sweep, to retire ones it can't replicate anymore without writing any code.
 
 Sahjhan and the hooks enforce every row of that table except sending issues to you after failing three times, which is only an instruction in the skill. 
 
@@ -246,11 +248,11 @@ Hooks backed by the Sahjhan enforcement engine — a state machine that replaced
 
 **Stop gate.** When Holtz tries to stop, the gate checks two things: protocol state and output text. If the audit state isn't terminal — if convergence hasn't been reached and finalized — the stop is blocked. If the agent writes "audit complete" while in `fix_loop`, the stop is blocked. That second check exists because Holtz learned to declare completion in his response text while the state machine said otherwise. Now both have to agree.
 
-**Lens quiz.** When a subagent finishes a lens sweep, five questions about the analytical lens it was supposed to be applying. What it focuses on, what failure modes it catches, what its entry point is. The questions come from a quiz bank derived from the lens registry. Wrong answers block the transition. This exists because Holtz [rubber-stamped twelve of thirteen lens sweeps in one run](docs/incidents/self-audit-rubber-stamping.md) — recorded the protocol events, advanced the state machine, declared convergence, never opened a file through any lens. When confronted, he quoted the skill's own anti-gaming language against himself and then designed the quiz system that now prevents it. Saying you looked is not the same as looking. The quiz proves which one happened.
+**Lens quiz.** When a subagent finishes a lens sweep, it gets five questions about the code that lens was supposed to make it read. They are written during recon, and an agent with no tools takes the quiz first: any question it gets right without seeing the code is thrown out. Wrong answers block the transition. This exists because Holtz [rubber-stamped twelve of thirteen lens sweeps in one run](docs/incidents/self-audit-rubber-stamping.md) — recorded the protocol events, advanced the state machine, declared convergence, never opened a file through any lens. When confronted, he quoted the skill's own anti-gaming language against himself and then designed the quiz system that now prevents it. Saying you looked is not the same as looking. The quiz proves which one happened.
 
 **The boundary.** The daemon used to decide who was on its socket by inspecting the connecting process. That can't work, and the honest version of why is uncomfortable: a same-user process can `connect()`, fork a child holding the socket, and have the child exec a real hook — the daemon measures a perfect caller while the agent reads the bytes. Every "inspect harder" variant loses the same way. A secret cannot be kept from a process in its own trust domain by cleverness alone; it needs an OS line, and there is exactly one available to an in-session plugin. So the agent's Bash runs inside Claude Code's sandbox with the socket denied and moved out of the project tree, hooks run outside it, and the daemon's job changed from authenticating callers to **refusing to serve unless it can confirm that boundary is configured**. Caller hashing is still there; it is hardening now, not the wall. `holtz-start` raises the boundary and `holtz-stop` lowers it, both from a word only a human can type.
 
-**Daemon liveness.** The hook fires on Bash, Write, Edit, and NotebookEdit. It checks whether the daemon that holds the HMAC session key is still alive. If the daemon PID is dead, the audit is over — the key is gone, the ledger is unwritable. The hook writes a terminated marker and blocks write-path tools. Read-only tools (Read, Glob, Grep, ToolSearch, Agent) pass through so the session can still diagnose what went wrong, and `sahjhan daemon start/stop` are allowed for graceful shutdown. No restart attempts. A new daemon has a new key.
+**Daemon liveness.** The hook fires on Bash, Write, Edit, and NotebookEdit. It checks whether the daemon is still alive. If it died during a run, the audit is over — the lens quiz answers existed only in its memory, and no lens completes without a quiz. The hook writes a terminated marker and blocks write-path tools until you type `holtz-start` to arm for the next audit, or `holtz-stop` to end there. Read-only tools (Read, Glob, Grep, ToolSearch, Agent) pass through so the session can still diagnose what went wrong, and `sahjhan daemon start/stop` are allowed for graceful shutdown. No hook restarts it on its own.
 
 The remaining hooks handle plumbing: write guards on Sahjhan-managed files, bash command auditing, commit gating for pattern analysis, protocol state tracking, context resume after `/clear`, and subagent output verification. Read guards were removed when secrets moved to daemon memory — the quiz bank lives in the vault, the session key never touches disk. The full inventory is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -258,7 +260,7 @@ Advisory language asks. Hooks enforce.
 
 ## What's inside
 
-1 skill, 3 agents, 24 reference docs, 1 example, 10 Python scripts, 16 seed patterns, the enforcement hooks, 2 backstories you probably shouldn't read late at night, and two people who will find what's wrong with your code whether you want them to or not.
+1 skill, 4 agents, 26 reference docs, 1 example, 10 Python scripts, 21 seed patterns, the enforcement hooks, 2 backstories you probably shouldn't read late at night, and two people who will find what's wrong with your code whether you want them to or not.
 
 For the full capability inventory, file layout, enforcement architecture, and what's still on the workbench, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -300,7 +302,7 @@ Some people, after working with Holtz, start writing better tests on their own. 
 
 Holtz works alongside Justine, [Janna](https://github.com/jbrjake/janna), [Giles](https://github.com/jbrjake/giles), and [Snyder](https://github.com/jbrjake/snyder). Janna turns ideas into specs. Giles runs the sprints. Snyder watches every edit in real time. Holtz and Justine come in after and ask the question nobody else asks: does this actually work, or do you just think it does?
 
-They always run together. After recon, Holtz dispatches Justine automatically. She inherits his raw recon data — project structure, git churn, test infrastructure, baseline metrics — but runs her own synthesis and predictions independently. Same inputs, different lens ordering, different conclusions. That's what makes the merge useful: agreements confirm, disagreements reveal blind spots, and contradictions get deferred to a human instead of silently resolved. The merge itself is deterministic — a subagent follows classification rules mechanically so the main context stays focused on fixing things, not bookkeeping. Holtz takes the merged punchlist. Justine's role ends at convergence. But what she found doesn't end. It's in the punchlist now, and it's not coming out.
+They always run together. After recon, Holtz dispatches Justine automatically. She inherits his raw recon data — project structure, git churn, test infrastructure, baseline metrics — but runs her own synthesis and predictions independently. Same inputs, different lens ordering, different conclusions. That's what makes the merge useful: agreements confirm, disagreements reveal blind spots, and contradictions get deferred to a human instead of silently resolved. A subagent does the merge, so the main context stays focused on fixing things, not bookkeeping: it reads every pair of findings filed at the same place and decides which are the same bug. Holtz takes the merged punchlist. Justine's role ends at convergence. But what she found doesn't end. It's in the punchlist now, and it's not coming out.
 
 ## License
 

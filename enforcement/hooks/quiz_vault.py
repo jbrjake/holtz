@@ -16,6 +16,9 @@ Lifecycle, all enforced declaratively by sahjhan's vault policy
   ``writable_in_states = ["recon"]`` — so the daemon slams the channel shut the
   instant ``recon_complete`` advances the state. Questions "delivered after the
   phase has passed" are rejected at the engine.
+* Still in recon, an agent with no tools answers them. ``quiz_blind_check.py``
+  takes out the ones it gets right and marks the rest ``checked``. The bank is
+  finalized once its ``bank_status`` calls it ready.
 * During lens sweeps, ``lens_quiz.py`` reads the bank to pose/score. The key is
   ``readable_in_states`` = the sweep states only.
 
@@ -29,26 +32,15 @@ import base64
 import binascii
 import contextlib
 import json
-import os
 
 from _common import (
     _daemon_request,
     _get_daemon_socket_path,
-    audit_data_dir,
+    project_name,
     record_authed_event,
 )
 
 VAULT_NAME = "quiz-bank"
-
-
-def get_run_number(cwd: str) -> str:
-    """Current run number from the sahjhan active-ledger marker ('0' if none)."""
-    active_file = os.path.join(audit_data_dir(cwd), "active-ledger")
-    try:
-        with open(active_file, encoding="utf-8") as f:
-            return f.read().strip().replace("run-", "") or "0"
-    except OSError:
-        return "0"
 
 
 def store_quiz_bank(bank: list[dict], cwd: str | None = None) -> None:
@@ -88,7 +80,7 @@ def read_quiz_bank_safe(cwd: str | None = None) -> list[dict]:
     return []
 
 
-def _read_or_empty(cwd: str | None) -> list[dict]:
+def read_or_empty(cwd: str | None) -> list[dict]:
     """Current bank for read-modify-write, treating not_found as empty.
 
     A ``not_found`` daemon error (the first question of a run) yields ``[]``.
@@ -112,7 +104,7 @@ def append_question(question: dict, cwd: str | None = None) -> int:
     Outside recon the store raises RuntimeError — the caller reports it rather
     than writing.
     """
-    bank = _read_or_empty(cwd)
+    bank = read_or_empty(cwd)
     bank.append(question)
     store_quiz_bank(bank, cwd)
     return len(bank)
@@ -132,12 +124,11 @@ def record_bank_generated(
     """
     bank = read_quiz_bank_safe(cwd)
     lenses = {q.get("lens") for q in bank if q.get("lens")}
-    project = os.path.basename(os.path.normpath(cwd)) or "project"
     with contextlib.suppress(OSError, RuntimeError):
         record_authed_event(
             "quiz_bank_generated",
             {
-                "project": project,
+                "project": project_name(cwd),
                 "run": str(run),
                 "auditor": auditor,
                 "question_count": str(len(bank)),

@@ -192,7 +192,7 @@ modes, and Entry point. See the existing thirteen lenses for the format.
 **Patterns:** Markdown file with a YAML header containing `name`, `version`,
 `discovered`, `languages`, and `categories`. Body includes a description, an
 executable detection heuristic (a grep command or structural check), and at
-least one example. See the sixteen seed patterns for reference.
+least one example. See the seed patterns in `skills/holtz/patterns/` for reference.
 
 **Edge types:** Document the relationship type, when it applies, and how the
 impact graph should traverse it during blast radius analysis.

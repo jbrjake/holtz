@@ -1,13 +1,9 @@
 # Merge Protocol — Worked Examples
 
-> These examples demonstrate each of the five classification types defined in
-> [merge-protocol.md](merge-protocol.md). Consult these when a specific item
-> pair is ambiguous under the matching criteria.
->
-> For the classification rules, processing order, and output formats,
-> see [merge-protocol.md](merge-protocol.md).
+> One example of each class defined in [merge-protocol.md](merge-protocol.md), and
+> two of telling the same bug from two bugs at the same place.
 
-The examples below demonstrate each of the five classification types. All examples assume a Python web application codebase.
+All examples assume a Python web application codebase.
 
 ### Example 1: Agreement (same bug, same severity)
 
@@ -31,20 +27,9 @@ allowing malformed or malicious email strings to reach the database layer.
 passing it to `create_user()`. Invalid emails are stored without error.
 ```
 
-**Classification decision:** Same file (`app/routes/auth.py`), same category (`bug/security`), line numbers within 5 of each other (47 and 49, difference = 2). **Agreement.**
-
-**Merged output:**
-```markdown
-### BH-003: Missing input validation in user registration
-**Severity:** HIGH
-**Category:** bug/security
-**Location:** `app/routes/auth.py:47`
-**Found by:** both auditors
-<!-- Was: Holtz BH-011 + Justine BJ-004 -->
-
-**Problem:** The `register_user` endpoint accepts email input without validation,
-allowing malformed or malicious email strings to reach the database layer.
-```
+**Same place:** same file, lines 47 and 49 are within 5.
+**Same bug:** validating the email in `register_user` fixes both.
+**Name it:** `--same BH-011:BJ-004`. **Agreement.** Nothing is recorded; BH-011 stands.
 
 ### Example 2: Holtz-only
 
@@ -56,31 +41,12 @@ allowing malformed or malicious email strings to reach the database layer.
 **Location:** `app/auth/tokens.py:112`
 **Problem:** Concurrent requests can trigger simultaneous token refreshes. The second
 refresh invalidates the first's new token, causing an authenticated user to be logged
-out. Requires multi-step data flow analysis to detect — only observable under concurrent
-request load.
-```
-
-**Justine finding:** (none — no Justine item references `app/auth/tokens.py` with category `bug/state`)
-
-**Classification decision:** No matching Justine item for this file + category combination. **Holtz-only.**
-
-**Merged output:**
-```markdown
-### BH-007: Race condition in session token refresh
-**Severity:** CRITICAL
-**Category:** bug/state
-**Location:** `app/auth/tokens.py:112`
-**Found by:** Holtz only
-<!-- Was: Holtz BH-015 -->
-
-**Problem:** Concurrent requests can trigger simultaneous token refreshes. The second
-refresh invalidates the first's new token, causing an authenticated user to be logged
 out.
 ```
 
-### Example 3: Justine-only
+**Justine finding:** none at this place. **Holtz-only.** Nothing is recorded; BH-015 stands.
 
-**Holtz finding:** (none — no Holtz item references `README.md` with category `doc/drift`)
+### Example 3: Justine-only
 
 **Justine finding:**
 ```markdown
@@ -89,65 +55,37 @@ out.
 **Category:** doc/drift
 **Location:** `README.md:34`
 **Problem:** The install instructions include `pip install redis` but redis was removed
-as a dependency in requirements.txt three months ago. The caching layer was replaced
-with an in-memory LRU cache.
+as a dependency in requirements.txt three months ago.
 ```
 
-**Classification decision:** No matching Holtz item. **Justine-only.**
+**Holtz finding:** none at this place. **Justine-only.** The script records BJ-019 under that id.
 
-**Merged output:**
-```markdown
-### BH-012: README install instructions reference removed dependency
-**Severity:** LOW
-**Category:** doc/drift
-**Location:** `README.md:34`
-**Found by:** Justine only
-<!-- Was: Justine BJ-019 -->
-
-**Problem:** The install instructions include `pip install redis` but redis was removed
-as a dependency in requirements.txt three months ago. The caching layer was replaced
-with an in-memory LRU cache.
-```
-
-### Example 4: Severity Disagreement
+### Example 4: Severity disagreement
 
 **Holtz finding:**
 ```markdown
 ### BH-022: Unchecked return value from database write
-**Severity:** CRITICAL
+**Severity:** HIGH
 **Category:** bug/error-handling
 **Location:** `app/models/order.py:88` (function `save_order`)
 **Problem:** The `save_order` function calls `db.execute(insert_query)` without checking
-the return value. If the insert fails silently (connection timeout, constraint violation),
-the order is reported as saved but is not persisted.
+the return value. If the insert fails silently, the order is reported as saved but is
+not persisted.
 ```
 
 **Justine finding:**
 ```markdown
-### BJ-008: save_order ignores db.execute result
-**Severity:** HIGH
-**Category:** bug/error-handling
-**Location:** `app/models/order.py:91` (function `save_order`)
-**Problem:** `save_order` does not check whether `db.execute` succeeded. A failed write
-would go unnoticed.
-```
-
-**Classification decision:** Same file (`app/models/order.py`), same category (`bug/error-handling`), same function name (`save_order`), line numbers within 5 (88 and 91, difference = 3). Same bug. Severities differ: Holtz says CRITICAL, Justine says HIGH. **Severity disagreement.** Use CRITICAL (the higher severity).
-
-**Merged output:**
-```markdown
-### BH-005: Unchecked return value from database write
+### BJ-008: No test covers a failed order insert
 **Severity:** CRITICAL
-**Category:** bug/error-handling
-**Location:** `app/models/order.py:88` (function `save_order`)
-**Found by:** both auditors
-**Severity disagreement:** Holtz=CRITICAL, Justine=HIGH
-<!-- Was: Holtz BH-022 + Justine BJ-008 -->
-
-**Problem:** The `save_order` function calls `db.execute(insert_query)` without checking
-the return value. If the insert fails silently (connection timeout, constraint violation),
-the order is reported as saved but is not persisted.
+**Category:** test/missing
+**Location:** `tests/test_order.py:12-40`; guarded code `app/models/order.py:88-91`
+**Problem:** Every test stubs `db.execute` to succeed. Making it return a failure leaves
+the suite green and `save_order` reports success.
 ```
+
+**Same place:** both name `app/models/order.py`, and 88 is inside 88-91.
+**Same bug:** BH-022 is the defect and BJ-008 the missing test that lets it through. The categories differ, and that does not matter.
+**Name it:** `--same BH-022:BJ-008`. **Severity disagreement.** The script re-files BH-022 at CRITICAL.
 
 ### Example 5: Contradictory
 
@@ -158,80 +96,99 @@ the order is reported as saved but is not persisted.
 **Category:** bug/logic
 **Location:** `app/client/http.py:23`
 **Problem:** The HTTP client sets `timeout=0` as the default. In the `requests` library,
-timeout=0 means "no timeout," allowing requests to hang indefinitely. Should be a
-positive value like 30.
+timeout=0 means "no timeout," allowing requests to hang indefinitely.
 ```
 
 **Justine finding:**
 ```markdown
-(In BJ-015 Evidence section):
+(In BJ-015's Evidence:)
 "Verified: `app/client/http.py:23` sets `timeout=0`. Confirmed this is intentional —
-the project uses `httpx`, not `requests`. In httpx, `timeout=0` means 'use the default
-timeout' (5 seconds), not 'no timeout'. This is correct behavior."
+the project uses `httpx`, not `requests`. This is correct behavior."
 ```
 
-**Classification decision:** Holtz says `timeout=0` is a bug. Justine explicitly verified `timeout=0` as correct. **Contradictory.** Do not auto-resolve — flag for human review.
+Holtz says `timeout=0` is a bug. Justine explicitly verified it as correct. **Contradictory.** The script prints BJ-015 as a candidate. Both findings stay as recorded and OPEN. Write it in the report:
 
-**Merged output:**
 ```markdown
-### BH-009: Default timeout of 0 disables request timeouts [CONTRADICTORY]
+- **BH-009:** Holtz says timeout=0 disables timeouts (requests semantics). Justine says
+  timeout=0 is correct (httpx semantics).
+```
+
+### Example 6: Two bugs at the same place
+
+**Holtz finding:**
+```markdown
+### BH-031: Progress widget crashes when the total is unknown
 **Severity:** HIGH
 **Category:** bug/logic
-**Location:** `app/client/http.py:23`
-**Status:** DEFERRED
-**Found by:** Holtz only (Justine contradicts)
-**Contradictory:** Holtz says timeout=0 disables timeouts (requests library behavior).
-Justine says timeout=0 is correct (httpx library behavior, uses default 5s timeout).
-<!-- Was: Holtz BH-009 — contradicted by Justine BJ-015 evidence -->
-
-**Problem:** The HTTP client sets `timeout=0` as the default. Holtz interprets this as
-"no timeout" (requests library semantics). Justine interprets this as "use default
-timeout" (httpx library semantics). Human review required to determine which library
-is actually in use.
-```
-
-### Example 6: Near-Miss Location Match
-
-This example demonstrates the 5-line proximity threshold.
-
-**Scenario A — Match (4 lines apart):**
-
-**Holtz finding:**
-```markdown
-### BH-031: Unsafe string concatenation in SQL query
-**Severity:** CRITICAL
-**Category:** bug/security
-**Location:** `app/db/queries.py:47`
+**Location:** `app/ui/progress.py:28-44`
+**Problem:** `render` calls `int(task.total)`. For an iterator with no length the total
+is None and the constructor raises TypeError.
 ```
 
 **Justine finding:**
 ```markdown
-### BJ-022: SQL injection in query builder
-**Severity:** CRITICAL
-**Category:** bug/security
-**Location:** `app/db/queries.py:51`
+### BJ-022: Progress widget ignores a numeric scale
+**Severity:** HIGH
+**Category:** bug/logic
+**Location:** `app/ui/progress.py:32`
+**Problem:** `scale` may be a number that multiplies the count. `render` treats any
+truthy value as a flag and never multiplies, so the count shown is wrong.
 ```
 
-Lines 47 and 51 — difference is 4. **Within 5 lines.** Same file, same category. **This is a match → Agreement.**
+**Same place:** line 32 is inside 28-44, in the same function and category.
+**Not the same bug:** handling a None total does not make `scale` multiply. Leave the pair unnamed. BH-031 is **Holtz-only** and BJ-022 is **Justine-only**; both are worked.
 
----
-
-**Scenario B — No match (6 lines apart):**
+### Example 7: One finding inside a broader one
 
 **Holtz finding:**
 ```markdown
-### BH-031: Unsafe string concatenation in SQL query
-**Severity:** CRITICAL
-**Category:** bug/security
-**Location:** `app/db/queries.py:47`
+### BH-040: Update and close output is unguarded
+**Severity:** MEDIUM
+**Category:** test/shallow
+**Location:** `tests/test_bar.py:441-576,887-948`
+**Problem:** Three breaks leave the suite green: (a) `update()` no longer returns True,
+(b) a negative `update()` does not lower the last count, (c) `close()` skips the final
+newline.
+```
+
+**Justine findings:**
+```markdown
+### BJ-031: A negative update is never checked
+**Location:** `tests/test_bar.py:887`
+**Problem:** Removing the line that lowers the last count leaves `test_update` green.
+
+### BJ-032: The delay option is never checked
+**Location:** `tests/test_bar.py:441`
+**Problem:** Making `update()` ignore `delay` leaves the suite green.
+```
+
+**BH-040 and BJ-031:** BJ-031 is item (b). Fixing BH-040 as written fixes it. **Same bug.**
+**BH-040 and BJ-032:** BH-040 does not list `delay`. **Not the same bug.** Leave it unnamed.
+
+### Example 8: Reachability disagreement
+
+**Holtz finding:**
+```markdown
+### BH-052: Export leaves a half-written file when the disk fills
+**Severity:** MEDIUM
+**Reachability:** fault_injected
+**Category:** bug/error-handling
+**Location:** `app/export.py:61`
+**Problem:** `write_csv` writes straight to the final path. Making `write` raise leaves a
+truncated file that the next import reads as complete.
 ```
 
 **Justine finding:**
 ```markdown
-### BJ-023: Unescaped user input in delete query
-**Severity:** CRITICAL
-**Category:** bug/security
-**Location:** `app/db/queries.py:53`
+### BJ-040: Cancelling an export leaves a truncated file
+**Severity:** MEDIUM
+**Reachability:** user_reachable
+**Category:** bug/state
+**Location:** `app/export.py:58-66`
+**Problem:** Pressing Cancel during an export stops `write_csv` part way. The partial CSV
+stays at the final path.
 ```
 
-Lines 47 and 53 — difference is 6. **Outside 5 lines.** Even though same file and same category, these are classified independently. Holtz's item is **Holtz-only**, Justine's item is **Justine-only** (they are likely two separate SQL injection instances in different queries).
+**Same place:** 61 is inside 58-66.
+**Same bug:** writing to a temporary file and renaming it fixes both.
+**Name it:** `--same BH-052:BJ-040`. **Reachability disagreement.** The script re-files BH-052 as `user_reachable`. Had BH-052 been `theoretical` and already deferred, the script would record BJ-040 under that id and leave BH-052 deferred.

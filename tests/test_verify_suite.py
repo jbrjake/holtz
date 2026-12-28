@@ -24,6 +24,8 @@ import os
 import re
 import subprocess
 import sys
+import types
+from pathlib import Path
 
 import pytest
 
@@ -33,6 +35,9 @@ VERIFY_SUITE = os.path.join(REPO_ROOT, "enforcement", "scripts", "verify_suite.p
 sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "scripts"))
 import verify_suite  # noqa: E402, I001
 
+sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+from git_env import scrubbed_env  # noqa: E402
+from seeded_plugin import seed  # noqa: E402
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -103,9 +108,11 @@ def _head(repo):
 
 
 # The suite runs under a real interpreter with pytest installed — this one. A
-# temp repo has no venv of its own, and the login `python3` may not carry
-# pytest, so this is the out-of-tree case `$HOLTZ_PYTHON` exists for.
-_REAL_PYTHON = {"HOLTZ_PYTHON": sys.executable}
+# temp repo has no venv and no ledger to name one, so it runs `python3`, and the
+# login `python3` may not carry pytest.
+_REAL_PYTHON = {
+    "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
+}
 
 
 def _node(node_id, file, node_type="function"):
@@ -337,6 +344,10 @@ class TestTreeHash:
         assert result.returncode == 1
         assert "cannot hash the working tree" in result.stderr
         assert "Traceback" not in result.stderr
+        # A conflicted tree hashes (`test_a_conflicted_tree_hashes_its_conflict_
+        # markers`), so no hash failure is a conflict, and a hint that says so
+        # sends the operator after one that is not there.
+        assert "conflict" not in result.stderr.lower(), result.stderr
 
     @pytest.mark.parametrize(
         "rel",
@@ -366,6 +377,54 @@ class TestTreeHash:
         before = verify_suite.compute_tree_hash(repo)
         _write(repo, "ignored/build.log", "noise\n")
         assert verify_suite.compute_tree_hash(repo) == before
+
+    @pytest.mark.parametrize(
+        "ignore_lines",
+        [["/docs/"], [".claude/"], ["/docs/", ".claude/"]],
+        ids=["docs", "claude", "both"],
+    )
+    def test_hashes_when_the_target_ignores_docs_or_claude(self, repo, ignore_lines):
+        """tqdm ignores `/docs/`; many projects ignore `.claude/`.
+
+        Git reports an ignored directory that an `:(exclude)` pathspec names
+        as if the command had tried to add it, and `git add` exits 1:
+        `exclude_matches_pathspec()` in git's dir.c matches exclude items like
+        positive ones. In such a target every `--check` and `--record` failed,
+        and with them every gate that reads a `suite_green`.
+        """
+        with open(os.path.join(repo, ".gitignore"), "a", encoding="utf-8") as fh:
+            fh.write("".join(f"{line}\n" for line in ignore_lines))
+        _git(repo, "commit", "-qam", "ignore holtz's directories")
+        _write(repo, "docs/holtz/STATUS.md", "v1\n")
+        _write(repo, "docs/holtz/.sahjhan/ledger.jsonl", "{}\n")
+        _write(repo, ".claude/settings.local.json", "{}\n")
+
+        before = verify_suite.compute_tree_hash(repo)
+        _write(repo, "docs/holtz/STATUS.md", "v2\n")
+        _write(repo, ".claude/settings.local.json", '{"sandbox": {}}\n')
+        assert verify_suite.compute_tree_hash(repo) == before
+
+        _write(repo, "app.py", "def add(a, b):\n    return a - b\n")
+        assert verify_suite.compute_tree_hash(repo) != before
+
+    @pytest.mark.skipif(
+        hasattr(os, "geteuid") and os.geteuid() == 0,
+        reason="root reads a mode-000 file",
+    )
+    def test_never_reads_an_excluded_directory_git_does_not_ignore(self, repo):
+        """The hash must not depend on being able to read holtz's own files.
+
+        Staging everything and removing the excluded directories afterwards
+        reads every file under them, and one unreadable file then fails the
+        whole hash: `fatal: adding files failed`.
+        """
+        _write(repo, ".claude/locked.json", "{}\n")
+        locked = os.path.join(repo, ".claude", "locked.json")
+        os.chmod(locked, 0)
+        try:
+            assert verify_suite._TREE_HASH_RE.match(verify_suite.compute_tree_hash(repo))
+        finally:
+            os.chmod(locked, 0o644)
 
     def test_arming_the_boundary_is_not_a_source_change(self, repo):
         """`holtz-start` writes .claude/settings.local.json into the target.
@@ -448,8 +507,15 @@ class TestTheSuiteInterpreter:
 
     @pytest.fixture(autouse=True)
     def _no_overrides(self, monkeypatch):
-        monkeypatch.delenv("HOLTZ_PYTHON", raising=False)
         monkeypatch.delenv("HOLTZ_PYTEST", raising=False)
+
+    @pytest.fixture
+    def recorded(self, monkeypatch):
+        python = "/opt/conda/envs/x/bin/python"
+        monkeypatch.setattr(
+            verify_suite, "recorded_toolchain", lambda cwd: ({"python": python}, ""),
+        )
+        return python
 
     def test_the_command_is_pytest_with_the_fixed_flags(self, repo):
         assert verify_suite.suite_command(repo, repo) == verify_suite.DEFAULT_PYTEST
@@ -469,8 +535,6 @@ class TestTheSuiteInterpreter:
 
     def test_a_linked_worktree_finds_the_main_checkouts_venv(self, repo, tmp_path):
         """A fix subagent records from its worktree, which carries no venv."""
-        from git_env import scrubbed_env
-
         python = _venv(repo)
         worktree = str(tmp_path / "wt")
         # Scrubbed: under pre-commit git's exported GIT_* variables would make
@@ -480,13 +544,12 @@ class TestTheSuiteInterpreter:
         assert not os.path.exists(os.path.join(worktree, ".venv"))
         assert verify_suite.suite_python(worktree, worktree) == python
 
-    def test_holtz_python_names_an_out_of_tree_interpreter(self, repo, monkeypatch):
-        monkeypatch.setenv("HOLTZ_PYTHON", "/opt/conda/envs/x/bin/python")
-        assert verify_suite.suite_python(repo, repo) == "/opt/conda/envs/x/bin/python"
+    def test_the_recorded_interpreter_serves_a_tree_without_a_venv(self, repo, recorded):
+        assert verify_suite.suite_python(repo, repo) == recorded
 
-    def test_an_in_tree_venv_wins_over_holtz_python(self, repo, monkeypatch):
+    def test_an_in_tree_venv_wins_over_the_recorded_one(self, repo, recorded):
+        assert verify_suite.suite_python(repo, repo) == recorded
         python = _venv(repo)
-        monkeypatch.setenv("HOLTZ_PYTHON", "/opt/conda/envs/x/bin/python")
         assert verify_suite.suite_python(repo, repo) == python
 
     def test_holtz_pytest_is_not_read(self, repo, monkeypatch):
@@ -591,6 +654,192 @@ class TestSelectAffected:
             ["tests/test_new.py"],
             "",
         )
+
+    @pytest.mark.parametrize("config", [
+        {"pyproject.toml": '[tool.pytest.ini_options]\npython_files = ["tests_*.py", "check_*.py"]\n'},
+        {"pyproject.toml": '[tool.pytest.ini_options]\npython_files = "tests_*.py check_*.py"\n'},
+        {"pytest.ini": "[pytest]\npython_files = tests_*.py check_*.py\n"},
+        {"tox.ini": "[tox]\nenvlist = py\n[pytest]\npython_files =\n    tests_*.py\n    check_*.py\n"},
+        {"setup.cfg": "[tool:pytest]\npython_files = tests_*.py check_*.py\n"},
+        # The first of these that configures pytest wins, even with nothing in it.
+        {"pytest.ini": "", "setup.cfg": "[tool:pytest]\npython_files = tests_*.py\n"},
+        {"pyproject.toml": "[project]\nname = 'x'\nversion = '1'\n",
+         "setup.cfg": "[tool:pytest]\npython_files = tests_*.py check_*.py\n"},
+        {"pyproject.toml": '[tool.pytest.ini_options]\naddopts = ""\n',
+         "tox.ini": "[pytest]\npython_files = tests_*.py\n"},
+        {},
+    ])
+    def test_a_test_file_is_what_pytest_collects_under_the_projects_python_files(
+        self, repo, monkeypatch, config
+    ):
+        """pytest is the oracle. tqdm sets `tests_*.py`, so in run 2 every new test
+        read as source nobody covers, and 0 of 208 `affected` runs narrowed."""
+        for name, text in config.items():
+            _write(repo, name, text)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "config", "--allow-empty")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        names = ["tests/tests_a.py", "tests/check_a.py", "tests/test_a.py", "tests/a_test.py",
+                 "tests/helper_a.py"]
+
+        selected = set()
+        for name in names:
+            _write(repo, name, "def test_x():\n    assert True\n")
+            if verify_suite.select_affected(repo, repo) == ([name], ""):
+                selected.add(name)
+            os.remove(os.path.join(repo, name))
+
+        for name in names:
+            _write(repo, name, f"def test_{os.path.basename(name)[:-3]}():\n    assert True\n")
+        ran = subprocess.run(
+            [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+            cwd=repo, capture_output=True, text=True, env=scrubbed_env())
+        collected = {line.split("::")[0] for line in ran.stdout.splitlines() if "::" in line}
+        assert collected, ran.stdout + ran.stderr
+        assert selected == collected
+
+    @pytest.mark.parametrize("pattern", ["*.py", "tests/*.py", "t*.py"])
+    def test_a_pattern_that_does_not_name_tests_leaves_python_files_to_the_graph(
+        self, repo, monkeypatch, pattern
+    ):
+        """These match source and helpers too. One that selected itself would run
+        nothing, and the tests that cover it would be left out of a green."""
+        _write(repo, "pytest.ini", f"[pytest]\npython_files = {pattern}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "config")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        _write_graph(repo, {}, [])
+        _write(repo, "tests/tables.py", "ROWS = []\n")
+        files, reason = verify_suite.select_affected(repo, repo)
+        assert files is None
+        assert "no `tests` edge covers tests/tables.py" in reason
+
+    def _with_a_new_test(self, repo, changed, graph=({}, [])):
+        """What is selected when ``changed`` changes beside a new test file."""
+        _write_graph(repo, *graph)
+        _write(repo, "tests/test_new.py", "def test_x():\n    assert True\n")
+        _write(repo, changed, "Changed.\n")
+        return verify_suite.select_affected(repo, repo)
+
+    @pytest.mark.parametrize("name", ["README.md", "README.rst", ".meta/.readme.rst", "readme"])
+    def test_a_changed_readme_does_not_widen(self, baselined, name):
+        assert self._with_a_new_test(baselined, name) == (["tests/test_new.py"], "")
+
+    @pytest.mark.parametrize(("reader", "text"), [
+        ("tests/helpers.py", "TEXT = open('README.md').read()\n"),
+        ("conftest.py", "collect = Sybil(patterns=['*.md']).pytest()\n"),
+        ("pytest.ini", "[pytest]\naddopts = --doctest-glob=*.md\n"),
+        ("pyproject.toml", "[tool.pytest.ini_options]\naddopts = ['--markdown-docs']\n"),
+    ])
+    def test_a_readme_read_by_nobody_knows_which_test_widens(self, repo, monkeypatch, reader, text):
+        _write(repo, reader, text)
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "reader")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        files, reason = self._with_a_new_test(repo, "README.md")
+        assert files is None
+        assert "README.md" in reason
+
+    @pytest.mark.parametrize("text", [
+        "TEXT = open('README.md').read()\n", "DOCS = list(ROOT.glob('*.md'))\n",
+    ])
+    def test_a_changed_readme_runs_the_test_that_names_it(self, repo, monkeypatch, text):
+        """And only that one, even when nothing else changed."""
+        _write(repo, "tests/test_docs.py", text)
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "reader")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        _write_graph(repo, {}, [])
+        _write(repo, "README.md", "Changed.\n")
+        assert verify_suite.select_affected(repo, repo) == (["tests/test_docs.py"], "")
+
+    def test_a_readme_both_a_test_and_a_helper_name_widens(self, repo, monkeypatch):
+        for reader in ("tests/test_docs.py", "tests/helpers.py"):
+            _write(repo, reader, "TEXT = open('README.md').read()\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "readers")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        files, reason = self._with_a_new_test(repo, "README.md")
+        assert files is None
+        assert "tests/helpers.py" in reason
+
+    def test_a_readme_named_outside_the_tests_does_not_widen(self, repo, monkeypatch):
+        """Nearly every setup.py reads it for the long description."""
+        _write(repo, "setup.py", "setup(long_description=open('README.md').read())\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "setup")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        assert self._with_a_new_test(repo, "README.md") == (["tests/test_new.py"], "")
+
+    def test_a_readme_with_a_tests_edge_selects_its_test(self, repo, monkeypatch):
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "test")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        nodes = {"readme": _node("readme", "README.md"), "t": _node("t", "tests/test_app.py", "test")}
+        edges = [{"source": "t", "target": "readme", "type": "tests"}]
+        files, _ = self._with_a_new_test(repo, "README.md", (nodes, edges))
+        assert files == ["tests/test_app.py", "tests/test_new.py"]
+
+    def test_only_a_readme_changed_still_runs_something(self, baselined):
+        """A selection of nothing is no evidence."""
+        _write_graph(baselined, {}, [])
+        _write(baselined, "README.md", "Changed.\n")
+        assert verify_suite.select_affected(baselined, baselined) == (
+            None, "only a README changed, and that selects no test")
+
+    def test_other_prose_widens_as_a_readme_does_not(self, baselined):
+        """The code may load it: a template, a prompt, a fixture."""
+        files, reason = self._with_a_new_test(baselined, "app/template.md")
+        assert files is None
+        assert "app/template.md" in reason
+
+    def test_a_config_nobody_can_parse_means_pytests_own_names(self, baselined):
+        for name, text in (("pyproject.toml", "[tool"), ("tox.ini", "no section"), ("setup.cfg", "[x\n")):
+            _write(baselined, name, text)
+        settings = verify_suite._pytest_settings(baselined, baselined)
+        assert verify_suite._python_files(settings) == ["test_*.py", "*_test.py"]
+
+    @pytest.mark.parametrize("tracked", [False, True])
+    def test_a_fixer_narrows_by_the_audits_worktree_graph(
+        self, repo, tmp_path, monkeypatch, tracked
+    ):
+        """A fixer's worktree has no `docs/holtz` unless the project tracks it.
+        When it does, the fixer's own copy is the one `add_edge` writes there."""
+        # pre-commit's GIT_INDEX_FILE is relative, and a worktree's `.git` is a file.
+        for name in [n for n in os.environ if n.startswith("GIT_")]:
+            monkeypatch.delenv(name)
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
+        _write(repo, "tests/test_other.py", "def test_other():\n    assert True\n")
+        covers = {"app:add": _node("app:add", "app.py"), "t": _node("t", "tests/test_app.py", "test")}
+        edge = [{"source": "t", "target": "app:add", "type": "tests"}]
+        if tracked:
+            _write_graph(repo, covers, edge)
+        else:
+            _write(repo, ".gitignore", "docs/\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "test")
+        head = _head(repo)
+        monkeypatch.setattr(verify_suite, "_baseline_commit", lambda cwd: (head, ""))
+        worktree = str(tmp_path / "fixer")
+        subprocess.run(["git", "worktree", "add", "-q", "--detach", worktree, "HEAD"],
+                       cwd=repo, check=True, capture_output=True, env=scrubbed_env())
+        if tracked:
+            _write_graph(repo, {**covers, "t": _node("t", "tests/test_other.py", "test")}, edge)
+        else:
+            _write_graph(repo, covers, edge)
+
+        _write(worktree, "app.py", "def add(a, b):\n    return b + a\n")
+        assert verify_suite.select_affected(worktree, worktree) == (["tests/test_app.py"], "")
 
     def test_a_changed_source_file_selects_its_covering_tests(
         self, repo, monkeypatch
@@ -795,8 +1044,7 @@ class TestCliContract:
         result = _run_verify(repo, "--record", "--scope", "affected", env=_REAL_PYTHON)
         assert "running the full suite —" in result.stderr
         # The unadorned command: no selection was appended to it.
-        command = f"{sys.executable} {verify_suite.PYTEST_ARGS}"
-        assert f"verify_suite: running {command}\n" in result.stderr
+        assert f"verify_suite: running {verify_suite.DEFAULT_PYTEST}\n" in result.stderr
 
     def test_holtz_pytest_cannot_stand_in_for_the_suite(self, repo):
         """D-v: `true` was a green with no test run. It is not read at all now."""
@@ -805,6 +1053,32 @@ class TestCliContract:
         assert result.returncode == 1, "the real suite ran, and it is red"
         assert "$HOLTZ_PYTEST is ignored" in result.stderr
 
+    def test_addopts_cannot_skip_a_failing_test(self, repo):
+        """`PYTEST_ADDOPTS="-k test_ok"` made a plain `scope=full` green."""
+        _write(repo, "tests/test_app.py",
+               "def test_ok():\n    pass\n\n\ndef test_red():\n    assert False\n")
+        env = {**_REAL_PYTHON, "PYTEST_ADDOPTS": "-k test_ok"}
+        result = _run_verify(repo, "--record", "--scope", "full", env=env)
+        assert result.returncode == 1, result.stdout
+        assert "$PYTEST_ADDOPTS is ignored" in result.stderr
+        assert "test_excluded" in result.stderr, "the note names the way through"
+
+    def test_a_green_run_prints_a_summary_and_not_the_suite(self, repo):
+        """7 KB of pytest is what sent agents to `| tail`, which records nothing."""
+        _write(repo, "tests/test_app.py", "def test_add():\n    print('noise')\n")
+        result = _run_verify(repo, "--record", env=_REAL_PYTHON)
+        assert result.returncode == 0, result.stderr
+        assert "1 passed" in result.stdout
+        assert "test_app.py" not in result.stdout, "pytest's own progress"
+        assert "not recorded yet" in result.stdout, "the script cannot know that it was"
+        assert len(result.stdout.splitlines()) == 3, result.stdout
+
+    def test_a_red_run_prints_the_failure(self, repo):
+        _write(repo, "tests/test_app.py", "def test_add():\n    assert 'left' == 'right'\n")
+        result = _run_verify(repo, "--record", env=_REAL_PYTHON)
+        assert result.returncode == 1
+        assert "'left' == 'right'" in result.stdout
+
     def test_the_evidence_names_the_interpreter_that_ran(self, repo):
         _write(repo, "tests/test_app.py", "def test_add():\n    assert True\n")
         result = _run_verify(repo, "--record", env=_REAL_PYTHON)
@@ -812,8 +1086,102 @@ class TestCliContract:
         marker = next(line for line in result.stdout.splitlines()
                       if line.startswith(verify_suite.RECORD_MARKER))
         evidence = json.loads(marker[len(verify_suite.RECORD_MARKER):])
-        assert evidence["python"] == sys.executable
+        assert evidence["python"] == "python3"
         assert evidence["test_count"] == "1"
+
+
+@pytest.mark.slow
+@pytest.mark.integration
+class TestExcludedTests:
+    """A test that cannot run where the audit runs is excluded in recon, on the
+    ledger, or not at all."""
+
+    BROKEN = "tests/test_suite.py::test_broken[a b]"
+
+    @pytest.fixture
+    def audit(self, seeded_daemon):
+        """A run in recon, over a suite with one test that fails."""
+        root = seeded_daemon["project_root"]
+        _init_repo(root)
+        _write(root, "tests/test_suite.py",
+               "import pytest\n\n\ndef test_ok():\n    pass\n\n\n"
+               "@pytest.mark.parametrize('x', ['a b'])\ndef test_broken(x):\n    assert False\n")
+
+        def sah(*args, check=True):
+            result = subprocess.run(
+                [seeded_daemon["binary"], "--config-dir", seeded_daemon["config_dir"], *args],
+                cwd=root, capture_output=True, text=True, timeout=30,
+            )
+            assert result.returncode == 0 or not check, f"{args}\n{result.stdout}{result.stderr}"
+            return result
+
+        def exclude(test_id, check=True):
+            return sah("event", "test_excluded", "--field", "project=t", "--field", "run=1",
+                       "--field", "auditor=holtz", "--field", f"test_id={test_id}",
+                       "--field", "reason=needs a semaphore", check=check)
+
+        def record(scope="full"):
+            return subprocess.run(
+                [sys.executable, os.path.join(seeded_daemon["scripts_dir"], "verify_suite.py"),
+                 "--record", "--scope", scope],
+                cwd=root, capture_output=True, text=True, timeout=120,
+                env={**os.environ, **_REAL_PYTHON,
+                     "CLAUDE_PLUGIN_ROOT": seeded_daemon["plugin_root"]},
+            )
+
+        sah("ledger", "create", "--from", "run", "1", "--activate")
+        sah("transition", "run_start")
+        return types.SimpleNamespace(sah=sah, exclude=exclude, record=record, root=root)
+
+    def test_one_recorded_in_recon_is_left_out_and_named(self, audit):
+        assert audit.record().returncode == 1, "the suite is red until it is excluded"
+        audit.exclude(self.BROKEN)
+        audit.sah(*seed("fix_loop"))
+        for scope in ("full", "affected"):
+            result = audit.record(scope)
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert f"not run, as recon recorded: {self.BROKEN}" in result.stderr
+            marker = next(line for line in result.stdout.splitlines()
+                          if line.startswith(verify_suite.RECORD_MARKER))
+            evidence = json.loads(marker[len(verify_suite.RECORD_MARKER):])
+            assert evidence["test_count"] == "1"
+            assert f"--deselect='{self.BROKEN}'" in evidence["command"]
+
+    def test_one_recorded_after_recon_still_runs(self, audit):
+        audit.sah(*seed("fix_loop"))
+        audit.exclude(self.BROKEN)
+        result = audit.record()
+        assert result.returncode == 1, result.stdout
+        assert f"recorded after recon and ignored: {self.BROKEN}" in result.stderr
+
+    @pytest.mark.parametrize("healthy", [True, False])
+    def test_a_test_whose_name_starts_with_an_excluded_one_still_runs(self, audit, healthy):
+        """pytest reads a deselected id as a prefix."""
+        _write(audit.root, "tests/test_suite.py",
+               "import pytest\n\n\ndef test_ok():\n    pass\n\n\n"
+               "@pytest.mark.parametrize('x', [1, 2])\ndef test_pool(x):\n    assert False\n\n\n"
+               f"def test_pool_size():\n    assert {healthy}\n")
+        _write(audit.root, "pytest.ini", "[pytest]\naddopts = -q\n")
+        audit.exclude("tests/test_renamed_since.py::test_pool")
+        audit.exclude("tests/test_suite.py::test_pool")
+        result = audit.record()
+        assert result.returncode == (0 if healthy else 1), result.stdout + result.stderr
+        assert "-q tests/test_suite.py::test_pool_size\n" in result.stderr, "it runs on its own"
+        assert (verify_suite.RECORD_MARKER in result.stdout) is healthy
+
+    @pytest.mark.parametrize("test_id", ["tests/", "tests/test_suite.py", "tests/test_suite.py::"])
+    def test_an_exclusion_names_a_test_and_not_a_file(self, audit, test_id):
+        assert audit.exclude(test_id, check=False).returncode != 0
+
+    def test_status_lists_the_tests_that_do_not_run(self, audit):
+        audit.exclude(self.BROKEN)
+        audit.sah(*seed("fix_loop"))
+        audit.exclude("tests/test_suite.py::test_ok")
+        audit.sah("render")
+        for name in ("STATUS.md", "SUMMARY.md"):
+            text = Path(audit.root, "docs", "holtz", name).read_text(encoding="utf-8")
+            assert f"`{self.BROKEN}`: needs a semaphore" in text, name
+            assert "test_ok" not in text, name
 
 
 # ── real_daemon: what only the engine can decide ─────────────────────────────
@@ -1175,12 +1543,18 @@ class TestAgainstRealDaemon:
         assert self._greens(real_daemon) == []
 
     def test_an_interpreter_that_is_a_script_records_nothing(self, real_daemon, tmp_path):
-        """V6's other door: `$HOLTZ_PYTHON` naming a script that prints a count."""
+        """V6's other door: a recorded interpreter that is a script printing a count."""
         root = self._prepare(real_daemon)
         fake = tmp_path / "python"
         fake.write_text("#!/bin/sh\necho '9 passed'\n")
         fake.chmod(0o755)
-        env = {"SAHJHAN_DAEMON_SOCKET": real_daemon["sock_path"], "HOLTZ_PYTHON": str(fake)}
+        subprocess.run(
+            [real_daemon["binary"], "--config-dir", real_daemon["config_dir"],
+             "event", "toolchain_recorded", "--field", "project=t", "--field", "run=1",
+             "--field", "auditor=holtz", "--field", "lint=none", "--field", f"python={fake}"],
+            cwd=root, capture_output=True, text=True, check=True, timeout=10,
+        )
+        env = {"SAHJHAN_DAEMON_SOCKET": real_daemon["sock_path"]}
         run = _run_verify(root, "--record", "--scope", "full", env=env)
         assert run.returncode == 0, "the script exits 0, so verify_suite prints a marker"
 

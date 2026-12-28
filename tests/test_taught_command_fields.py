@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -30,7 +31,7 @@ import taught_commands as tc  # noqa: E402
 
 pytestmark = pytest.mark.contract
 
-#: The full-field form `phase-fix-loop.md` step 3 and `hooks.toml`'s TDD block
+#: The full-field form `fixer-brief.md` step 3 and `hooks.toml`'s TDD block
 #: message both teach. Spelled once here so a test cannot drift from the file.
 _TDD_RECORD = (
     "sahjhan event test_failed_before_fix "
@@ -109,10 +110,25 @@ class TestEveryTaughtFormIsRunnable:
             line for line in lines if not line.strip().startswith("ok")
         )
 
+    def test_nothing_taught_names_a_field_the_schema_lacks(self):
+        """The engine records an undeclared field without a word."""
+        with open(tc.EVENTS_TOML, "rb") as fh:
+            events = tomllib.load(fh)["events"]
+        declared = {
+            name: {field["name"] for field in spec.get("fields", [])}
+            for name, spec in events.items()
+        }
+        extra = {
+            f"{c.where} {c.event_type}": sorted(c.fields - declared.get(c.event_type, set()))
+            for c in tc.all_taught_commands()
+            if c.fields - declared.get(c.event_type, set())
+        }
+        assert not extra, extra
+
     def test_the_taught_tdd_record_is_complete(self):
         command = next(
             c for c in tc.all_taught_commands()
-            if c.source.endswith("phase-fix-loop.md")
+            if c.source.endswith("fixer-brief.md")
             and c.event_type == "test_failed_before_fix"
         )
         assert tc.missing_fields(command) == set()
@@ -128,7 +144,7 @@ class TestEveryTaughtFormIsRunnable:
         """
         skill = next(
             c for c in tc.all_taught_commands()
-            if c.source.endswith("phase-fix-loop.md")
+            if c.source.endswith("fixer-brief.md")
             and c.event_type == "test_failed_before_fix"
         )
         message = next(
@@ -194,17 +210,17 @@ class TestTheEngineAgreesWithTheStaticCheck:
             combined
         )
 
-    def test_the_full_form_is_accepted(self, real_daemon):
+    def test_the_full_form_is_accepted(self, seeded_daemon):
         """Non-vacuity: the difference is the fields, not the command."""
         from two_actors import TwoActors
 
-        actors = TwoActors(real_daemon)
+        actors = TwoActors(seeded_daemon)
         actors.bootstrap()
-        result = self._run(real_daemon, _TDD_RECORD)
+        result = self._run(seeded_daemon, _TDD_RECORD)
         assert result.returncode == 0, result.stdout + result.stderr
 
-    def test_the_string_the_skill_file_teaches_runs(self, real_daemon):
-        """V3 — the exact line from `phase-fix-loop.md`, not a paraphrase.
+    def test_the_string_the_skill_file_teaches_runs(self, seeded_daemon):
+        """V3 — the exact line from `fixer-brief.md`, not a paraphrase.
 
         Taken from the file at test time and run against the binary. A test
         carrying its own copy of the command would go green while the file it
@@ -215,12 +231,12 @@ class TestTheEngineAgreesWithTheStaticCheck:
         """
         from two_actors import TwoActors
 
-        actors = TwoActors(real_daemon)
+        actors = TwoActors(seeded_daemon)
         actors.bootstrap()
 
         taught = next(
             c for c in tc.all_taught_commands()
-            if c.source.endswith("phase-fix-loop.md")
+            if c.source.endswith("fixer-brief.md")
             and c.event_type == "test_failed_before_fix"
         )
         command = (
@@ -232,7 +248,7 @@ class TestTheEngineAgreesWithTheStaticCheck:
         )
         assert "BH-NNN" not in command and "run=N" not in command, command
 
-        result = self._run(real_daemon, command)
+        result = self._run(seeded_daemon, command)
         assert result.returncode == 0, (
             f"the taught command still does not run:\n{command}\n"
             + result.stdout + result.stderr

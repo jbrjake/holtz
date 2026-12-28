@@ -11,7 +11,7 @@ reason: nothing a gate reads passes through the agent.
   triaged / retired  — re-derived here from the ledger and the command as
                        typed, never read from the script's report
   project / run      — from the tree and the ledger
-  phase / step       — constants: a sweep is Step 11b of the fix loop, and the
+  phase / step       — constants: the sweep is part of Step 15, and the
                        doc that teaches it is pinned against them in the suite
 
 Two signals must agree before anything is written. The host says the command
@@ -53,6 +53,7 @@ from _common import (  # noqa: E402
     bash_output,
     exit_ok,
     exit_warn,
+    project_name,
     read_event,
     record_authed_event,
 )
@@ -107,7 +108,12 @@ def _warn_if_it_meant_to_record(command: str, event: dict) -> None:
         return
     if not looks_like_a_record(command, SCRIPT_TAIL):
         return
-    exit_warn(not_the_taught_form('stale_sweep_complete', TAUGHT_PREFIX), "PostToolUse")
+    exit_warn(
+        not_the_taught_form(
+            "stale_sweep_complete", TAUGHT_PREFIX, command, SCRIPT_TAIL, _verdicts,
+        ),
+        "PostToolUse",
+    )
 
 
 def main() -> None:
@@ -127,9 +133,9 @@ def main() -> None:
     if _evidence(bash_output(event)) is None:
         # The command the host says succeeded, without the line the script
         # prints once it has checked the board. Warned rather than passed over
-        # in silence: nothing was recorded, so the round is still owed and the
-        # next `iteration_boundary` will block with no obvious connection to
-        # this moment.
+        # in silence: nothing was recorded, so the sweep is still owed and
+        # `final_sweep_start` will block with no obvious connection to this
+        # moment.
         exit_warn(
             "stale_sweep_complete NOT recorded: the sweep command reported "
             f"success but its '{RECORD_MARKER}' evidence line is missing from "
@@ -164,7 +170,7 @@ def main() -> None:
     assert result is not None
 
     fields = {
-        "project": os.path.basename(root),
+        "project": project_name(cwd),
         "run": result.run,
         "auditor": "holtz",
         "phase": SWEEP_PHASE,
@@ -178,7 +184,7 @@ def main() -> None:
     except (OSError, RuntimeError) as exc:
         exit_warn(
             f"stale_sweep_complete NOT recorded: the daemon refused ({exc}). "
-            "The round is still owed and iteration_boundary will block.",
+            "The sweep is still owed and final_sweep_start will block.",
             "PostToolUse",
         )
 

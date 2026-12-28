@@ -25,8 +25,8 @@ hardened), so `TestTheEmitStampsTheCallersTree` is the test that would catch a
 half-applied migration.
 
 **Why two config surfaces, and why neither is a hand-written copy.** The gate
-half is driven against holtz's own `enforcement/` directory. The emit half
-cannot be: firing an emit needs a real `transition`, a real transition needs
+half is driven against holtz's own `enforcement/`, with `seeded_plugin`'s way
+into `fix_loop` added to it. The emit half needs more: firing an emit needs a real `transition`, a real transition needs
 every gate green, and gate 3 wants a `suite_green` — a `restricted` event that
 a real daemon refuses to write for a test process (`auth_failed`, reason
 `pid_resolution_failed`; the caller is pytest, not a hash-pinned hook). So the
@@ -40,7 +40,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -51,11 +50,11 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from git_env import scrubbed_env  # noqa: E402
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-CONFIG_DIR = str(REPO_ROOT / "enforcement")
 
 #: The finding the worktree's commit message names, and the project's does not.
 ITEM = "BH-101"
@@ -126,7 +125,7 @@ class FixLoopProject:
         return subprocess.run(
             [self.binary, "--config-dir", self.config_dir, *args],
             cwd=cwd, capture_output=True, text=True,
-            env={**scrubbed_env(), "CLAUDE_PLUGIN_ROOT": str(REPO_ROOT)},
+            env={**scrubbed_env(), "CLAUDE_PLUGIN_ROOT": os.path.dirname(self.config_dir)},
         )
 
     def head(self, cwd: str) -> str:
@@ -182,17 +181,18 @@ def _build(tmp_path, config_dir: str) -> FixLoopProject:
     project = FixLoopProject(
         main=main, worktree=worktree, binary=binary, config_dir=config_dir,
     )
-    # Reaching `fix_loop` is a precondition, not the claim: seeded as an event
-    # rather than driven through run_start / recon_complete / fix_loop_start /
-    # resume, whose own gates are a different subject entirely.
-    seeded = project.sahjhan(
-        "event", "state_transition",
-        "--field", "from=awaiting_clear", "--field", "to=fix_loop",
-        "--field", "command=resume", "--field", "run=1",
-        "--field", "auditor=holtz", "--field", "project=holtz",
-        cwd=main,
-    )
+    # Reaching `fix_loop` is a precondition, not the claim: seeded rather than
+    # driven through run_start / recon_complete / fix_loop_start / resume,
+    # whose own gates are a different subject entirely.
+    seeded = project.sahjhan(*seed("fix_loop"), cwd=main)
     assert seeded.returncode == 0, seeded.stderr or seeded.stdout
+    # The emit takes project, run and auditor from the run's earlier events. In
+    # the fix loop the nearest is the `fix_start` for the finding.
+    started = project.sahjhan(
+        "event", "fix_start", "--field", "project=holtz", "--field", "run=1",
+        "--field", "auditor=holtz", "--field", f"finding_id={ITEM}", cwd=main,
+    )
+    assert started.returncode == 0, started.stderr or started.stdout
 
     assert project.head(main) != project.head(worktree), (
         "the fixture proves nothing if both trees are at the same commit"
@@ -203,14 +203,13 @@ def _build(tmp_path, config_dir: str) -> FixLoopProject:
 @pytest.fixture
 def fix_loop_project(tmp_path):
     """Driven against holtz's own `enforcement/`, gates as shipped."""
-    return _build(tmp_path, CONFIG_DIR)
+    return _build(tmp_path, str(make_seeded_plugin(tmp_path) / "enforcement"))
 
 
 @pytest.fixture
 def emit_project(tmp_path):
     """Same, against a derived config whose only `fix_commit` gate is gate 2."""
-    derived = str(tmp_path / "config")
-    shutil.copytree(CONFIG_DIR, derived)
+    derived = str(make_seeded_plugin(tmp_path) / "enforcement")
     _only_the_commit_message_gate(derived)
     return _build(tmp_path, derived)
 

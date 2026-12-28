@@ -53,6 +53,22 @@ For straightforward items where the root cause is obvious from the finding:
 1. Write failing test. Verify it fails. Record `test_failed_before_fix`. Minimal fix. Then Per-Fix Hardening below, then [phase-fix-loop.md](phase-fix-loop.md) A.7–A.9 for the commit, the rebase, and the one recorded run.
 2. If mutation data exists from step 0e.1, re-run the mutation tool on the changed function(s) and note the before/after mutation kill rate in the commit body (e.g., 'Mutation kill rate: 67% → 92%'). Quality check, not gate.
 
+### Test-only findings
+
+A `test/*` finding says a test is missing or too weak. The code may be right, and then a new test passes. Show that it can fail on a mutant:
+
+1. Write the test, or strengthen the weak one, and run it. If it fails, the code is wrong: record that and go on as in step 1 above, with no mutant.
+2. If it passes, copy your worktree and break the copy. The gate refuses the edit in the worktree itself.
+   ```bash
+   M=$(mktemp -d) && cp -R . "$M" && rm -rf "$M/.git" && echo "$M"
+   ```
+   In the directory it prints, make one change to the code the test guards, the one the finding says no test would notice. Run the test there. It must fail. If it passes, the test misses what the finding is about: go back to 1.
+3. From your worktree, alone on its own Bash line, record the failure and say what you broke:
+   ```bash
+   sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_failed_before_fix --field project=<project> --field run=N --field auditor=holtz --field finding_id=BH-NNN --field test_name=... --field mutant="<file>:<line> <what was changed>"
+   ```
+4. There is no source to fix. Go on to Per-Fix Hardening, and commit the test.
+
 ## Investigation Path
 
 Use extended thinking (ultrathink) for this step — root cause analysis through six abstraction layers requires deep reasoning.
@@ -102,7 +118,7 @@ Do not silently drop the item.
 
 ## Priority Deferral
 
-For LOW and MEDIUM findings where the fix is legitimate but lower priority than the current audit scope. This is not a shortcut — attempt triage before deferring.
+For LOW and MEDIUM findings where the fix is legitimate but lower priority than the current audit scope. This is not a shortcut — attempt triage before deferring. A finding does not have to be deferred to be left: the hand-over to Step 14 leaves LOW and MEDIUM findings open.
 
 **LOW severity:** All LOW findings may be deferred.
 
@@ -132,10 +148,9 @@ This is per-fix robustness, not pattern analysis. Step 11 looks across fixes for
 
 After the fix passes its reproduction test. Order is [phase-fix-loop.md](phase-fix-loop.md) A.5-A.6 blast radius, A.7-A.8 hardening, A.9 recorded suite run.
 
-See [impact-graph-operations.md](impact-graph-operations.md) for the blast radius query commands and risk score update procedures.
+See [impact-graph-operations.md](impact-graph-operations.md) for the blast radius query commands.
 
 1. **Identify** the changed function(s)/module(s)
 2. **Query** the impact graph with `blast_radius` (depth 2, or depth 3 for architectural fixes)
-3. **For each node in the blast radius:** check assumptions, update edges
-4. **Update impact graph:** lower risk scores, add/update edges
-5. **Record:** `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event blast_radius --field project=holtz --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id={item_id} --field target_node=<node> --field depth=2 --field affected_count=N` — `fix_commit` gates on it.
+3. **For each node in the blast radius:** check assumptions
+4. **Record:** `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event blast_radius --field project=<project> --field run=N --field auditor=holtz --field phase=fix_loop --field step=10 --field finding_id={item_id} --field target_node=<node> --field depth=2 --field affected_count=N` — `fix_commit` gates on it.

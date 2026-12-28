@@ -183,13 +183,42 @@ intent = "finding must exist and its latest filing must be MEDIUM"
 # because that is the only place the engine can see fix-loop eligibility —
 # `fix_start` is an event, and the engine does not gate events (D30).
 #
-# The max-seq clause is the escape as much as the filter. `theoretical` means
-# no path has been found, not that none exists; a probe that establishes one
-# re-files the finding and this predicate flips, which is the legitimate way
-# back onto the board. A re-grade the other way takes it off.
+# The max-seq clause is the escape as much as the filter. A probe that
+# establishes a path to a `fault_injected` finding re-files it and this
+# predicate flips. A re-grade the other way takes it off the board. A
+# `theoretical` finding is deferred when it is filed, and a deferred id stays
+# off the worklist whatever its latest grade, so a path to one is a new finding.
 [queries.item_is_user_reachable]
 sql = "SELECT count(*) >= 1 FROM events WHERE type='finding' AND id='{{item_id}}' AND reachability='user_reachable' AND seq = (SELECT MAX(g.seq) FROM events g WHERE g.type='finding' AND g.id='{{item_id}}')"
 intent = "finding must exist and its latest filing must be user_reachable"
+
+[queries.item_filed]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='finding' AND id='{{item_id}}'"
+intent = "finding must exist"
+
+# The TDD gate in hooks.toml stops an edit made with no failing test, when it
+# can see the edit. It cannot see one made inside an interpreter: a `python3 -`
+# heredoc, `perl -pi`, `patch`. This asks the same question of the finding when
+# its fix is committed, over the same window: a failing test recorded since the
+# finding was last resolved. `tdd_evidence` is what `tdd_courier.py` writes from
+# `event test_failed_before_fix`, so recording one is always the way through.
+[queries.item_has_failing_test]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='tdd_evidence' AND finding_id='{{item_id}}' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE type='finding_resolved' AND id='{{item_id}}'), 0)"
+intent = "finding must have a failing test recorded since it was last resolved"
+
+# The two records a fixer makes after its fix. Each has to name the finding:
+# fixers work side by side, and a sibling's record says nothing about this fix.
+# The window opens at the finding's last `fix_start`, so a discarded attempt does
+# not vouch for the next one, or at its last resolution, so a second fix that
+# skips `fix_start` is asked too. A sibling's commit moves neither. Both events
+# are the agent's to record, so recording one is always the way through.
+[queries.item_has_blast_radius]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='blast_radius' AND finding_id='{{item_id}}' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE (type='fix_start' AND finding_id='{{item_id}}') OR (type='finding_resolved' AND id='{{item_id}}')), 0)"
+intent = "finding must have a blast radius check recorded since its last fix_start"
+
+[queries.item_has_hardening_complete]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='hardening_complete' AND finding_id='{{item_id}}' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE (type='fix_start' AND finding_id='{{item_id}}') OR (type='finding_resolved' AND id='{{item_id}}')), 0)"
+intent = "finding must have its hardening recorded since its last fix_start"
 
 # count(DISTINCT id), not count(*): this is a policy on findings, and the
 # ledger holds rows. A MEDIUM re-filed under its own id is a correction, not a
@@ -279,7 +308,7 @@ intent = "every fault_injected finding must be hardened or deferred"
 # it, whoever asks.
 # Item 50: the `id` column is the second consumer. The pending-commit discharge
 # matches a charge against `commit_hash`, and a rewrite — `git rebase`, which
-# `phase-fix-loop.md` prescribes, or `git commit --amend` — moves that hash
+# `fixer-brief.md` prescribes, or `git commit --amend` — moves that hash
 # after the tracker charged it. The finding id is what the rewrite preserves,
 # because the message does; `fix_commit`'s gate already requires the registered
 # commit's `%B` to carry it. So the two columns are the two ends of one match
@@ -349,9 +378,25 @@ intent = "no open LOW findings remain"
 # therefore does not move this predicate. `defer batch` reaches `converge`'s
 # conjunct through the next round it lets the run complete, not by acting on
 # the rounds already recorded.
+#
+# **Once pattern rounds stop, `/clear` windows take their place**, RULED (Jon,
+# 2026-12-24). Rounds stop after the eighth, or after two in a row that add no
+# pattern, and with no new round the measure above would keep its last answer for
+# good: blind if that was false, and a `converge` nothing could clear if it was
+# true. So the CASE hands over on the condition that ends the obligation in
+# `pattern_analysis_overdue`.
+#
+# A window runs from one `/clear` to the next, so it opens at a transition into
+# `awaiting_clear`. It diverges when more findings were first filed in it than
+# first retired, and three in a row trip the breaker. `x` is each finding's first
+# filing and first retirement, so a correction is not a filing. A window with
+# neither does not exist here: it cannot join a streak or break one, which is what
+# stops a run reaching `converge` by clearing into an empty window.
+#
+# `ROW_NUMBER` picks the last three, and not a LIMIT, for the reason given above.
 [queries.amplification_diverging]
-sql = "SELECT count(*) >= 3 FROM (SELECT r.seq FROM events r JOIN events f ON f.seq <= r.seq AND f.seq > COALESCE((SELECT MIN(s.seq) FROM events s WHERE s.type='state_transition' AND s.to='fix_loop'), 0) WHERE r.type='pattern_analysis_complete' AND r.seq >= COALESCE((SELECT MAX(a.seq) FROM events a WHERE a.type='pattern_analysis_complete' AND a.seq < (SELECT MAX(b.seq) FROM events b WHERE b.type='pattern_analysis_complete' AND b.seq < (SELECT MAX(c.seq) FROM events c WHERE c.type='pattern_analysis_complete'))), 0) GROUP BY r.seq HAVING count(DISTINCT CASE WHEN f.type='finding' THEN f.id END) > count(DISTINCT CASE WHEN f.type IN ('finding_resolved','finding_deferred') THEN f.id END))"
-intent = "more findings filed than retired (resolved or deferred) since fix_loop_start, for three consecutive rounds"
+sql = "SELECT CASE WHEN ((SELECT count(*) FROM events WHERE type='pattern_analysis_complete') >= 8 OR (SELECT count(*) FROM events e WHERE e.type='pattern_analysis_complete' AND CAST(e.patterns_found AS INTEGER) = 0 AND e.seq >= COALESCE((SELECT MAX(p.seq) FROM events p WHERE p.type='pattern_analysis_complete' AND p.seq < (SELECT MAX(q.seq) FROM events q WHERE q.type='pattern_analysis_complete')), 0)) >= 2) THEN (SELECT count(*) = 3 FROM (SELECT w.filed, w.retired, ROW_NUMBER() OVER (ORDER BY w.opened DESC) AS n FROM (SELECT p.opened, SUM(p.f) AS filed, SUM(p.r) AS retired FROM (SELECT x.id, x.f, x.r, COALESCE(MAX(b.seq), 0) AS opened FROM (SELECT a.id, 1 AS f, 0 AS r, MIN(a.seq) AS seq FROM events a WHERE a.type='finding' GROUP BY a.id UNION ALL SELECT c.id, 0 AS f, 1 AS r, MIN(c.seq) AS seq FROM events c WHERE c.type IN ('finding_resolved','finding_deferred') GROUP BY c.id) x LEFT JOIN events b ON b.type='state_transition' AND b.to='awaiting_clear' AND b.seq < x.seq WHERE x.seq > COALESCE((SELECT MIN(s.seq) FROM events s WHERE s.type='state_transition' AND s.to='fix_loop'), 0) GROUP BY x.id, x.f, x.r) p GROUP BY p.opened) w) z WHERE z.n <= 3 AND z.filed > z.retired) ELSE (SELECT count(*) >= 3 FROM (SELECT r.seq FROM events r JOIN events f ON f.seq <= r.seq AND f.seq > COALESCE((SELECT MIN(s.seq) FROM events s WHERE s.type='state_transition' AND s.to='fix_loop'), 0) WHERE r.type='pattern_analysis_complete' AND r.seq >= COALESCE((SELECT MAX(a.seq) FROM events a WHERE a.type='pattern_analysis_complete' AND a.seq < (SELECT MAX(b.seq) FROM events b WHERE b.type='pattern_analysis_complete' AND b.seq < (SELECT MAX(c.seq) FROM events c WHERE c.type='pattern_analysis_complete'))), 0) GROUP BY r.seq HAVING count(DISTINCT CASE WHEN f.type='finding' THEN f.id END) > count(DISTINCT CASE WHEN f.type IN ('finding_resolved','finding_deferred') THEN f.id END))) END"
+intent = "more findings filed than retired (resolved or deferred): since fix_loop_start for three consecutive rounds, or once rounds have stopped, in each of the last three /clear windows"
 
 [queries.medium_deferral_budget]
 sql = "SELECT (SELECT count(DISTINCT id) FROM events WHERE type='finding_deferred' AND reason='medium_budget') < (SELECT count(DISTINCT f.id) FROM events f WHERE f.type='finding' AND f.severity='MEDIUM' AND f.seq = (SELECT MAX(g.seq) FROM events g WHERE g.type='finding' AND g.id = f.id)) / 2"
@@ -414,26 +459,23 @@ intent = "MEDIUM deferrals must not exceed 50% of total MEDIUM findings"
 # `pattern_ids` is a joined string, and fencing both sides with commas is what
 # stops PAT-1 matching PAT-10. A NULL on either side yields NULL and drops out,
 # which is right for a dry round and for an unattributed finding.
-# The swap (P0.2, D8). Past ~round 8 the owed round is satisfied by a stale
-# sweep *instead of* pattern analysis, and the plan's ~220-470 agent-min saving
-# rests substantially on that: a round costs a 17.9-min median and adds board,
-# while the sweep that triaged all 68 open HIGHs did it in 14 min and retired
-# four findings writing no code.
 #
-# It is spelled as one floor over two event types rather than as a fourth
-# conjunct. A conjunct that merely withdrew the obligation past round 8 would
-# withdraw it *permanently* — nothing would raise it again, because the only
-# thing that resets this counter is a round, and no round is owed. Widening the
-# floor keeps the obligation cycling on exactly the same "3+ resolved since"
-# rule, with a sweep now able to be the thing it counts from.
-#
-# The ordinal is `count(*)` of the rounds so far, evaluated inside the floor so
-# a `stale_sweep_complete` only becomes a reset once the run has actually got
-# there. Before round 8 a sweep is still worth running and still costs nothing
-# here; it simply does not discharge a round.
+# The last conjunct is the eight-round stop, RULED (Jon, 2026-12-24): after
+# round 8 a run owes nothing more. The obligation lapses for good, as it does
+# after two dry rounds. A stale sweep has no part in it; one is owed once, just
+# before the final sweep (`stale_sweep_before_final`).
 [queries.pattern_analysis_overdue]
-sql = "SELECT (SELECT count(*) FROM events WHERE type='finding_resolved' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE type='pattern_analysis_complete' OR (type='stale_sweep_complete' AND (SELECT count(*) FROM events WHERE type='pattern_analysis_complete') >= 8)), 0)) >= 3 AND (SELECT count(*) FROM events e WHERE e.type='pattern_analysis_complete' AND CAST(e.patterns_found AS INTEGER) = 0 AND e.seq >= COALESCE((SELECT MAX(p.seq) FROM events p WHERE p.type='pattern_analysis_complete' AND p.seq < (SELECT MAX(q.seq) FROM events q WHERE q.type='pattern_analysis_complete')), 0)) < 2 AND (SELECT count(*) FROM (SELECT DISTINCT f.id FROM events f JOIN events p2 ON p2.type='pattern_analysis_complete' AND strpos(','||p2.pattern_ids||',', ','||f.pattern_id||',') > 0 WHERE f.type='finding' AND f.id NOT IN (SELECT r.id FROM events r WHERE r.type='finding_resolved') AND f.id NOT IN (SELECT d.id FROM events d WHERE d.type='finding_deferred'))) <= 25"
-intent = "3+ findings resolved since the last pattern analysis, unless the last two rounds added no pattern or more than 25 pattern-filed findings are open"
+sql = "SELECT (SELECT count(*) FROM events WHERE type='finding_resolved' AND seq > COALESCE((SELECT MAX(seq) FROM events WHERE type='pattern_analysis_complete'), 0)) >= 3 AND (SELECT count(*) FROM events e WHERE e.type='pattern_analysis_complete' AND CAST(e.patterns_found AS INTEGER) = 0 AND e.seq >= COALESCE((SELECT MAX(p.seq) FROM events p WHERE p.type='pattern_analysis_complete' AND p.seq < (SELECT MAX(q.seq) FROM events q WHERE q.type='pattern_analysis_complete')), 0)) < 2 AND (SELECT count(*) FROM (SELECT DISTINCT f.id FROM events f JOIN events p2 ON p2.type='pattern_analysis_complete' AND strpos(','||p2.pattern_ids||',', ','||f.pattern_id||',') > 0 WHERE f.type='finding' AND f.id NOT IN (SELECT r.id FROM events r WHERE r.type='finding_resolved') AND f.id NOT IN (SELECT d.id FROM events d WHERE d.type='finding_deferred'))) <= 25 AND (SELECT count(*) FROM events WHERE type='pattern_analysis_complete') < 8"
+intent = "3+ findings resolved since the last pattern analysis, unless eight rounds have run, the last two added no pattern, or more than 25 pattern-filed findings are open"
+
+# RULED (Jon, 2026-12-24): one stale sweep, just before the final sweep. It gates
+# `final_sweep_start`. The floor is the first time every lens was complete, so a
+# sweep from the fix loop does not count, and a run that comes back through
+# `sweep_dirty` does not owe a second one. An empty board is swept with
+# `--present ""`, so there is always a sweep to record.
+[queries.stale_sweep_before_final]
+sql = "SELECT count(*) >= 1 FROM events WHERE type='stale_sweep_complete' AND seq > COALESCE((SELECT MIN(seq) FROM events WHERE type='state_transition' AND command='all_perspectives'), 0)"
+intent = "one stale sweep must be recorded once every lens is complete"
 
 # P0.2's round cap and its obligation (D7). A round's job is to find siblings;
 # the audited run's rounds filed 2.43 findings per fix and the board rose
@@ -668,6 +710,20 @@ intent = "every CRITICAL filed under this lens must be resolved — only the cou
 [queries.lens_user_reachable_high_closed]
 sql = "SELECT count(*) = 0 FROM (SELECT f.id FROM events f WHERE f.type='finding' AND f.severity='HIGH' AND f.reachability='user_reachable' AND f.perspective='{{current_perspective}}' AND f.seq = (SELECT MAX(g.seq) FROM events g WHERE g.type='finding' AND g.id = f.id) AND f.id NOT IN (SELECT r.id FROM events r WHERE r.type='finding_resolved') AND f.id NOT IN (SELECT d.id FROM events d WHERE d.type='finding_deferred'))"
 intent = "every user-reachable HIGH filed under this lens must be resolved or deferred"
+
+# RULED (Jon, 2026-12-24): an iteration is clean by the line `converge` draws,
+# and no timer spaces two of them.
+#
+# `p` pairs each `iteration_complete` of this lens with the last
+# `lens_sweep_started` before it, and counts distinct sweeps, so two records of
+# one sweep are one. The NOT IN drops an iteration recorded over an open CRITICAL
+# or `user_reachable` HIGH: `f` is the finding's latest filing as of that row
+# (`g` finds a later one), and `c` is what had closed it by then. What closes one
+# is what closes it in the two queries above. Dropping a row strands nothing:
+# record the iteration again once the finding is closed, for the same sweep.
+[queries.lens_swept_clean_twice]
+sql = "SELECT count(DISTINCT p.sweep) >= 2 FROM (SELECT i.seq AS seq, MAX(s.seq) AS sweep FROM events i JOIN events s ON s.type='lens_sweep_started' AND s.perspective=i.perspective AND s.seq < i.seq WHERE i.type='iteration_complete' AND i.perspective='{{current_perspective}}' GROUP BY i.seq) p WHERE p.seq NOT IN (SELECT i.seq FROM events i JOIN events f ON f.type='finding' AND f.perspective=i.perspective AND f.seq < i.seq LEFT JOIN events g ON g.type='finding' AND g.id=f.id AND g.seq > f.seq AND g.seq < i.seq LEFT JOIN events c ON c.id=f.id AND c.seq < i.seq AND (c.type='finding_resolved' OR (c.type='finding_deferred' AND (f.severity='HIGH' OR (f.reachability='theoretical' AND c.reason='theoretical' AND c.recorded_by='hook:hooks/theoretical_courier.py')))) WHERE i.type='iteration_complete' AND i.perspective='{{current_perspective}}' AND (f.severity='CRITICAL' OR (f.severity='HIGH' AND f.reachability='user_reachable')) AND g.seq IS NULL AND c.seq IS NULL)"
+intent = "this lens must be swept twice, with a clean iteration recorded after each sweep"
 
 [queries.quiz_exhaustions_resolved]
 sql = "SELECT count(*) = 0 FROM events e WHERE e.type='quiz_exhausted' AND e.perspective NOT IN (SELECT r.perspective FROM events r WHERE r.type='quiz_exhausted_resolved')"

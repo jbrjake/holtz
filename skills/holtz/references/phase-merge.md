@@ -10,16 +10,15 @@ Before starting any fix work, check whether Justine has produced results:
 2. **If Justine is still running** (no `docs/holtz/justine/JUSTINE-SUMMARY.md` and no `docs/holtz/justine/PUNCHLIST.md`), check her output files for stall indicators: no updates in >30 minutes, or 3 consecutive fix iterations with no progress. If stalled, proceed with whatever she has. If she's still actively working, wait — her breadth-first pass is fast.
 3. **If Justine has results**, first record the dispatch event (required by the `merge_complete` gate):
    ```
-   sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event merge_agent_dispatched --field project=holtz --field run=N \
-     --field auditor=holtz --field phase=merge --field step=9
+   sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event merge_agent_dispatched --field project=<project> --field run=N --field auditor=holtz
    ```
    Then dispatch the merge agent:
 
 ```
-Agent(subagent_type="merge-agent", prompt="Merge Justine's punchlist at docs/holtz/justine/PUNCHLIST.md into Holtz's ledger. Follow the merge protocol at ${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/merge-protocol.md: record each Justine-only finding with `sahjhan event finding` keeping her BJ-NNN id, re-file Holtz's id where her severity is higher. Merge impact graphs per protocol. Write MERGE-REPORT.md to docs/holtz/. Archive docs/holtz/justine/ to docs/holtz/archive/justine-{ISO date}/. Return: merged total, agreement count, Holtz-only count, Justine-only count, contradiction count.")
+Agent(subagent_type="merge-agent", prompt="Merge Justine's punchlist at docs/holtz/justine/PUNCHLIST.md into Holtz's ledger. Follow the merge protocol at ${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/merge-protocol.md: list the pairs at the same place, read them, and run the merge naming the pairs that are the same bug. Archive docs/holtz/justine/ to docs/holtz/archive/justine-{ISO date}/. Return: merged total, agreement count, Holtz-only count, Justine-only count, contradiction count.")
 ```
 
-4. **After the merge completes:** Read `docs/holtz/MERGE-REPORT.md` for blind spot analysis and contradiction flags. `docs/holtz/PUNCHLIST.md` is your Step 10 worklist. **Spot-check 2-3 items** against Justine's punchlist if the report shows disagreements or contradictions.
+4. **After the merge completes:** Read `docs/holtz/MERGE-REPORT.md`. `docs/holtz/PUNCHLIST.md` is your Step 10 worklist. **Check only the contradictions and the pairs graded differently against the code:** the entries under `## Contradictions`, `## Severity Disagreements` and `## Reachability Disagreements`. Read the code each entry is about and add what it shows to the entry. If the grade the merge used is wrong, re-file the id at the right one. Leave a contradiction open.
 5. **If no Justine output exists** (she wasn't dispatched or produced nothing), the worklist is unchanged.
 
 Run `sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" transition merge_complete` to advance protocol state.

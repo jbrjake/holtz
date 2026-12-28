@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
+
+import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
@@ -10,6 +13,9 @@ ENFORCEMENT_HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "hooks"))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
+from _resolve import ensure_sahjhan  # noqa: E402
+from hook_runner import run_hook  # noqa: E402
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 from test_sahjhan_integration import run_enforcement_hook  # noqa: E402
 
 
@@ -373,13 +379,9 @@ class TestGraduatedBlocking:
         code, output, _ = run_enforcement_hook("primer.py", primer_event, cwd=str(tmp_path))
         primer_msg = output.get("hookSpecificOutput", {}).get("additionalContext", "")
 
-        # Both must point to /plugin as the primary recovery action
-        assert "/plugin" in lifecycle_msg, (
-            f"_daemon_lifecycle.py message must reference /plugin as recovery. Got: {lifecycle_msg!r}"
-        )
-        assert "/plugin" in primer_msg, (
-            f"primer.py message must reference /plugin as recovery. Got: {primer_msg!r}"
-        )
+        assert lifecycle_msg == primer_msg
+        # Each word alone gives the tools back: test_sandbox_control.py.
+        assert "`holtz-start`" in primer_msg and "`holtz-stop`" in primer_msg, primer_msg
         # Both must reference the daemon log for diagnosis
         assert "sahjhan-daemon.log" in lifecycle_msg, (
             f"_daemon_lifecycle.py must mention daemon log for diagnosis. Got: {lifecycle_msg!r}"
@@ -439,3 +441,62 @@ class TestReadInitPid:
         (sahjhan_dir / "daemon-init-pid").write_text("not-a-number\n")
         from _common import _read_init_pid
         assert _read_init_pid(str(tmp_path)) is None
+
+
+@pytest.mark.slow
+@pytest.mark.hook_e2e
+class TestADeadDaemonCostsOnlyARunUnderWay:
+    """The key matters to a run in progress. Before one and after it, a daemon
+    that is gone is no loss, and no hook may call the audit terminated.
+    """
+
+    HOOKS = {
+        "_daemon_lifecycle.py": {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                 "tool_input": {"command": "ls"}},
+        "primer.py": {"hook_event_name": "UserPromptSubmit", "prompt": "hi"},
+        "session_start.py": {"hook_event_name": "SessionStart", "source": "startup"},
+        "stop_hook.py": {"hook_event_name": "Stop", "stop_hook_active": False},
+    }
+
+    @staticmethod
+    def _run_hook_in(state: str, hook: str, tmp_path, monkeypatch) -> tuple[bool, str]:
+        """(was the audit marked terminated, everything the hook said)."""
+        plugin = make_seeded_plugin(tmp_path)
+        root = tmp_path / "project"
+        root.mkdir()
+        commands = [("init",), ("ledger", "create", "--from", "run", "1", "--activate")]
+        if state != "idle":
+            commands.append(seed(state))
+        for args in commands:
+            subprocess.run(
+                [ensure_sahjhan(), "--config-dir", str(plugin / "enforcement"), *args],
+                cwd=root, check=True, capture_output=True,
+            )
+        gone = subprocess.Popen([sys.executable, "-c", ""])
+        gone.wait()
+        data_dir = root / "docs" / "holtz" / ".sahjhan"
+        (data_dir / "daemon-init-pid").write_text(f"{gone.pid}\n")
+        monkeypatch.setenv("SAHJHAN_DAEMON_SOCKET", str(tmp_path / "none.sock"))
+        output = run_hook(
+            str(plugin / "enforcement" / "hooks" / hook),
+            {"cwd": str(root), "session_id": "s",
+             **TestADeadDaemonCostsOnlyARunUnderWay.HOOKS[hook]},
+            cwd=str(root), env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin)},
+        )
+        return (data_dir / "terminated").exists(), str(output)
+
+    @pytest.mark.parametrize("hook", sorted(HOOKS))
+    @pytest.mark.parametrize("state", ["finalized", "idle"])
+    def test_a_finalized_or_unstarted_audit_is_not_terminated(
+        self, state, hook, tmp_path, monkeypatch,
+    ):
+        marked, said = self._run_hook_in(state, hook, tmp_path, monkeypatch)
+        assert not marked, said
+        assert "TERMINATED" not in said and "STOP IMMEDIATELY" not in said, said
+        assert '"deny"' not in said and "'deny'" not in said, said
+
+    @pytest.mark.parametrize("hook", sorted(HOOKS))
+    def test_a_run_under_way_is(self, hook, tmp_path, monkeypatch):
+        """The control: a daemon that dies mid-run takes the key with it."""
+        marked, said = self._run_hook_in("fix_loop", hook, tmp_path, monkeypatch)
+        assert marked, said

@@ -19,10 +19,12 @@ import importlib.util
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 import pytest
 
@@ -32,6 +34,8 @@ sys.path.insert(0, HOOKS_DIR)
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
 
 import _resolve  # noqa: E402
+from hook_runner import run_hook  # noqa: E402
+from seeded_plugin import seed  # noqa: E402
 from test_sahjhan_integration import run_enforcement_hook  # noqa: E402
 
 
@@ -348,6 +352,59 @@ class TestSettingsRoundTrip:
 
 @pytest.mark.slow
 @pytest.mark.integration
+class TestTheSettingsAreReplacedWhole:
+    """The daemon reads the settings on every request, and refuses to serve when
+    it cannot parse them."""
+
+    def _written_over(self, path, before):
+        path.write_text(json.dumps(before), encoding="utf-8")
+        return _load()
+
+    def test_the_write_is_atomic_to_a_reader(self, tmp_path, monkeypatch):
+        path = tmp_path / "settings.local.json"
+        module = self._written_over(path, {"was": 1})
+        seen = []
+        dump = json.dump
+
+        def read_while_writing(doc, fh, **kwargs):
+            dump(doc, fh, **kwargs)
+            seen.append(path.read_text(encoding="utf-8"))
+
+        monkeypatch.setattr(module.json, "dump", read_while_writing)
+        module._write_json(str(path), {"is": 2})
+        assert [json.loads(text) for text in seen] == [{"was": 1}]
+        assert json.loads(path.read_text(encoding="utf-8")) == {"is": 2}
+        assert os.listdir(tmp_path) == ["settings.local.json"]
+
+    def test_a_failed_write_leaves_what_was_there(self, tmp_path):
+        path = tmp_path / "settings.local.json"
+        module = self._written_over(path, {"was": 1})
+        with pytest.raises(TypeError):
+            module._write_json(str(path), {"is": object()})
+        assert json.loads(path.read_text(encoding="utf-8")) == {"was": 1}
+        assert os.listdir(tmp_path) == ["settings.local.json"]
+
+    def test_a_file_keeps_its_mode_and_a_new_one_gets_the_usual_one(self, tmp_path):
+        path = tmp_path / "settings.local.json"
+        module = self._written_over(path, {})
+        path.chmod(0o640)
+        module._write_json(str(path), {"is": 2})
+        assert path.stat().st_mode & 0o777 == 0o640
+
+        usual, new = tmp_path / "usual", tmp_path / "new" / "settings.local.json"
+        usual.touch()
+        module._write_json(str(new), {})
+        assert new.stat().st_mode & 0o777 == usual.stat().st_mode & 0o777
+
+    def test_a_symlink_keeps_pointing_at_its_file(self, tmp_path):
+        real, link = tmp_path / "dotfiles.json", tmp_path / "settings.local.json"
+        module = self._written_over(real, {"was": 1})
+        link.symlink_to(real)
+        module._write_json(str(link), {"is": 2})
+        assert link.is_symlink()
+        assert json.loads(real.read_text(encoding="utf-8")) == {"is": 2}
+
+
 class TestArmDisarmAgainstALiveDaemon:
     """The unit tests above check the parts; this checks that they add up.
 
@@ -367,6 +424,9 @@ class TestArmDisarmAgainstALiveDaemon:
         # and the daemon resolved this hook to a trusted caller. Anything less
         # and the receipt names which of the two failed.
         assert receipt.startswith("HOLTZ ARMED"), receipt
+        # The daemon read the settings. Nothing has looked at a shell yet.
+        assert "shell is sandboxed" not in receipt
+        assert "checks that this session's shell is confined" in receipt
 
         sock = os.path.join(env["home"], ".holtz", "run")
         assert os.path.isdir(sock)
@@ -444,3 +504,148 @@ class TestArmDisarmAgainstALiveDaemon:
             "the daemon kept serving with the boundary removed — "
             "[daemon] require_sandbox is not armed in enforcement/protocol.toml"
         )
+
+
+@pytest.mark.slow
+@pytest.mark.hook_e2e
+@pytest.mark.parametrize(("hook", "tool_name", "tool_input"), [
+    ("pre_tool_hook.py", "Write", {"file_path": "src/x.py", "content": "x"}),
+    ("commit_gate.py", "Bash", {"command": "git commit -m second"}),
+])
+def test_a_run_the_user_ended_gates_no_edit_and_no_commit(
+    seeded_daemon, hook, tool_name, tool_input,
+):
+    """Its ledger still reads `fix_loop`, and there is no fix loop."""
+    root = seeded_daemon["project_root"]
+    sah = [seeded_daemon["binary"], "--config-dir", seeded_daemon["config_dir"]]
+    for args in (["ledger", "create", "--from", "run", "1", "--activate"], seed("fix_loop")):
+        subprocess.run([*sah, *args], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "init", "-q", root], check=True)
+
+    def fire(name: str, event_name: str, tool: str, given: dict, **more: object) -> dict:
+        return run_hook(
+            os.path.join(seeded_daemon["hooks_dir"], name),
+            {"cwd": root, "session_id": "s", "hook_event_name": event_name,
+             "tool_name": tool, "tool_input": given, **more},
+            cwd=root, env={**os.environ, "CLAUDE_PLUGIN_ROOT": seeded_daemon["plugin_root"]},
+        )
+
+    # A first commit, which the tracker charges until `fix_commit` registers it.
+    subprocess.run(
+        ["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+         "commit", "-q", "--allow-empty", "-m", "first"], check=True,
+    )
+    for command in (" ".join([*sah, "status"]), "git commit -m first"):
+        fire("protocol_tracker.py", "PostToolUse", "Bash", {"command": command},
+             tool_response={"stdout": "[main 1234567] first", "stderr": ""})
+
+    if "file_path" in tool_input:
+        tool_input = {**tool_input, "file_path": os.path.join(root, tool_input["file_path"])}
+
+    def verdict() -> str:
+        output = fire(hook, "PreToolUse", tool_name, tool_input)
+        assert "hookSpecificOutput" in output, output
+        return output["hookSpecificOutput"]["permissionDecision"]
+
+    assert verdict() == "deny", "the control: a run under way does gate this"
+    assert sandbox_control.end_run(root)
+    assert verdict() == "allow"
+
+
+@pytest.mark.slow
+@pytest.mark.hook_e2e
+class TestArmingAfterTheDaemonDied:
+    """RULED (Jon, 2026-12-24): `holtz-start` says the old run is over, clears
+    the marker and arms for the next audit (ho-qen8mje).
+    """
+
+    @staticmethod
+    def _sah(env: dict, *args: str) -> None:
+        subprocess.run(
+            [_resolve.ensure_sahjhan(), "--config-dir",
+             os.path.join(REPO_ROOT, "enforcement"), *args],
+            cwd=env["project"], check=True, capture_output=True, timeout=30,
+        )
+
+    @staticmethod
+    def _hook(env: dict, name: str, **event: object) -> dict:
+        _, output, _ = run_enforcement_hook(
+            name, {"cwd": env["project"], "session_id": "s", **event}, cwd=env["project"],
+            env={**os.environ, "HOME": env["home"], "CLAUDE_PLUGIN_ROOT": REPO_ROOT},
+        )
+        return output
+
+    @staticmethod
+    def _data(env: dict, name: str) -> str:
+        return os.path.join(env["project"], "docs", "holtz", ".sahjhan", name)
+
+    def _kill_the_daemon(self, env: dict) -> None:
+        with open(self._data(env, "daemon-init-pid"), encoding="utf-8") as fh:
+            pid = int(fh.read())
+        os.kill(pid, signal.SIGKILL)
+        for _ in range(50):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        pytest.fail(f"daemon {pid} would not die")
+
+    def _start_run(self, env: dict, number: str) -> None:
+        self._sah(env, "ledger", "create", "--from", "run", number, "--activate")
+        self._sah(env, "transition", "run_start")
+
+    def _said(self, env: dict, prompt: str) -> str:
+        output = self._hook(env, "primer.py", prompt=prompt)
+        return output.get("hookSpecificOutput", {}).get("additionalContext", "")
+
+    def test_it_clears_a_stale_terminated_marker_and_ends_the_run(self, armed_project):
+        env, _ = armed_project
+        self._start_run(env, "1")
+        self._kill_the_daemon(env)
+        assert "AUDIT TERMINATED" in self._said(env, "hi")
+        assert os.path.exists(self._data(env, "terminated"))
+
+        receipt = _run_verb(env, "holtz-start")
+        assert "HOLTZ ARMED" in receipt, receipt
+        assert "run is over" in receipt, receipt
+        assert not os.path.exists(self._data(env, "terminated"))
+
+        bash = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                "tool_input": {"command": "ls"}}
+        verdict = self._hook(env, "_daemon_lifecycle.py", **bash)
+        assert verdict["hookSpecificOutput"]["permissionDecision"] == "allow", verdict
+        said = self._said(env, "/holtz")
+        assert "SAHJHAN RUN ENDED" in said and "ledger create --from run N" in said, said
+        assert self._hook(env, "stop_hook.py").get("decision") != "block"
+
+    def test_the_next_run_is_held_like_any_other(self, armed_project):
+        """The control: only the run that ended is let go."""
+        env, _ = armed_project
+        self._start_run(env, "1")
+        self._kill_the_daemon(env)
+        _run_verb(env, "holtz-start")
+        self._start_run(env, "2")
+        assert "RESUME CONTEXT — Run 2" in self._said(env, "hi")
+        assert self._hook(env, "stop_hook.py").get("decision") == "block"
+        self._kill_the_daemon(env)
+        assert "AUDIT TERMINATED" in self._said(env, "hi")
+
+    def test_arming_clears_a_marker_left_on_an_audit_never_started(self, armed_project):
+        env, _ = armed_project
+        with open(self._data(env, "terminated"), "w", encoding="utf-8") as fh:
+            fh.write("reason: daemon_pid_dead\n")
+        receipt = _run_verb(env, "holtz-start")
+        assert not os.path.exists(self._data(env, "terminated"))
+        assert "run is over" not in receipt, receipt
+
+    @pytest.mark.parametrize("word", ["holtz-start", "holtz-stop"])
+    def test_the_primer_leaves_the_two_words_alone(self, armed_project, word):
+        """Both hooks run on the prompt that carries the word. A primer that
+        marked the audit terminated then would undo what the word just did.
+        """
+        env, _ = armed_project
+        self._start_run(env, "1")
+        self._kill_the_daemon(env)
+        assert self._said(env, f" {word}\n") == ""
+        assert not os.path.exists(self._data(env, "terminated"))

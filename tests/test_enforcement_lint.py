@@ -186,8 +186,8 @@ class TestH1Unsatisfiable:
             [[renders]]
             target = "SUMMARY.md"
             template = "templates/summary.md.tera"
-            trigger = "on_state"
-            state = "converged"
+            trigger = "on_event"
+            event_types = ["run_converged"]
             """,
         )
         _write(
@@ -1771,14 +1771,14 @@ class TestH12EscapeNamed:
     def test_the_gates_own_command_run_by_hand(self, tmp_path: Path) -> None:
         assert self._h12(
             tmp_path,
-            '{ type = "command_succeeds", cmd = "${HOLTZ_LINT:-ruff check .}", '
+            '{ type = "command_succeeds", cmd = "ruff check .", '
             'intent = "no lint violations — run `ruff check .` and fix what it reports" }',
         ) == []
 
     def test_a_command_the_gate_does_not_run_is_not(self, tmp_path: Path) -> None:
         assert len(self._h12(
             tmp_path,
-            '{ type = "command_succeeds", cmd = "${HOLTZ_LINT:-ruff check .}", '
+            '{ type = "command_succeeds", cmd = "ruff check .", '
             'intent = "no lint violations — run `mypy .` and fix what it reports" }',
         )) == 1
 
@@ -1841,7 +1841,36 @@ class TestWritePathDiscovery:
             },
         )
         model = el.build_model(tree)
-        assert "set_member_complete" in model.writers
+        assert [w.producer_id for w in model.writers["set_member_complete"]] == [
+            "agent:skills/SKILL.md"
+        ]
+
+    def test_a_set_s_transition_is_what_writes_its_completions(self, tmp_path: Path) -> None:
+        """With a `set complete <set>` transition declared, typing the command
+        takes it, and the engine writes the row once the gates have passed."""
+        tree = build_tree(
+            tmp_path,
+            events="""
+            [events.set_member_complete]
+            description = "A completion set member passed clean"
+            fields = []
+            """,
+            transitions="""
+            [[transitions]]
+            from = "fix_loop"
+            to = "perspective_clean"
+            command = "set complete perspective"
+            args = ["current_perspective"]
+            gates = []
+            """,
+            skills={
+                "SKILL.md": "Run `sahjhan set complete perspective <name>` when clean.\n"
+            },
+        )
+        model = el.build_model(tree)
+        assert [w.producer_id for w in model.writers["set_member_complete"]] == [
+            "engine:emits:set complete perspective"
+        ]
 
     def test_an_alias_is_a_real_write_path(self, tmp_path: Path) -> None:
         tree = build_tree(
@@ -1913,7 +1942,7 @@ class TestWritePathDiscovery:
         )
 
     def test_a_tera_template_is_a_consumer(self, tmp_path: Path) -> None:
-        """Both linters called `prediction` dead while SUMMARY.md reads it."""
+        """An event only a document section reads is not dead vocabulary."""
         tree = build_tree(
             tmp_path,
             events="""
@@ -1925,8 +1954,8 @@ class TestWritePathDiscovery:
             [[renders]]
             target = "SUMMARY.md"
             template = "templates/summary.md.tera"
-            trigger = "on_state"
-            state = "converged"
+            trigger = "on_event"
+            event_types = ["run_converged"]
             """,
         )
         _write(
@@ -1953,6 +1982,13 @@ class TestCurrentDev:
     def test_no_errors(self, model: el.Model, check: str) -> None:
         errors = [f for f in el.run_checks(model, [check]) if f.level == "error"]
         assert errors == [], "\n".join(f.render() for f in errors)
+
+    def test_every_event_something_reads_has_a_writer(self, model: el.Model) -> None:
+        """A gate with no writer is an H1 error; a render with none is a
+        warning, and the section it feeds is empty on every run. SUMMARY.md
+        carried one for months."""
+        findings = el.run_checks(model, ["H1"])
+        assert findings == [], "\n".join(f.render() for f in findings)
 
     def test_h6_is_silent(self, model: el.Model) -> None:
         """Every transition must be reachable from a documented command.

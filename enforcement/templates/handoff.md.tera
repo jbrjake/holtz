@@ -1,0 +1,68 @@
+{# enforcement/templates/handoff.md.tera — what the next context needs and the
+   ledger already knows. Every list is ids or one line each, and nothing grows
+   with the run: the last window only, the first ten findings, the last fifteen
+   decisions. #}
+# Handoff
+
+{% set findings = events | where_eq(attribute="event_type", value="finding") | unique_by(attribute="fields.id") | sort(attribute="fields.id") -%}
+{% set resolved_ids = events | where_eq(attribute="event_type", value="finding_resolved") | map(attribute="fields.id") -%}
+{% set deferred_ids = events | where_eq(attribute="event_type", value="finding_deferred") | map(attribute="fields.id") -%}
+{% set started_ids = events | where_eq(attribute="event_type", value="fix_start") | map(attribute="fields.finding_id") -%}
+{% set decisions = events | where_eq(attribute="event_type", value="decision") -%}
+{% set sweeps = events | where_eq(attribute="event_type", value="lens_sweep_started") -%}
+{% set_global last_bh = "none" -%}
+{% set_global last_bj = "none" -%}
+{% set_global urgent = [] -%}
+{% set_global started = [] -%}
+{% set_global medium = 0 -%}
+{% set_global low = 0 -%}
+{% for f in findings -%}
+{% if f.fields.id is starting_with("BH-") %}{% set_global last_bh = f.fields.id %}{% else %}{% set_global last_bj = f.fields.id %}{% endif -%}
+{% if resolved_ids is containing(f.fields.id) or deferred_ids is containing(f.fields.id) %}{% continue %}{% endif -%}
+{% if started_ids is containing(f.fields.id) %}{% set_global started = started | concat(with=f.fields.id) %}{% endif -%}
+{% if f.fields.severity == "MEDIUM" %}{% set_global medium = medium + 1 %}
+{%- elif f.fields.severity == "LOW" %}{% set_global low = low + 1 %}
+{%- else %}{% set_global urgent = urgent | concat(with=f) %}{% endif -%}
+{% endfor -%}
+{# A window ends at a transition into `awaiting_clear`. The last one that ended is
+   the one to hand over, whether this is read before or after `resume`. #}
+{%- set_global filed = [] -%}
+{% set_global closed = [] -%}
+{% set_global window_filed = [] -%}
+{% set_global window_closed = [] -%}
+{% for e in events -%}
+{% if e.event_type == "finding" %}{% set_global filed = filed | concat(with=e.fields.id) %}
+{%- elif e.event_type == "finding_resolved" or e.event_type == "finding_deferred" %}{% set_global closed = closed | concat(with=e.fields.id) %}
+{%- elif e.event_type == "state_transition" %}{% if e.fields.to == "awaiting_clear" %}
+{%- set_global window_filed = filed %}{% set_global window_closed = closed -%}
+{% set_global filed = [] %}{% set_global closed = [] %}{% endif %}{% endif -%}
+{% endfor -%}
+{% set_global next_lens = "none left" -%}
+{% for m in sets.perspective.members -%}
+{% if not m.done and next_lens == "none left" %}{% set_global next_lens = m.name %}{% endif -%}
+{% endfor -%}
+**State:** {{ state.label }}
+**Lenses:** {{ sets.perspective.completed }} of {{ sets.perspective.total }} complete; next not complete: {{ next_lens }}
+**Last sweep started:** {% if sweeps | length > 0 %}{% set s = sweeps | last %}{{ s.fields.perspective }} ({{ s.fields.sweep_type }}){% else %}none{% endif %}
+**Last ids used:** {{ last_bh }}, {{ last_bj }}
+
+## Last window
+
+- Closed: {% if window_closed | length > 0 %}{{ window_closed | unique | join(sep=", ") }}{% else %}none{% endif %}
+- Filed: {% if window_filed | length > 0 %}{{ window_filed | unique | join(sep=", ") }}{% else %}none{% endif %}
+- Started and not closed: {% if started | length > 0 %}{{ started | join(sep=", ") }}{% else %}none{% endif %}
+
+## Open
+
+{{ urgent | length }} CRITICAL or HIGH, {{ medium }} MEDIUM, {{ low }} LOW.
+{% for f in urgent | slice(end=10) %}
+- {{ f.fields.id }} {{ f.fields.severity }} {{ f.fields.reachability }} `{{ f.fields.location | truncate(length=80) }}`
+{%- endfor %}
+
+## Decisions
+{% if decisions | length == 0 %}
+None recorded.
+{%- endif -%}
+{% for d in decisions | reverse | slice(end=15) %}
+- {{ d.fields.text }}
+{%- endfor %}

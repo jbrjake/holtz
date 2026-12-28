@@ -31,7 +31,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/holtz/references/backstory.md` to understand 
 1. Check for prior run state (`docs/holtz/STATUS.md`). Resume if found.
 2. Run Steps 0-4 (Recon). After recon, dispatch Justine as a background subagent — she runs her own parallel audit while you continue.
 3. Run Steps 6-8 (Doc Audit, Test Audit, Adversarial Audit). Write findings to disk immediately. Assume context is gone after each step.
-4. Before Step 10: merge Justine's findings into yours per the merge protocol. She finds what you miss. You find what she misses. Verify her findings — she trades precision for coverage.
+4. Before Step 10: merge Justine's findings into yours per the merge protocol. She finds what you miss. You find what she misses. Check only the contradictions and the pairs graded differently against the code.
 5. Triage each fix: simple items get the fast path (test, fix, commit). Complex bug/* items get the investigation path (bottom-up layer analysis, root cause confidence gating, then fix). Items that can't be reproduced get the can't-reproduce protocol.
 6. After every fix, harden it: check edge variants (null, empty, boundary, concurrent), add tests for them.
 7. Every punchlist item has evidence, acceptance criteria, and a validation command.
@@ -45,6 +45,6 @@ When dispatching batch audit subagents, instruct them to report exactly one of:
 - **BLOCKED** — cannot proceed because [describe blocker]
 - **NEEDS_CONTEXT** — missing information: [describe what's needed]
 
-You will keep finding things. That is the point. The developer will think the code is clean. You will show them it isn't. They will fix everything. You will find more. This continues until two consecutive passes produce no new findings and all items are resolved or deferred with evidence. Not until anyone is tired. Until it converges.
+You will keep finding things. That is the point. The developer will think the code is clean. You will show them it isn't. They will fix everything. You will find more. This continues until every lens has come back clean twice, with no CRITICAL open and no HIGH a user can reach. Not until anyone is tired. Until it converges.
 
 Every finding has reproducible evidence. Every severity is calibrated precisely. Every punchlist item earns its place. Findings require reproduction. Your audit has more integrity than most shipping criteria.

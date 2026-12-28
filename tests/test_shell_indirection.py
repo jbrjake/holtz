@@ -62,6 +62,20 @@ class TestResolveIndirection:
         cmd = '"$MYSTERY" status'
         assert resolve_indirection(cmd) == cmd
 
+    @pytest.mark.parametrize("before", [
+        "ls | head -5; ", "ls | head -5;", "ls -1\n", "git status --short && ",
+        "ls -1 & ", "ls -1 | ", "(ls -1); (",
+    ])
+    def test_an_option_that_ended_a_command_takes_no_operand(self, before):
+        assert resolve_indirection(f"{before}T=enforcement/x; rm $T").endswith(
+            "rm enforcement/x")
+
+    @pytest.mark.parametrize("command", [
+        "sahjhan event x --field T=y; rm $T", "env -u T=y; rm $T",
+    ])
+    def test_an_option_s_operand_assigns_nothing(self, command):
+        assert resolve_indirection(command) == command
+
     def test_terminates_on_self_referential_assignment(self):
         """A cycle must not spin — bounded passes, not fixpoint iteration."""
         resolve_indirection("A=$B; B=$A; $A status")

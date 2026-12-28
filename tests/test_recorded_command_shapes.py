@@ -244,6 +244,91 @@ class TestTheCourierSaysSoInsteadOfExitingQuiet:
             "tdd_courier.py", "pytest -q; ruff check .", str(tmp_path))
 
 
+# ── The warning says what was wrong, and the line it prints works ────────────
+
+
+#: What each courier calls to decide a segment is its command.
+_RECOGNIZER = {
+    "verify_suite": "record_scope_of",
+    "pattern_round": "siblings_of",
+    "stale_sweep": "verdicts_of",
+    "hardening_batch": "module_of_command",
+}
+
+
+def _said(courier: str, command: str, cwd) -> str:
+    code, out, _ = run_enforcement_hook(courier, _post_tool(command, str(cwd)), cwd=str(cwd))
+    assert code == 0, f"{courier} exited {code}"
+    return out.get("hookSpecificOutput", {}).get("additionalContext", "")
+
+
+@pytest.mark.hook_e2e
+@pytest.mark.slow
+class TestTheWarningNamesTheFault:
+    """tqdm run 2 lost 53 of 305 green suite runs, 51 of them to a pipe or a
+    redirect the warning did not mention."""
+
+    @staticmethod
+    def _typed(name: str, flags: list[str]) -> str:
+        return (f"python3 ${{CLAUDE_PLUGIN_ROOT}}/enforcement/scripts/{name}.py --record "
+                + " ".join(flags))
+
+    @pytest.mark.parametrize("name,courier,flags,event_label", _RECORDED, ids=_IDS)
+    def test_it_names_the_pipe(self, name, courier, flags, event_label, tmp_path):
+        said = _said(courier, f"{self._typed(name, flags)} 2>&1 | tail -6", tmp_path)
+        assert f"{event_label} NOT recorded: its output is piped into `tail`" in said, said
+
+    @pytest.mark.parametrize("shape,fault", [
+        ("{run} > out.txt", "its output is redirected"),
+        ("{run} &> out.txt", "its output is redirected"),
+        ("{run} |& tee log.txt", "its output is piped into `tee`"),
+        ("{run} || echo failed", "other commands share its line"),
+        ("{run} && echo done", "other commands share its line"),
+        ("cd /project && {run}", "other commands share its line"),
+        ("{run}\necho $?", "other commands share its line"),
+        ("poetry run {run}", "it is launched through `poetry`"),
+        ("{run} --verbose", "it carries an argument the recorder does not take"),
+    ])
+    def test_it_names_the_other_faults(self, shape, fault, tmp_path):
+        run = self._typed("verify_suite", ["--scope", "affected"])
+        said = _said("suite_courier.py", shape.replace("{run}", run), tmp_path)
+        assert f"NOT recorded: {fault}" in said, said
+
+    @pytest.mark.parametrize("name,courier,flags,event_label", _RECORDED, ids=_IDS)
+    @pytest.mark.parametrize("shape", [
+        "{run} 2>&1 | tail -6",
+        "cd /project && PYTHONPATH='/opt/py 3/lib' {run} 2>&1 | tail -6; echo $?",
+        "PYTHONPATH='/opt/py 3/lib' {run} > out.txt 2>&1",
+        "poetry run {run}",
+    ])
+    def test_the_line_it_prints_is_one_the_courier_takes(
+        self, name, courier, flags, event_label, shape, tmp_path
+    ):
+        """With the caller's own arguments and environment on it."""
+        import importlib
+
+        sys.path.insert(0, HOOKS_DIR)
+        from _protocol_cache import _split_shell_segments  # noqa: PLC0415
+
+        said = _said(courier, shape.replace("{run}", self._typed(name, flags)), tmp_path)
+        script = f"enforcement/scripts/{name}.py"
+        offered = [ln.strip() for ln in said.splitlines() if script in ln]
+        assert len(offered) == 1, said
+        segments = _split_shell_segments(offered[0])
+        assert len(segments) == 1, offered
+        recognise = getattr(importlib.import_module(name), _RECOGNIZER[name])
+        assert recognise(segments[0]) is not None, offered
+        assert " ".join(flags) in offered[0], "the caller's own arguments"
+        assert ("PYTHONPATH='/opt/py 3/lib' " in offered[0]) is ("PYTHONPATH=" in shape)
+
+    @pytest.mark.parametrize("name,courier,flags,event_label", _RECORDED, ids=_IDS)
+    def test_a_note_that_quotes_the_command_is_not_a_record(
+        self, name, courier, flags, event_label, tmp_path
+    ):
+        note = f"cat > brief.md <<'EOF'\nThen run\n{self._typed(name, flags)} | tail\nEOF"
+        assert _said(courier, note, tmp_path) == ""
+
+
 # ── The warning quotes a form the document actually teaches ──────────────────
 
 

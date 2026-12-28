@@ -140,6 +140,24 @@ class TestTheResweepRunsInsideTheFinalSweep:
             f"{resweep.strip()!r}"
         )
 
+    def test_what_sends_a_final_sweep_back_is_what_converge_refuses(self):
+        """RULED (Jon, 2026-12-24): a CRITICAL or a `user_reachable` HIGH, the line
+        `converge` draws. Run 2's last extra round was for two LOWs."""
+        lines = _step_15()
+        resweep = lines[_first(lines, "Step 16")]
+        sent_back = resweep[:resweep.index("transition sweep_dirty")]
+        assert "CRITICAL" in sent_back and "`user_reachable` HIGH" in sent_back, resweep
+        assert "any finding" not in sent_back
+        assert "MEDIUM" not in sent_back and "LOW" not in sent_back
+        assert "Leave other MEDIUM and LOW findings open" in resweep
+        # `no_open_fault_injected` holds at every severity, and its way through is
+        # the batch, which runs without leaving `final_sweep`.
+        assert "`fault_injected` finding goes through step 3 again" in resweep
+        converge = lines[_first(lines, "transition converge")]
+        for gate in ("all_critical_resolved", "all_user_reachable_high_closed",
+                     "no_open_fault_injected"):
+            assert gate in converge, converge
+
     def test_convergence_hands_off_to_finalize_not_to_the_resweep(self):
         lines = _step_15()
         confirm = lines[_first(lines, "transition confirm_convergence")]

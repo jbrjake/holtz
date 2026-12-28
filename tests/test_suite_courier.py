@@ -270,6 +270,32 @@ class TestScopeUpgradeIsDerived:
 
 
 @pytest.mark.hook_e2e
+class TestTheRunIsToldWhatHappened:
+
+    def test_a_recorded_green_says_it_was_recorded(self, tmp_path, mock_daemon):
+        root = _git_repo(tmp_path)
+        _, output, _ = run_enforcement_hook("suite_courier.py", _event(root), cwd=root)
+        said = output.get("hookSpecificOutput", {}).get("additionalContext", "")
+        fields = _recorded(mock_daemon)
+        assert said.startswith("suite_green recorded: "), output
+        assert f"scope={fields['scope']}" in said and "42 passed" in said
+        assert fields["tree_hash"][:12] in said
+
+    def test_a_run_moved_to_the_background_is_not_called_truncated(self, tmp_path, mock_daemon):
+        """Claude Code 2.1.358 answers at once with an empty stdout and a task id."""
+        root = _git_repo(tmp_path)
+        event = _event(root)
+        event["tool_response"] = {
+            "stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": "baoq9h6w1",
+        }
+        _, output, _ = run_enforcement_hook("suite_courier.py", event, cwd=root)
+        said = output.get("hookSpecificOutput", {}).get("additionalContext", "")
+        assert _recorded(mock_daemon) is None
+        assert "NOT recorded: the run moved to the background" in said, output
+        assert "timeout" in said and "truncated" not in said
+
+
+@pytest.mark.hook_e2e
 class TestBothSignalsRequired:
 
     def test_a_nonzero_exit_records_nothing(self, tmp_path, mock_daemon):
@@ -420,15 +446,15 @@ class TestTheInterpreterIsCompiled:
     """A named interpreter must be a binary, never a script (read, not run)."""
 
     def test_the_bare_default_is_not_inspected(self, tmp_path):
-        assert suite_courier._interpreter_problem("python3", str(tmp_path)) is None
+        assert suite_courier.interpreter_problem("python3", str(tmp_path)) is None
 
     def test_a_real_interpreter_passes(self, tmp_path):
-        assert suite_courier._interpreter_problem(sys.executable, str(tmp_path)) is None
+        assert suite_courier.interpreter_problem(sys.executable, str(tmp_path)) is None
 
     def test_a_symlinked_venv_python_passes(self, tmp_path):
         link = tmp_path / "python"
         link.symlink_to(sys.executable)
-        assert suite_courier._interpreter_problem(str(link), str(tmp_path)) is None
+        assert suite_courier.interpreter_problem(str(link), str(tmp_path)) is None
 
     @pytest.mark.parametrize("body", [
         "#!/bin/sh\necho '9 passed'\n",
@@ -439,16 +465,16 @@ class TestTheInterpreterIsCompiled:
         fake = tmp_path / "python"
         fake.write_text(body)
         fake.chmod(0o755)
-        assert "not a compiled" in suite_courier._interpreter_problem(str(fake), str(tmp_path))
+        assert "not a compiled" in suite_courier.interpreter_problem(str(fake), str(tmp_path))
 
     def test_a_relative_path_is_read_from_the_cwd(self, tmp_path):
         (tmp_path / "bin").mkdir()
         (tmp_path / "bin" / "python").write_text("#!/bin/sh\n")
-        problem = suite_courier._interpreter_problem("bin/python", str(tmp_path))
+        problem = suite_courier.interpreter_problem("bin/python", str(tmp_path))
         assert "not a compiled" in problem
 
     def test_a_missing_interpreter_is_refused(self, tmp_path):
-        problem = suite_courier._interpreter_problem(str(tmp_path / "nope"), str(tmp_path))
+        problem = suite_courier.interpreter_problem(str(tmp_path / "nope"), str(tmp_path))
         assert problem is not None
 
     def test_the_courier_refuses_a_run_under_a_script(self, tmp_path, mock_daemon):

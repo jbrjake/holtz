@@ -17,9 +17,12 @@ silently diverge again.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+
+from hook_runner import run_hook
 
 pytestmark = pytest.mark.contract
 
@@ -30,6 +33,7 @@ SKILL_DIR = REPO_ROOT / "skills" / "holtz"
 _CONTRACT_FILES = [
     SKILL_DIR / "SKILL.md",
     SKILL_DIR / "references" / "phase-fix-loop.md",
+    SKILL_DIR / "references" / "fixer-brief.md",
     SKILL_DIR / "references" / "step-10-fix-loop.md",
 ]
 
@@ -63,7 +67,7 @@ _SHIPPED_CONTRACT: dict[str, dict[str, str]] = {
     },
     "who commits": {
         "SKILL.md": "commits once in its own worktree",
-        "phase-fix-loop.md": "commit exactly once",
+        "fixer-brief.md": "commit exactly once",
         "step-10-fix-loop.md": "commits once in its own worktree",
     },
 }
@@ -98,6 +102,20 @@ def test_every_file_states_the_shipped_contract(claim: str, filename: str, requi
     )
 
 
+@pytest.mark.parametrize("path", [
+    REPO_ROOT / "agents" / "holtz.md",
+    SKILL_DIR / "references" / "phase-audit.md",
+    SKILL_DIR / "references" / "phase-merge.md",
+    SKILL_DIR / "references" / "merge-protocol.md",
+], ids=lambda p: p.name)
+def test_every_file_states_one_merge_verification_rule(path: Path) -> None:
+    """What Holtz checks against the code when Justine's findings are merged."""
+    text = " ".join(path.read_text(encoding="utf-8").lower().split())
+    assert "only the contradictions and the pairs graded differently" in text
+    for other_rule in ("verify her findings", "confirm each finding", "spot-check"):
+        assert other_rule not in text
+
+
 @pytest.mark.parametrize("path", _CONTRACT_FILES, ids=lambda p: p.name)
 def test_no_artifact_only_contract(path: Path) -> None:
     text = path.read_text(encoding="utf-8").lower()
@@ -112,12 +130,49 @@ def test_no_artifact_only_contract(path: Path) -> None:
         )
 
 
+@pytest.mark.hook_e2e
+@pytest.mark.parametrize("blocked", [False, True], ids=["where it runs", "in fix_loop"])
+def test_the_stall_block_never_asks_a_stale_sweep_agent_resync(
+    mock_daemon, tmp_path, blocked: bool,
+) -> None:
+    """The sweep's agent is told to record nothing, and the block wants a sahjhan
+    command every 16. In tqdm run 2 two sweeps lost Bash to it. `fix_loop` is the
+    control: the block still stands where it is meant to."""
+    step_15 = (SKILL_DIR / "references" / "phase-convergence.md").read_text(encoding="utf-8")
+    sweep = step_15.split("#### Stale sweep", 1)[1].split("\n#### ", 1)[0]
+    assert "records no events" in sweep
+    taught = re.search(r"Once per run, in `(\w+)`", sweep)
+    assert taught
+    now = datetime.now(timezone.utc).isoformat()  # noqa: UP017
+    mock_daemon.state = {
+        "active": True, "state": "fix_loop" if blocked else taught.group(1),
+        "stall": {"sweeper": 40}, "unregistered_commits": {}, "last_sahjhan_cmd": now,
+        "pattern_analysis_overdue": False, "perspective": "component",
+        "perspectives_done": 13, "perspectives_total": 13, "last_refresh": now,
+    }
+    output = run_hook("enforcement/hooks/commit_gate.py", {
+        "tool_name": "Bash", "tool_input": {"command": "ls src"},
+        "cwd": str(tmp_path), "agent_id": "sweeper"})
+    denied = output.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+    assert denied is blocked, output
+
+
+def test_the_fix_loop_states_skill_md_s_context_ceiling() -> None:
+    """60% of a 1M window is 600K, twice the ceiling SKILL.md sets."""
+    ceiling = re.search(r"\*\*Budget: (~\d+K) is the soft ceiling",
+                        (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8"))
+    rule = re.search(r"\*\*CONTEXT_BUDGET:\*\*.*", _fix_loop_text())
+    assert ceiling and rule
+    assert ceiling.group(1) in rule.group(0)
+    assert "%" not in rule.group(0)
+
+
 def test_phase_fix_loop_affirms_in_tree_tdd() -> None:
     """phase-fix-loop.md must positively state that the subagent works in the
     enforced tree and records test_failed_before_fix, gated by the pre-edit
     hook. This is the counterpart to the forbidden-phrase check: the doc cannot
     silently revert to artifact-only without also dropping these affirmations."""
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     lowered = text.lower()
     assert "enforced worktree" in lowered, (
         "phase-fix-loop.md must say the subagent works in an enforced worktree — "
@@ -141,7 +196,7 @@ def test_orchestrator_keeps_the_merge_and_the_transition() -> None:
     merge writes a merge commit whose tree is not the tree the subagent proved,
     and `fix_commit`'s suite gate would then find no green naming it.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "fix_commit" in text
     assert "git merge --ff-only" in text, (
         "the orchestrator must fast-forward; a merge commit invents a tree no "
@@ -190,7 +245,7 @@ def test_the_subagent_is_told_to_commit_exactly_once() -> None:
     instruction after item 43 gave the block a reachable escape: registering an
     earlier commit is the way *out* of the block, not a licence to plan on two.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "Commit exactly once" in text
     assert "git rebase --abort" in text, (
         "a conflicted rebase needs a stated way out that is not a second commit"
@@ -211,7 +266,7 @@ def test_the_subagent_is_taught_the_escape_from_its_own_commit_block() -> None:
     "the transitions are the orchestrator's", and a document that dropped that
     to make room would license a subagent to drive the loop.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
 
     assert "runs **no** `transition`; those are yours" in text, (
         "the normal path must still reserve transitions to the orchestrator"
@@ -237,7 +292,7 @@ def test_per_item_procedure_couples_fix_commit_to_resolution() -> None:
     must say so, so it can't drift back to a commit+transition that resolves
     nothing.
     """
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "finding_resolved" in text, (
         "phase-fix-loop.md must explain that fix_commit records finding_resolved."
     )
@@ -248,12 +303,19 @@ def test_per_item_procedure_couples_fix_commit_to_resolution() -> None:
     )
 
 
+def _fix_loop_text() -> str:
+    """The fix loop as it is carried out: phase-fix-loop.md with the fixer's brief
+    where Step A hands it over."""
+    references = SKILL_DIR / "references"
+    loop = (references / "phase-fix-loop.md").read_text(encoding="utf-8")
+    brief = (references / "fixer-brief.md").read_text(encoding="utf-8")
+    handed_over = "/skills/holtz/references/fixer-brief.md` and follow it."
+    assert loop.count(handed_over) == 1, "Step A no longer hands a fixer its brief"
+    return loop.replace(handed_over, f"{handed_over}\n\n{brief}\n")
+
+
 def _fix_loop_lines() -> list[str]:
-    return (
-        (SKILL_DIR / "references" / "phase-fix-loop.md")
-        .read_text(encoding="utf-8")
-        .splitlines()
-    )
+    return _fix_loop_text().splitlines()
 
 
 def _step_11_lines() -> list[str]:
@@ -311,7 +373,7 @@ def test_a_stale_green_is_sent_back_to_record_not_called_unreal() -> None:
 
 def test_the_subagent_stages_its_paths_by_name() -> None:
     """W30 / item 23, V4: `git add -A` rides whatever else is in the worktree."""
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert "git add -A" not in text
     lines = _fix_loop_lines()
     commit = _the_one_line(lines, "git commit -m")
@@ -320,12 +382,13 @@ def test_the_subagent_stages_its_paths_by_name() -> None:
     )
 
 
-def _step_11b_lines() -> list[str]:
-    """Step 11b's own lines: its heading through the line before the next one."""
-    lines = _fix_loop_lines()
-    starts = [i for i, line in enumerate(lines) if "### Step 11b" in line]
-    assert len(starts) == 1, f"expected one Step 11b heading, found {len(starts)}"
-    ends = [i for i, line in enumerate(lines) if line.startswith("### ") and i > starts[0]]
+def _stale_sweep_lines() -> list[str]:
+    """The stale sweep's own lines: its heading through the line before the next one."""
+    path = SKILL_DIR / "references" / "phase-convergence.md"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    starts = [i for i, line in enumerate(lines) if line == "#### Stale sweep"]
+    assert len(starts) == 1, f"expected one stale sweep heading, found {len(starts)}"
+    ends = [i for i, line in enumerate(lines) if line.startswith("###") and i > starts[0]]
     return lines[starts[0]: ends[0] if ends else len(lines)]
 
 
@@ -556,52 +619,49 @@ def test_the_stale_sweep_records_fix_start_before_deferring() -> None:
     order is the whole contract here, so it is asserted on the document's own
     lines rather than by driving the gate.
     """
-    sweep = _step_11b_lines()
+    sweep = _stale_sweep_lines()
 
     fix_start = [i for i, line in enumerate(sweep) if "event fix_start" in line]
     defer = [i for i, line in enumerate(sweep) if "defer cant-reproduce" in line]
     assert fix_start, (
-        "Step 11b defers findings without recording `fix_start` — "
+        "The stale sweep defers findings without recording `fix_start` — "
         "`defer_cant_reproduce` gates on it, so every retirement is rejected"
     )
-    assert defer, "Step 11b no longer records the retirements it finds"
+    assert defer, "The stale sweep no longer records the retirements it finds"
     assert min(fix_start) < min(defer), (
-        "Step 11b must record `fix_start` before the deferral, not after"
+        "The stale sweep must record `fix_start` before the deferral, not after"
     )
 
     investigation = [i for i, line in enumerate(sweep)
                      if "docs/holtz/investigations/" in line]
     assert investigation and min(investigation) < min(defer), (
         "`defer_cant_reproduce` also gates on a non-empty "
-        "docs/holtz/investigations/<id>.md — Step 11b must write it first"
+        "docs/holtz/investigations/<id>.md — the sweep must write it first"
     )
 
 
 def test_the_stale_sweep_triages_every_open_finding() -> None:
     """The sweep's population is every open finding, at every severity.
 
-    The mechanism P0.2 promoted to Step 11b triaged all 68 open HIGHs in one
-    14-minute pass and retired four of them — a finding goes stale because the
-    code moved under it, and the run's own diff is not the only thing that
-    moves it. Step 11b first shipped scoped to `git diff --name-only`, which
-    can only ever re-triage findings the run had already looked at, and that
-    narrowing is what this asserts is gone: the sweep is the only late-run
-    round, so anything it does not cover is covered by nothing.
+    A finding goes stale because the code moved under it, and the run's own diff
+    is not the only thing that moves it. A sweep scoped to `git diff --name-only`
+    can only ever re-triage findings the run had already looked at. There is one
+    sweep in a run, so anything it does not cover is covered by nothing.
     """
-    sweep = _step_11b_lines()
+    sweep = _stale_sweep_lines()
     text = "\n".join(sweep)
 
     assert "findings.py list" in text, (
-        "Step 11b must take its population from the mandated ledger lookup"
+        "The stale sweep must take its population from the mandated ledger lookup"
     )
     assert any(phrase in text for phrase in ("every open finding", "all open findings")), (
-        "Step 11b must state that it triages every open finding — a reader who "
+        "The stale sweep must state that it triages every open finding — a reader who "
         "cannot tell the population from the step will re-scope it"
     )
     for narrowing in ("git diff", "--name-only", "names one of", "--severity"):
         assert narrowing not in text, (
-            f"Step 11b narrows its population with {narrowing!r}. Every open "
-            f"finding is re-triaged at each sweep, all severities."
+            f"The stale sweep narrows its population with {narrowing!r}. It "
+            f"triages every open finding, all severities."
         )
 
 
@@ -651,7 +711,7 @@ def test_the_taught_per_fix_scope_is_the_one_fix_commit_gates_on() -> None:
     scope = _re.search(r"--scope\s+(\w+)", checks[0])
     assert scope, f"fix_commit's suite gate names no scope: {checks[0]}"
 
-    text = (SKILL_DIR / "references" / "phase-fix-loop.md").read_text(encoding="utf-8")
+    text = _fix_loop_text()
     assert f"--record --scope {scope.group(1)}" in text, (
         f"`fix_commit` checks `--scope {scope.group(1)}`, but phase-fix-loop.md "
         f"does not teach recording at that scope — the gate would find no green "

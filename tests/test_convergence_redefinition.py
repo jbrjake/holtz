@@ -50,8 +50,8 @@ pytestmark = [pytest.mark.slow, pytest.mark.integration]
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 class TestAllCriticalResolved:
@@ -142,8 +142,7 @@ class TestTheGateIsThePackage:
     """All four conjuncts on `converge`. D5's fifth was removed by D-a (W05)."""
 
     def _at_final_sweep(self, run):
-        run.sah("event", "state_transition", "--field", "from=all_perspectives_clean",
-                "--field", "to=final_sweep", "--field", "command=final_sweep_start")
+        run.enter("final_sweep")
 
     def _lines(self, run):
         return run.sah("gate", "check", "converge", check=False).stdout
@@ -220,8 +219,7 @@ class TestTheBlockIsEscapable:
 
     def test_the_run_can_go_back_and_clear_a_critical(self, run):
         run.file("BH-001", "CRITICAL")
-        run.sah("event", "state_transition", "--field", "from=all_perspectives_clean",
-                "--field", "to=final_sweep", "--field", "command=final_sweep_start")
+        run.enter("final_sweep")
         assert run.answer("all_critical_resolved") == "false"
 
         result = run.sah("transition", "sweep_dirty", check=False)
@@ -279,8 +277,7 @@ class TestTheDeferredFileConjunct:
         )
         # `gate check` prints nothing for a transition unavailable from the
         # current state, and an empty read would assert nothing at all.
-        run.sah("event", "state_transition", "--field", "from=all_perspectives_clean",
-                "--field", "to=final_sweep", "--field", "command=final_sweep_start")
+        run.enter("final_sweep")
         out = run.gate_check("converge")
         assert out.strip(), "gate check converge produced nothing — wrong state?"
         lines = [ln.strip() for ln in out.splitlines()

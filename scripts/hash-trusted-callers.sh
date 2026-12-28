@@ -34,6 +34,7 @@ TRUSTED_SCRIPTS=(
     "enforcement/hooks/bash_guard.py"
     "enforcement/hooks/protocol_tracker.py"
     "enforcement/hooks/quiz_capture.py"
+    "enforcement/hooks/quiz_blind_check.py"
     "enforcement/hooks/suite_courier.py"
     "enforcement/hooks/pattern_courier.py"
     "enforcement/hooks/stale_sweep_courier.py"

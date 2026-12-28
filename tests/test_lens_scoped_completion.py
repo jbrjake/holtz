@@ -28,17 +28,23 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(REPO_ROOT, "enforcement")
-HOOKS_DIR = os.path.join(REPO_ROOT, "enforcement", "hooks")
 sys.path.insert(0, os.path.join(REPO_ROOT, "tests"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+sys.path.insert(0, os.path.join(REPO_ROOT, "enforcement", "hooks"))
 
+import taught_commands as tc  # noqa: E402
+
+from seeded_plugin import make_seeded_plugin, seed  # noqa: E402
 from test_amplification_breaker import _named_query, _Run  # noqa: E402
 from test_round_item_cap import _blocked_on  # noqa: E402
 
@@ -68,8 +74,8 @@ _FILE_CMD = "sahjhan event finding --field id=BH-001"
 
 
 @pytest.fixture
-def run(real_daemon):
-    return _Run(real_daemon)
+def run(seeded_daemon):
+    return _Run(seeded_daemon)
 
 
 def _answer(run, name, perspective=None):
@@ -82,24 +88,13 @@ def _answer(run, name, perspective=None):
     return str(list(json.loads(out)[0].values())[0])
 
 
-def _gate_check(run, command, *args, config_dir=None):
-    """`gate check` against an arbitrary config dir, on this run's ledger.
-
-    `_Run.gate_check` is pinned to the shipped `enforcement/`; `TestNonVacuity`
-    needs the same ledger read by a mutated copy of it, which is the only way
-    to prove the assertions below discriminate.
-    """
-    result = subprocess.run(
-        [run.d["binary"], "--config-dir", config_dir or run.d["config_dir"],
-         "gate", "check", command, *args],
-        cwd=run.root, capture_output=True, text=True, timeout=60,
-    )
-    return result.stdout
+def _gate_check(run, command, *args):
+    """`gate check` on the active run, under the config it was made with."""
+    return run.sah("gate", "check", command, *args, check=False).stdout
 
 
-def _lens_gate(run, perspective=LENS, config_dir=None):
-    return _gate_check(run, COMPLETION, f"current_perspective={perspective}",
-                       config_dir=config_dir)
+def _lens_gate(run, perspective=LENS):
+    return _gate_check(run, COMPLETION, f"current_perspective={perspective}")
 
 
 def _enter(run, state):
@@ -109,8 +104,7 @@ def _enter(run, state):
     subject, and `test_fix_commit_caller_anchor` reaches `fix_loop` the same
     way for the same reason.
     """
-    run.sah("event", "state_transition", "--field", "from=fix_loop",
-            "--field", f"to={state}", "--field", "command=seeded")
+    run.enter(state)
 
 
 # ── The gate is scoped to the lens ───────────────────────────────────────────
@@ -271,10 +265,6 @@ class TestTheBlockPrintsAnEscape:
     from the state the block is printed in, and one of them is run."""
 
     def _intents(self):
-        try:
-            import tomllib  # noqa: PLC0415
-        except ModuleNotFoundError:  # pragma: no cover - 3.10 and below
-            import tomli as tomllib  # type: ignore[no-redef]  # noqa: PLC0415
         with open(os.path.join(CONFIG_DIR, "transitions.toml"), "rb") as fh:
             transitions = tomllib.load(fh)["transitions"]
         completion = next(t for t in transitions if t["command"] == COMPLETION)
@@ -346,7 +336,7 @@ class TestTheBlockPrintsAnEscape:
         assert _blocked_on(_lens_gate(run), LENS_CRITICAL)
 
         courier = subprocess.run(
-            [sys.executable, os.path.join(HOOKS_DIR, "theoretical_courier.py")],
+            [sys.executable, os.path.join(run.d["hooks_dir"], "theoretical_courier.py")],
             input=json.dumps({
                 "tool_name": "Bash",
                 "tool_input": {"command": _FILE_CMD},
@@ -364,6 +354,12 @@ class TestTheBlockPrintsAnEscape:
             "block names an act that does not clear it"
         )
         assert not _blocked_on(_lens_gate(run), LENS_CRITICAL)
+        for _ in range(2):
+            TestAnIterationIsACleanSweep._sweep(run)
+            TestAnIterationIsACleanSweep._iterate(run)
+        assert _answer(run, LENS_SWEPT, LENS) == "true", (
+            "a CRITICAL the lens gate lets past dirtied the iteration"
+        )
 
     def test_an_ordinary_deferral_does_not_clear_a_lens_critical(self, run):
         """The counterweight, so the exclusion above is not a hole.
@@ -385,6 +381,331 @@ class TestTheBlockPrintsAnEscape:
         assert _answer(run, LENS_CRITICAL, LENS) == "true"
 
 
+# ── Two iterations, each a clean sweep of its own ────────────────────────────
+
+
+#: The conjunct that counts them.
+LENS_SWEPT = "lens_swept_clean_twice"
+
+
+class TestAnIterationIsACleanSweep:
+    """RULED (Jon, 2026-12-24): an iteration is clean by the line `converge`
+    draws, and nothing waits on a clock.
+
+    Two `iteration_complete` rows a second apart passed after a sleep, and two
+    sweeps half an hour apart still had to wait. In tqdm run 2 the second sweep
+    of ten lenses was never recorded.
+    """
+
+    @staticmethod
+    def _sweep(run, lens=LENS):
+        run.sah("event", "lens_sweep_started", "--field", "project=t", "--field", "run=1",
+                "--field", "auditor=holtz", "--field", f"perspective={lens}",
+                "--field", "sweep_type=full")
+
+    @staticmethod
+    def _iterate(run, lens=LENS):
+        run.sah("event", "iteration_complete", "--field", "project=t", "--field", "run=1",
+                "--field", "auditor=holtz", "--field", "phase=fix_loop", "--field", "step=14",
+                "--field", f"perspective={lens}", "--field", "items_resolved=0",
+                "--field", "items_remaining=0", "--field", "test_count=1",
+                "--field", "tests_passed=true")
+
+    def _met(self, run) -> bool:
+        """The named query's answer, which the completion gate has to share."""
+        answer = _answer(run, LENS_SWEPT, LENS)
+        assert _blocked_on(_lens_gate(run), LENS_SWEPT) is (answer == "false")
+        return answer == "true"
+
+    def test_two_records_of_one_sweep_do_not_meet_the_iteration_spacing(self, run):
+        self._sweep(run)
+        self._iterate(run)
+        self._iterate(run)
+        assert not self._met(run)
+
+    def test_two_sweeps_meet_it_with_no_wait(self, run):
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        assert self._met(run)
+        assert "elapsed" not in _lens_gate(run)
+
+    def test_two_sweeps_and_one_record_do_not(self, run):
+        self._sweep(run)
+        self._sweep(run)
+        self._iterate(run)
+        assert not self._met(run)
+
+    def test_another_lenss_sweep_is_not_this_ones(self, run):
+        self._sweep(run)
+        self._iterate(run)
+        self._sweep(run, OTHER)
+        self._iterate(run)
+        self._iterate(run, OTHER)
+        assert not self._met(run)
+
+    @pytest.mark.parametrize("severity", ["CRITICAL", "HIGH"])
+    def test_an_iteration_over_an_open_one_counts_once_it_is_recorded_again(self, run, severity):
+        self._sweep(run)
+        self._iterate(run)
+        self._sweep(run)
+        run.file("BH-001", severity=severity, perspective=LENS)
+        self._iterate(run)
+        assert not self._met(run)
+        run.resolve("BH-001")
+        assert not self._met(run), "it was open when the iteration was recorded"
+        self._iterate(run)
+        assert self._met(run)
+
+    @pytest.mark.parametrize("severity,reachability,lens", [
+        ("MEDIUM", "user_reachable", LENS),
+        ("LOW", "user_reachable", LENS),
+        ("HIGH", "fault_injected", LENS),
+        ("CRITICAL", "user_reachable", OTHER),
+    ])
+    def test_what_converges_line_lets_past_does_not_dirty_it(
+        self, run, severity, reachability, lens
+    ):
+        run.file("BH-001", severity=severity, reachability=reachability, perspective=lens)
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        assert self._met(run)
+
+    def test_the_grade_that_counts_is_the_one_it_had_at_the_time(self, run):
+        """Filed HIGH and corrected to MEDIUM is a MEDIUM. Filed after both
+        iterations, a CRITICAL is the other conjunct's to refuse."""
+        run.file("BH-001", severity="HIGH", perspective=LENS)
+        run.file("BH-001", severity="MEDIUM", perspective=LENS)
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        run.file("BH-002", severity="CRITICAL", perspective=LENS)
+        assert self._met(run)
+        assert _blocked_on(_lens_gate(run), LENS_CRITICAL)
+
+    @pytest.mark.parametrize("severity,reason,clean", [
+        ("HIGH", "cant_reproduce", True),
+        ("CRITICAL", "cant_reproduce", False),
+    ])
+    def test_a_deferral_closes_what_it_closes_at_converge(self, run, severity, reason, clean):
+        run.file("BH-001", severity=severity, perspective=LENS)
+        run.defer("BH-001", reason=reason)
+        for _ in range(2):
+            self._sweep(run)
+            self._iterate(run)
+        assert self._met(run) is clean
+
+
+# ── The command that completes a lens is the one that asks the gates ──────────
+
+
+def _completions(run) -> list[str]:
+    rows = json.loads(run.sah(
+        "query", "SELECT member FROM events WHERE type='set_member_complete'",
+        "--format", "json").stdout or "[]")
+    return [row["member"] for row in rows]
+
+
+class TestCompletingALensRunsItsGates:
+    """tqdm run 2 completed all 13 lenses with a command that evaluated no
+    gate (postmortem F1). `set complete` takes the transition that carries them,
+    and the row cannot be written by hand."""
+
+    def test_set_complete_refuses_a_lens_outside_the_fix_loop(self, run):
+        """A run in recon has swept nothing."""
+        run.sah("ledger", "create", "--from", "run", "2", "--activate")
+        run.sah("transition", "run_start")
+
+        refused = run.sah("set", "complete", "perspective", LENS, check=False)
+
+        said = refused.stdout + refused.stderr
+        assert refused.returncode != 0, f"a lens was completed from recon:\n{said}"
+        assert "from state 'recon'" in said, (
+            f"refused, but not because of where the run is:\n{said}"
+        )
+        assert _completions(run) == []
+
+    def test_every_taught_command_runs_the_gates(self, run):
+        """Each spelling the skill files teach, on a run in the fix loop that
+        has met none of the lens gates."""
+        taught = _taught_completions()
+        assert taught, "no skill file teaches how to complete a lens"
+        for where, args in taught:
+            refused = run.sah(*args, check=False)
+            said = refused.stdout + refused.stderr
+            assert refused.returncode != 0, f"{where} completed a lens ungated:\n{said}"
+            assert LENS_SWEPT in said, (
+                f"{where} was refused, but not by the lens gates:\n{said}"
+            )
+        assert _completions(run) == []
+
+    def test_the_completion_row_cannot_be_written_by_hand(self, run):
+        refused = run.sah(
+            "event", "set_member_complete", "--field", "set=perspective",
+            "--field", f"member={LENS}", "--field", "project=t", "--field", "run=1",
+            "--field", "auditor=holtz", "--field", "phase=fix_loop",
+            "--field", "step=14", check=False,
+        )
+        assert refused.returncode != 0, refused.stdout + refused.stderr
+        assert _completions(run) == []
+
+
+# ── From one lens to the next ─────────────────────────────────────────────────
+
+
+def _args(text: str, lens: str = LENS) -> list[str]:
+    """A taught command as arguments, with the placeholders filled in."""
+    text = re.sub(r"\s+#.*$", "", text)
+    text = text.replace('--config-dir "$CLAUDE_PLUGIN_ROOT/enforcement"', "")
+    for spelling, value in (
+        ("<name>", lens), ("{lens}", lens), ("{type}", "full"), ("run=N", "run=1"),
+        ("<project>", "t"),
+        ("{resolved}", "0"), ("{remaining}", "0"), ("{tests}", "1"),
+    ):
+        text = text.replace(spelling, value)
+    assert not re.search(r"[<>{}]", text), f"an unfilled placeholder: {text}"
+    words = text.split()
+    assert words[0] == "sahjhan", text
+    return words[1:]
+
+
+def _spans(path: str) -> list[tc.CommandSpan]:
+    return tc.command_spans(os.path.join(REPO_ROOT, path))
+
+
+def _taught_completions() -> list[tuple[str, list[str]]]:
+    return [
+        (f"{span.source}:{span.line}", _args(span.text))
+        for path in tc.markdown_files() for span in _spans(path)
+        if re.search(r"\bset complete perspective\s+\S", span.text)
+    ]
+
+
+FIX_LOOP_DOC = "skills/holtz/references/phase-fix-loop.md"
+CONVERGENCE_DOC = "skills/holtz/references/phase-convergence.md"
+
+#: What a lens after the first goes through, in the order it is run.
+CYCLE = (
+    "event lens_sweep_started", "transition fix_loop_start", "transition resume",
+    "event iteration_complete", "set complete perspective", "transition lens_rotate",
+)
+
+
+def _step_14_cycle() -> dict[str, str]:
+    """Each command of the cycle as Step 14 spells it, in the order it does."""
+    with open(os.path.join(REPO_ROOT, FIX_LOOP_DOC), encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    start = next(i for i, ln in enumerate(lines, 1) if ln.startswith("### Step 14"))
+    found: dict[str, str] = {}
+    for span in _spans(FIX_LOOP_DOC):
+        if span.line < start:
+            continue
+        for name in CYCLE:
+            if name in span.text and name not in found:
+                found[name] = span.text
+    return found
+
+
+def _drop_gates(transitions: str, command: str, *needles: str) -> str:
+    """Remove a transition's gates that hold one of ``needles``, each once."""
+    start = transitions.index(f'command = "{command}"')
+    opened = transitions.index("gates = [\n", start) + len("gates = [\n")
+    closed = transitions.index("\n]\n", opened)
+    lines = transitions[opened:closed].splitlines()
+    for needle in needles:
+        hits = [ln for ln in lines if needle in ln and not ln.lstrip().startswith("#")]
+        assert len(hits) == 1, f"{command}: {len(hits)} gates hold {needle!r}"
+        lines.remove(hits[0])
+    return transitions[:opened] + "\n".join(lines) + transitions[closed:]
+
+
+@pytest.fixture
+def rotation(tmp_path, tmp_path_factory):
+    """A run in the fix loop, past the merge, on the shipped gates less those
+    only a hook can meet: the quiz, the recorded suite, the linter, and the
+    `/clear` that `resume` asks for."""
+    from _resolve import ensure_sahjhan
+
+    binary = ensure_sahjhan()
+    if not binary:
+        pytest.skip("sahjhan binary not available")
+    config = make_seeded_plugin(tmp_path_factory.mktemp("plugin")) / "enforcement"
+    path = config / "transitions.toml"
+    text = _drop_gates(
+        path.read_text(encoding="utf-8"), COMPLETION,
+        "quiz_answered", "quiz_posed", "verify_suite.py", "run_lint.py",
+    )
+    path.write_text(_drop_gates(text, "resume", "context_reset"), encoding="utf-8")
+
+    def sah(*args, check=True):
+        result = subprocess.run(
+            [binary, "--config-dir", str(config), *args],
+            cwd=tmp_path, capture_output=True, text=True, timeout=60,
+        )
+        if check:
+            assert result.returncode == 0, f"{args}\n{result.stdout}\n{result.stderr}"
+        return result
+
+    sah("init")
+    sah("ledger", "create", "--from", "run", "1", "--activate")
+    sah("transition", "run_start")
+    sah(*seed("merge_done"))
+    sah("event", "reference_read", "--field", "project=t", "--field", "run=1",
+        "--field", "auditor=holtz", "--field", "path=step-10-fix-loop.md")
+    sah("transition", "fix_loop_start")
+    sah("transition", "resume")
+    return sah
+
+
+def _state(sah) -> str:
+    return json.loads(sah("--json", "status").stdout)["data"]["state"]
+
+
+class TestTheTaughtRouteBetweenLenses:
+
+    def test_step_14_teaches_the_cycle_in_the_order_it_is_run(self):
+        assert list(_step_14_cycle()) == list(CYCLE)
+
+    def test_it_walks_all_thirteen_lenses_and_on_to_convergence(self, rotation):
+        """Step 14's own commands, in its order, once per lens; then the first
+        command of Step 15."""
+        with open(os.path.join(CONFIG_DIR, "protocol.toml"), "rb") as fh:
+            lenses = tomllib.load(fh)["sets"]["perspective"]["values"]
+        cycle = _step_14_cycle()
+        assert len(cycle) == len(CYCLE), f"Step 14 teaches only {list(cycle)}"
+
+        for number, lens in enumerate(lenses, 1):
+            assert _state(rotation) == ("fix_loop" if number == 1 else "audit")
+            for name in CYCLE:
+                if number == 1 and name in ("transition fix_loop_start", "transition resume"):
+                    continue  # the first lens is swept in the fix loop
+                if number == len(lenses) and name == "transition lens_rotate":
+                    continue  # nothing to rotate to
+                rotation(*_args(cycle[name], lens))
+                if name == "event iteration_complete":  # two per lens, a sweep each
+                    rotation(*_args(cycle["event lens_sweep_started"], lens))
+                    rotation(*_args(cycle[name], lens))
+                if name == "transition resume":
+                    assert _state(rotation) == "fix_loop"
+
+        assert _state(rotation) == "perspective_clean"
+        onward = [s.text for s in _spans(CONVERGENCE_DOC) if "transition all_perspectives" in s.text]
+        rotation(*_args(onward[0]))
+        assert _state(rotation) == "all_perspectives_clean"
+
+    def test_a_run_in_audit_after_a_rotation_is_not_sent_to_restart_the_audit(self):
+        """`lens_rotate` leaves the run in `audit`, the state the first audit
+        pass is in. The file for that pass begins by dispatching Justine."""
+        with open(os.path.join(REPO_ROOT, "skills/holtz/references/phase-audit.md"),
+                  encoding="utf-8") as fh:
+            before_step_5 = fh.read().split("### Step 5", 1)[0]
+        assert "set status perspective" in before_step_5, (
+            "phase-audit.md starts the audit without asking whether a lens is complete"
+        )
+        assert "Step 14" in before_step_5 and "phase-fix-loop.md" in before_step_5
+
+
 # ── Non-vacuity ──────────────────────────────────────────────────────────────
 
 
@@ -398,9 +719,10 @@ class TestNonVacuity:
     """
 
     @staticmethod
-    def _config_with_the_run_wide_gate(tmp_path):
+    def _run_with_the_run_wide_gate(run, tmp_path):
+        """A second run, made under the derived config it is then read by."""
         derived = str(tmp_path / "run-wide-config")
-        shutil.copytree(CONFIG_DIR, derived)
+        shutil.copytree(run.d["config_dir"], derived)
         path = os.path.join(derived, "transitions.toml")
         with open(path, encoding="utf-8") as fh:
             text = fh.read()
@@ -413,33 +735,38 @@ class TestNonVacuity:
         )
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
-        return derived
+        return _Run({**run.d, "config_dir": derived}, run_number=2)
 
     def test_the_run_wide_gate_blocks_on_another_lenss_medium(self, run, tmp_path):
         """V3's scenario, under the gate this unit removes."""
-        run.file("BH-001", severity="MEDIUM", perspective=OTHER)
-
-        derived = self._config_with_the_run_wide_gate(tmp_path)
-        out = _lens_gate(run, config_dir=derived)
-        assert _blocked_on(out, "all_findings_closed"), (
-            "restoring the run-wide gate did not block on another lens's open "
-            f"MEDIUM — V3 is not discriminating:\n{out}"
-        )
+        filing = {"severity": "MEDIUM", "perspective": OTHER}
+        run.file("BH-001", **filing)
         assert not _blocked_on(_lens_gate(run), LENS_CRITICAL), (
             "the shipped config blocks too, so the derived one proves nothing"
         )
 
+        restored = self._run_with_the_run_wide_gate(run, tmp_path)
+        restored.file("BH-001", **filing)
+        out = _lens_gate(restored)
+        assert _blocked_on(out, "all_findings_closed"), (
+            "restoring the run-wide gate did not block on another lens's open "
+            f"MEDIUM — V3 is not discriminating:\n{out}"
+        )
+
     def test_the_run_wide_gate_blocks_on_a_fault_injected_high(self, run, tmp_path):
         """V5's scenario, under the gate this unit removes."""
-        run.file("BH-001", severity="HIGH", reachability="fault_injected",
-                 perspective=LENS)
-
-        derived = self._config_with_the_run_wide_gate(tmp_path)
-        out = _lens_gate(run, config_dir=derived)
-        assert _blocked_on(out, "all_findings_closed"), out
+        filing = {
+            "severity": "HIGH", "reachability": "fault_injected", "perspective": LENS,
+        }
+        run.file("BH-001", **filing)
         assert not _blocked_on(_lens_gate(run), LENS_HIGH), (
             "the shipped config blocks too, so the derived one proves nothing"
         )
+
+        restored = self._run_with_the_run_wide_gate(run, tmp_path)
+        restored.file("BH-001", **filing)
+        out = _lens_gate(restored)
+        assert _blocked_on(out, "all_findings_closed"), out
 
 
 # ── The run-wide query is gone from this transition ──────────────────────────

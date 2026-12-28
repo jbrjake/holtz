@@ -20,6 +20,13 @@ import os
 import subprocess
 import sys
 
+#: SQL for "recorded before the run left recon". `available_in_states` declares
+#: that window for lint, and the engine does not enforce it on `sahjhan event`.
+IN_RECON = (
+    "seq < COALESCE((SELECT MIN(seq) FROM events "
+    "WHERE type='state_transition' AND \"to\" <> 'recon'), seq + 1)"
+)
+
 
 def _hooks_dir() -> str:
     """``enforcement/hooks``, a sibling of this script's directory."""

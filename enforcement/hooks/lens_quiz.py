@@ -10,6 +10,7 @@ Degrades gracefully if sahjhan binary or quiz bank is unavailable.
 """
 from __future__ import annotations
 
+import ast
 import contextlib
 import hashlib
 import json
@@ -25,6 +26,7 @@ from _common import (  # noqa: E402
     exit_stop_allow,
     exit_stop_block,
     mask_fenced_blocks,
+    project_name,
     read_event,
     record_authed_event,
     resolve_config_dir,
@@ -151,12 +153,43 @@ def questions_hash(questions: list[dict]) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+def _python_symbol(content: str, symbol: str) -> str | None:
+    """The source of a function, class or assigned name, as Python's parser bounds
+    it, or None if this is not Python or has no such symbol."""
+    try:
+        node: ast.AST = ast.parse(content)
+    except (SyntaxError, ValueError):
+        return None
+    for name in symbol.split("."):
+        for child in ast.walk(node):
+            if child is node:
+                continue
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                named = child.name == name
+            elif isinstance(child, (ast.Assign, ast.AnnAssign)):
+                targets = child.targets if isinstance(child, ast.Assign) else [child.target]
+                named = any(isinstance(t, ast.Name) and t.id == name for t in targets)
+            else:
+                named = False
+            if named:
+                node = child
+                break
+        else:
+            return None
+    return ast.get_source_segment(content, node)
+
+
 def _extract_symbol_body(file_content: str, symbol: str) -> str | None:
     """Extract the body of a function/class/constant from file content by symbol name.
 
     Handles 'ClassName.method', 'function_name', and 'CONSTANT_NAME'.
     Returns the relevant source region as a string, or None if not found.
+    Indentation bounds it only where Python's parser cannot read the file.
     """
+    parsed = _python_symbol(file_content, symbol)
+    if parsed is not None:
+        return parsed
+
     lines = file_content.split("\n")
 
     # For dotted symbols like ClassName.method, search for 'def method' inside 'class ClassName'
@@ -274,7 +307,19 @@ def verify_answer_freshness(
 
 
 def _check_answer_in_text(question: dict, text: str) -> bool:
-    """Check if the correct answer's keywords appear in the given text."""
+    """Check if the code that decides the answer is still in the given text.
+
+    A staged question carries that code as ``evidence``, one or more verbatim
+    pieces of it, compared without regard to whitespace. The answer itself is not
+    looked for: a question whose answer can be found in the source as text can be
+    guessed by someone who has not read it. A question with no evidence, which only
+    a bank file has, is checked by its answer's keywords.
+    """
+    evidence = question.get("evidence")
+    if evidence:
+        flat = " ".join(text.split())
+        return all(" ".join(str(piece).split()) in flat for piece in evidence)
+
     answer_key = question.get("a", "")
     if not answer_key or len(answer_key) != 1:
         return False
@@ -372,6 +417,11 @@ def _query_events(
     return []
 
 
+def _last_seq(events: list[dict]) -> int:
+    """Where on the ledger the latest of these is, or -1 if there is none."""
+    return max((int(e["seq"]) for e in events), default=-1)
+
+
 # ── Main hook logic ──
 
 
@@ -402,7 +452,7 @@ def main() -> None:
 
     # Common fields for all events
     base_fields = {
-        "project": os.path.basename(cwd),
+        "project": project_name(cwd),
         "run": run,
         "auditor": "holtz",
         "perspective": lens,
@@ -439,7 +489,8 @@ def main() -> None:
     # returns [] if the daemon is unreachable or the bank was never generated —
     # graceful degradation, not the #73 silent no-op (which was an always-empty
     # vault because nothing ever wrote it).
-    bank: list[dict] = read_quiz_bank_safe(cwd)
+    # A question staged after the bank was finalized never met the blind check.
+    bank: list[dict] = [q for q in read_quiz_bank_safe(cwd) if q.get("checked")]
 
     questions = select_questions(bank, lens)
     keywords = []
@@ -450,6 +501,8 @@ def main() -> None:
     # When transcript is unavailable, skip the read_count gate — we cannot
     # observe tool calls, so penalising for them inverts graceful degradation.
     min_reads = 5 if transcript_available else 0
+    # A report handed back through a tool is not in the transcript as text.
+    events_list.append({"type": "assistant", "content": message})
     evidence = check_transcript(events_list, keywords=keywords, lens=lens, min_reads=min_reads)
     if not evidence["pass"]:
         exit_stop_block(evidence["reason"])
@@ -478,13 +531,18 @@ def main() -> None:
     if fresh < len(questions) - MAX_STALE_QUESTIONS:
         exit_stop_block(_stale_bank_message(lens, len(questions) - fresh, len(questions)))
 
-    # Check if quiz was already posed for this perspective
     posed_events = _query_events(
         binary, config_dir, cwd, "quiz_posed", lens
     )
+    answered_events = _query_events(
+        binary, config_dir, cwd, "quiz_answered", lens
+    )
 
-    if not posed_events:
-        # Phase 2: Pose the quiz
+    # Use masked_message for PAT-001 defense (BH-008)
+    parsed = parse_answers(masked_message)
+    if not posed_events or not parsed:
+        # Phase 2: Pose the quiz. A message without answers comes from an agent
+        # that has not seen the questions, whatever an earlier sweep was asked.
         qhash = questions_hash(questions)
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             record_authed_event("quiz_posed", {
@@ -493,12 +551,7 @@ def main() -> None:
         quiz_text = format_quiz_questions(questions, lens)
         exit_stop_block(quiz_text)
 
-    # Phase 3: Score answers (use masked_message for PAT-001 defense, BH-008)
-    parsed = parse_answers(masked_message)
-    if not parsed:
-        exit_stop_block(
-            f"Could not parse answers. Format: LENS: {lens} ANSWERS: A,B,C,D,A"
-        )
+    # Phase 3: Score answers
     assert parsed is not None  # for mypy: exit_stop_block calls sys.exit
     # BH-009 run 28: verify lens name consistency between parsers
     parsed_lens, given_answers = parsed
@@ -524,10 +577,7 @@ def main() -> None:
 
     if correct >= threshold:
         # IDP-001: Guard against duplicate quiz_answered on hook retry
-        already_answered = _query_events(
-            binary, config_dir, cwd, "quiz_answered", lens
-        )
-        if not already_answered:
+        if _last_seq(answered_events) < _last_seq(posed_events):
             with contextlib.suppress(OSError, subprocess.TimeoutExpired):
                 record_authed_event("quiz_answered", {
                     **base_fields,
@@ -536,11 +586,12 @@ def main() -> None:
                 }, cwd)
         exit_stop_allow()
 
-    # Failed — check attempt count
+    # Failed — count the attempts since the lens last passed, plus this one
     failed_events = _query_events(
         binary, config_dir, cwd, "quiz_failed", lens
     )
-    attempt = len(failed_events) + 1  # this is the current (failing) attempt
+    passed_at = _last_seq(answered_events)
+    attempt = sum(1 for e in failed_events if int(e["seq"]) > passed_at) + 1
 
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         record_authed_event("quiz_failed", {
