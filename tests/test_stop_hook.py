@@ -293,8 +293,11 @@ class TestWhichDaemonIsDone:
     def test_one_armed_after_the_run_finished_survives(self, seeded_daemon, hook):
         """The second audit in a project, before its own run starts."""
         self._finish_a_run(seeded_daemon)
-        # What `holtz-start` leaves: the PID file, written now.
-        os.utime(os.path.join(seeded_daemon["sahjhan_dir"], "daemon-init-pid"))
+        # What `holtz-start` leaves: the PID file, written later. A second later,
+        # because Linux gives two writes in one clock tick the same time.
+        state_dir = seeded_daemon["sahjhan_dir"]
+        armed = os.path.getmtime(os.path.join(state_dir, "status-cache.json")) + 1
+        os.utime(os.path.join(state_dir, "daemon-init-pid"), (armed, armed))
         assert _after(seeded_daemon, hook) is None
 
     def test_the_one_that_served_the_finished_run_is_stopped(self, seeded_daemon, hook):
