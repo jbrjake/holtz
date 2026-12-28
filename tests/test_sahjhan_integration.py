@@ -794,6 +794,7 @@ _MEASURED_BY_HAND: dict[tuple[str, str], tuple[bool, str]] = {
     ("node", "--permission"): (False, "denies the probe's reads of its own scripts"),
     ("node", "--enable-fips"): (False, "needs an OpenSSL FIPS provider"),
     ("node", "--force-fips"): (False, "needs an OpenSSL FIPS provider"),
+    ("node", "--config-file"): (False, "fails without node.config.json"),
     ("node", "--experimental-default-config-file"): (False, "fails without node.config.json"),
     ("node", "--experimental-config-file"): (False, "reads its value only after ="),
     ("node", "--snapshot-blob"): (True, "opens its word as a snapshot and fails"),

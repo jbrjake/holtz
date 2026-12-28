@@ -211,7 +211,8 @@ class TestEachDegradePathSaysSo:
 
         assert DEGRADED in context and "did not complete (TimeoutExpired)" in context
         assert "The state is 'awaiting_clear' by status-cache.json" in context
-        assert "unknown" not in context
+        # Not the bare word: the engine's Linux binary has it in its name.
+        assert "Protocol state is unknown" not in context
 
     def test_a_status_that_exits_nonzero_says_so(self, tmp_path, mock_daemon):
         """Path 2: a corrupt ledger or unreadable config.
