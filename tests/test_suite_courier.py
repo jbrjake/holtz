@@ -446,15 +446,15 @@ class TestTheInterpreterIsCompiled:
     """A named interpreter must be a binary, never a script (read, not run)."""
 
     def test_the_bare_default_is_not_inspected(self, tmp_path):
-        assert suite_courier._interpreter_problem("python3", str(tmp_path)) is None
+        assert suite_courier.interpreter_problem("python3", str(tmp_path)) is None
 
     def test_a_real_interpreter_passes(self, tmp_path):
-        assert suite_courier._interpreter_problem(sys.executable, str(tmp_path)) is None
+        assert suite_courier.interpreter_problem(sys.executable, str(tmp_path)) is None
 
     def test_a_symlinked_venv_python_passes(self, tmp_path):
         link = tmp_path / "python"
         link.symlink_to(sys.executable)
-        assert suite_courier._interpreter_problem(str(link), str(tmp_path)) is None
+        assert suite_courier.interpreter_problem(str(link), str(tmp_path)) is None
 
     @pytest.mark.parametrize("body", [
         "#!/bin/sh\necho '9 passed'\n",
@@ -465,16 +465,16 @@ class TestTheInterpreterIsCompiled:
         fake = tmp_path / "python"
         fake.write_text(body)
         fake.chmod(0o755)
-        assert "not a compiled" in suite_courier._interpreter_problem(str(fake), str(tmp_path))
+        assert "not a compiled" in suite_courier.interpreter_problem(str(fake), str(tmp_path))
 
     def test_a_relative_path_is_read_from_the_cwd(self, tmp_path):
         (tmp_path / "bin").mkdir()
         (tmp_path / "bin" / "python").write_text("#!/bin/sh\n")
-        problem = suite_courier._interpreter_problem("bin/python", str(tmp_path))
+        problem = suite_courier.interpreter_problem("bin/python", str(tmp_path))
         assert "not a compiled" in problem
 
     def test_a_missing_interpreter_is_refused(self, tmp_path):
-        problem = suite_courier._interpreter_problem(str(tmp_path / "nope"), str(tmp_path))
+        problem = suite_courier.interpreter_problem(str(tmp_path / "nope"), str(tmp_path))
         assert problem is not None
 
     def test_the_courier_refuses_a_run_under_a_script(self, tmp_path, mock_daemon):

@@ -451,9 +451,10 @@ def test_the_lint_gates_run_the_recorded_command():
     cmds = [
         (t["command"], g.get("cmd", "")) for t in cfg["transitions"] for g in t.get("gates", [])
     ]
-    assert [command for command, cmd in cmds if "run_lint.py" in cmd] == [
-        "set complete perspective", "converge",
-    ]
+    lints = {command: cmd.endswith("--can-run") for command, cmd in cmds if "run_lint.py" in cmd}
+    assert lints == {
+        "recon_complete": True, "set complete perspective": False, "converge": False,
+    }
     assert not [cmd for _command, cmd in cmds if "ruff" in cmd]
 
 

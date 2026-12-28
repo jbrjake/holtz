@@ -101,10 +101,10 @@ Output: `docs/holtz/recon/step1-toolchain.md`
 sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event toolchain_recorded --field project=<project> --field run=N --field auditor=holtz --field lint="python3 -m flake8 --max-line-length 99 tqdm tests" --field python=python3
 ```
 
-- `lint`: the command the subagent linted with, as it ran from the project root (`.venv/bin/ruff check .`, `poetry run ruff check .`). Each lens and `converge` need it to exit 0 within 30 seconds. `none` if the project has no linter.
+- `lint`: the command the subagent linted with, as it ran from the project root (`.venv/bin/ruff check .`, `poetry run ruff check .`). `none` if the project has no linter. Each lens and `converge` need it to exit 0.
 - `python`: `python3`, or the absolute path of the interpreter that has the project's packages if it is outside the tree (conda, poetry's cache). Name a real interpreter, not a shim script. An in-tree `.venv/` or `venv/` is used without being named.
 
-To correct it, record it again.
+`recon_complete` tries both. It refuses a lint command that does not start or takes over 30 seconds, and an interpreter path that does not run pytest. Lint errors do not stop it. To correct either, record both again.
 
 **A test that cannot run in this environment** (it needs a network, or a semaphore the sandbox denies): record it now, one command per test. Suite runs leave it out, and STATUS.md lists it.
 

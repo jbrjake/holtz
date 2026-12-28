@@ -142,7 +142,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | pre-audit edge count snapshot needed for comparison — record it with `sahjhan event snapshot` (key=pre_audit_edge_count) | `snapshot` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | no audit-phase findings should exist before recon is complete — file recon-time findings with `sahjhan event recon_finding`; an audit-phase finding already on this ledger cannot be withdrawn, so stop and ask the user to start a fresh run (`/holtz`, then 'start fresh') | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, dispatch the holtz:quiz-blind-reader agent, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later | `quiz_bank_generated` | `hook:hooks/quiz_vault.py` | `tool` | no — daemon refuses unauthenticated callers |
-| the gates need this project's lint command and interpreter — record them with `sahjhan event toolchain_recorded` (lint=none if it has no linter) | `toolchain_recorded` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
+| the gates need a lint command and an interpreter that run here — record them with `sahjhan event toolchain_recorded` (lint=none if the project has no linter) | `toolchain_recorded` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 
 ### `audit_complete` — audit → merge_ready
 

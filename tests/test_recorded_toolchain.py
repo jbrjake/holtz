@@ -15,6 +15,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -25,6 +27,9 @@ from seeded_plugin import seed
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RECON_DOC = REPO_ROOT / "skills" / "holtz" / "references" / "phase-recon.md"
 HOOKS_DIR = REPO_ROOT / "enforcement" / "hooks"
+sys.path.insert(0, str(REPO_ROOT / "enforcement" / "scripts"))
+
+import run_lint  # noqa: E402
 
 #: The two transitions with a lint gate, and a state each is evaluated in.
 LINTED = {
@@ -71,6 +76,9 @@ class _Audit:
     def lint_gate(self, state: str) -> str:
         return self.gate("run_lint.py", *LINTED[state])
 
+    def recon_gate(self) -> str:
+        return self.gate("run_lint.py", "recon_complete")
+
     def script(self, name: str, *args: str, cwd: Path | None = None):
         return subprocess.run(
             [sys.executable, os.path.join(self.daemon["scripts_dir"], name), *args],
@@ -112,6 +120,15 @@ class TestTheLintGate:
         assert "✗" in shown
         assert "app.py:3:1: E302" in shown
 
+    def test_a_report_longer_than_a_pipe_still_ends(self, audit, state):
+        """sahjhan reads a gate's output once the command has ended."""
+        audit.record("seq 1 40000; printf 'Found %d errors\\n' 40000; exit 1")
+        audit.sah(*seed(state))
+        shown = audit.lint_gate(state)
+        assert "timed out" not in shown
+        assert "Found 40000 errors" in shown
+        assert "exited 1\n" in shown + "\n"
+
     def test_a_project_with_no_linter_passes(self, audit, state):
         audit.record("none")
         audit.sah(*seed(state))
@@ -135,7 +152,7 @@ class TestTheLintGate:
 @pytest.mark.integration
 class TestReconRecordsIt:
     def test_recon_ends_only_once_the_taught_command_has_run(self, audit):
-        refused = audit.gate("toolchain_recorded", "recon_complete")
+        refused = audit.recon_gate()
         assert "✗" in refused
         assert "`sahjhan event toolchain_recorded`" in refused
 
@@ -146,11 +163,13 @@ class TestReconRecordsIt:
         assert len(taught) == 1, taught
         command = taught[0].replace("<project>", "t").replace("run=N", "run=1")
         assert "<" not in command, f"an unfilled placeholder: {command}"
+        command, lints = re.subn(r'lint="[^"]+"', 'lint="true"', command)
+        assert lints == 1, "the example's linter need not be installed here"
         subprocess.run(
             command.replace("sahjhan ", f"{audit.daemon['binary']} ", 1),
             shell=True, check=True, cwd=audit.root, env=audit.env, timeout=60,
         )
-        assert "✓" in audit.gate("toolchain_recorded", "recon_complete")
+        assert "✓" in audit.recon_gate()
 
     @pytest.mark.parametrize(("lint", "python"), [
         ("", "python3"),
@@ -182,6 +201,93 @@ class TestReconRecordsIt:
 
 @pytest.mark.slow
 @pytest.mark.integration
+class TestReconTriesIt:
+    """What no later gate could use is refused while it can be corrected."""
+
+    @pytest.mark.parametrize("lint", [
+        "python3 -m nosuchlinter .", "nosuchlinter .", "./nosuch/ruff check .",
+    ])
+    def test_a_linter_that_does_not_start_is_refused(self, audit, lint):
+        audit.record(lint)
+        refused = audit.recon_gate()
+        assert "✗" in refused
+        assert f"`{lint}` did not start: " in refused
+        audit.record("true")
+        assert "✓" in audit.recon_gate(), "recording it again corrects it"
+
+    @pytest.mark.parametrize("lint", [
+        "echo 'app.py:3:1: E302'; exit 1",
+        "echo 'app.py:3:1: E302'; echo 'plugin x not found' >&2; exit 1",
+        "echo 'would reformat app.py' >&2; exit 1",
+        "none",
+    ], ids=["on stdout", "and a warning", "on stderr", "none"])
+    def test_lint_errors_do_not_keep_a_run_in_recon(self, audit, lint):
+        audit.record(lint)
+        assert "✓" in audit.recon_gate()
+
+    def test_an_interpreter_has_to_run_pytest(self, audit, tmp_path):
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--without-pip", str(tmp_path / "bare")],
+            check=True, timeout=60,
+        )
+        shim = tmp_path / "shim"
+        shim.write_text(f'#!/bin/sh\nexec {sys.executable} "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+        for python, why in (
+            (tmp_path / "bare" / "bin" / "python", "does not run pytest"),
+            (shim, "is not a compiled executable"),
+            (tmp_path / "gone", "cannot be read"),
+        ):
+            audit.record(python=str(python))
+            refused = audit.recon_gate()
+            assert "✗" in refused, python
+            assert why in refused, python
+        audit.record(python=sys.executable)
+        assert "✓" in audit.recon_gate()
+
+
+class TestTheTimeALinterGets:
+    def test_a_slow_one_is_stopped_with_all_it_started(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(run_lint, "RECON_LIMIT", 1)
+        monkeypatch.setattr(run_lint, "GATE_LIMIT", 1)
+        lint = "(sleep 3; touch late) & wait"
+        began = time.monotonic()
+        assert run_lint.unusable(lint, "python3", str(tmp_path)) == (
+            f"`{lint}` did not finish in 1 seconds"
+        )
+        assert run_lint.lint_problem(lint, str(tmp_path)) == (
+            f"`{lint}` did not finish in 1 seconds"
+        )
+        assert time.monotonic() - began < 3, "it waited for what the linter started"
+        time.sleep(3)
+        assert not (tmp_path / "late").exists()
+
+    def test_recon_asks_for_more_speed_than_the_gates_need(self):
+        assert run_lint.RECON_LIMIT * 2 <= run_lint.GATE_LIMIT
+
+    def test_the_engine_waits_longer_than_the_script_does(self):
+        """The engine kills the script and leaves the linter running."""
+        config = tomllib.loads(
+            (REPO_ROOT / "enforcement" / "transitions.toml").read_text(encoding="utf-8")
+        )
+        waits = {
+            t["command"]: g["timeout"]
+            for t in config["transitions"] for g in t.get("gates", [])
+            if "run_lint.py" in g.get("cmd", "")
+        }
+        # Recon tries the interpreter and then the linter.
+        longest = max(run_lint.GATE_LIMIT, 2 * run_lint.RECON_LIMIT)
+        assert set(waits) == {"recon_complete", "set complete perspective", "converge"}
+        assert min(waits.values()) > longest
+
+    def test_a_bare_python3_is_not_tried(self, tmp_path, monkeypatch):
+        """A project without pytest can still be audited."""
+        monkeypatch.setattr(run_lint, "_run", None)
+        assert run_lint.unusable("none", "python3", str(tmp_path)) is None
+
+
+@pytest.mark.slow
+@pytest.mark.integration
 class TestTheSuiteRunsUnderTheRecordedInterpreter:
     def test_from_the_checkout_and_from_a_fixers_worktree(self, audit, tmp_path):
         def git(*args: str) -> None:
@@ -207,7 +313,7 @@ class TestTheSuiteRunsUnderTheRecordedInterpreter:
 
 @pytest.mark.slow
 @pytest.mark.integration
-@pytest.mark.parametrize("state", LINTED)
+@pytest.mark.parametrize("state", ["recon", *LINTED])
 class TestNoHookRunsTheRecordedCommand:
     """A hook runs outside the sandbox the agent's own commands are held in."""
 
@@ -215,7 +321,8 @@ class TestNoHookRunsTheRecordedCommand:
     def trap(self, audit, state) -> Path:
         """Recon recorded a command that leaves a file wherever it runs."""
         audit.record("touch ran")
-        audit.sah(*seed(state))
+        if state != "recon":
+            audit.sah(*seed(state))
         return audit.root / "ran"
 
     def test_the_agents_own_status_does_run_it(self, audit, state, trap):

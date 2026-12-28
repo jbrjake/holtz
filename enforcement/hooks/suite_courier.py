@@ -61,6 +61,7 @@ from _recorded_command import (  # noqa: E402
     looks_like_a_record,
     not_the_taught_form,
 )
+from run_lint import interpreter_problem  # noqa: E402
 from verify_suite import (  # noqa: E402
     _COMMIT_RE,
     RECORD_MARKER,
@@ -96,14 +97,6 @@ _PLUGIN_ROOT = os.path.dirname(_CONFIG_DIR)
 PINNED_SCRIPT = os.path.join(_CONFIG_DIR, "scripts", "verify_suite.py")
 MANIFEST = os.path.join(_CONFIG_DIR, "trusted-callers.toml")
 _MANIFEST_KEY = "scripts/verify_suite.py"
-
-# The first bytes of a compiled executable: ELF; Mach-O in both widths and
-# byte orders; a universal binary.
-_EXECUTABLE_MAGIC = (
-    b"\x7fELF",
-    b"\xfe\xed\xfa\xce", b"\xfe\xed\xfa\xcf", b"\xce\xfa\xed\xfe", b"\xcf\xfa\xed\xfe",
-    b"\xca\xfe\xba\xbe",
-)
 
 
 def _executed_script(segment: str, cwd: str) -> str:
@@ -143,26 +136,6 @@ def _script_problem(segment: str, cwd: str) -> str | None:
     if script != os.path.realpath(PINNED_SCRIPT):
         return f"{script} is not the plugin's verify_suite.py ({PINNED_SCRIPT})."
     return _pin_problem(script, MANIFEST)
-
-
-def _interpreter_problem(python: str, cwd: str) -> str | None:
-    """Why the interpreter the run named is not a compiled executable, or None.
-
-    Read, never run: executing it here would run agent-chosen code outside
-    the sandbox. A bare name like ``python3`` resolves through the agent's
-    PATH, which this hook cannot see, so only a named path is inspected. A
-    file with no ``#!`` is refused too — ``sh`` runs one as a script.
-    """
-    if os.sep not in python:
-        return None
-    try:
-        with open(os.path.realpath(os.path.join(cwd, python)), "rb") as fh:
-            head = fh.read(4)
-    except OSError as exc:
-        return f"the interpreter {python} cannot be read ({exc})."
-    if not head.startswith(_EXECUTABLE_MAGIC):
-        return f"the interpreter {python} is not a compiled executable."
-    return None
 
 
 def _evidence(output: str) -> dict | None:
@@ -298,7 +271,7 @@ def main() -> None:
             "PostToolUse",
         )
     assert isinstance(python, str)
-    problem = _interpreter_problem(python, cwd)
+    problem = interpreter_problem(python, cwd)
     if problem:
         exit_warn(f"suite_green NOT recorded: {problem}", "PostToolUse")
 

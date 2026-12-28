@@ -25,7 +25,7 @@
 "hooks/protocol_tracker.py" = "sha256:e8629c89243d980c8a8d2bdf0bc9cf04802fab5accc4cdb7469f71c890be92d3"
 "hooks/quiz_capture.py" = "sha256:8da69ade73fdedb8c8ca107d8fd2f019a362f12fc50d304638bc5eca47e99dbd"
 "hooks/quiz_blind_check.py" = "sha256:597e4e90052b1d6c1461328fcc820fc83969be0c10591f26e60c16dbeaf01ad4"
-"hooks/suite_courier.py" = "sha256:c901b5f79461e0ae11f3b9c6554d218d0373f8fb79e91459e9187ab4e59b9344"
+"hooks/suite_courier.py" = "sha256:f763d1875fbabdfc6e1feea31699806ea4a4c0dbf9b2f13027e5112d25731a1b"
 "hooks/pattern_courier.py" = "sha256:b348847675b55f9e7e481eea1bf916b714feeefed19a5b997f388d101d47e300"
 "hooks/stale_sweep_courier.py" = "sha256:07d352113ec5e314652696c2dd53366574e2adb26675bf005a0c10091195c551"
 "hooks/tdd_courier.py" = "sha256:d62682fdef69fba7b83ae5b4aad4374e2a73d5a343311a8d06da8f5dc070ccc2"

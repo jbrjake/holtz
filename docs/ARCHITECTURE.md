@@ -155,6 +155,8 @@ Full design, including the racy-index trap in the hash and the per-file widening
 
 `set complete perspective` and `converge` run `enforcement/scripts/run_lint.py`, which runs the lint command recon recorded in `toolchain_recorded`. It passes a project recorded as having no linter, and STATUS.md and SUMMARY.md say that lint was not checked.
 
+Nothing recorded after recon counts, so `recon_complete` runs `run_lint.py --can-run`. It refuses a lint command that does not start or takes over 30 seconds (the later gates give it 60), and an interpreter path that `suite_courier.py` would not accept or that does not run pytest. Lint errors pass there. A bare `python3` is not checked, so a project without pytest can still be audited.
+
 The agent chose that command, so it runs only in the agent's sandboxed shell. `sahjhan status` evaluates gates too, and hooks run outside the sandbox. So a hook asks for `status --no-gates`, or sets `HOLTZ_IN_HOOK`, on which `run_lint.py` fails without running anything.
 
 ### Enforcement hooks

@@ -18,8 +18,9 @@ gates = [
     { type = "ledger_has_event", event = "snapshot", min_count = 1, intent = "pre-audit edge count snapshot needed for comparison — record it with `sahjhan event snapshot` (key=pre_audit_edge_count)" },
     { type = "ledger_lacks_event", event = "finding", filter = { phase = "audit" }, intent = "no audit-phase findings should exist before recon is complete — file recon-time findings with `sahjhan event recon_finding`; an audit-phase finding already on this ledger cannot be withdrawn, so stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },
     { type = "ledger_has_event", event = "quiz_bank_generated", min_count = 1, intent = "lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, dispatch the holtz:quiz-blind-reader agent, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later" },
-    # Here and not on a later gate: an event recorded after recon does not count.
-    { type = "ledger_has_event", event = "toolchain_recorded", min_count = 1, intent = "the gates need this project's lint command and interpreter — record them with `sahjhan event toolchain_recorded` (lint=none if it has no linter)" },
+    # Here and not on a later gate: an event recorded after recon does not count,
+    # so one no gate can use has to be found while it can still be corrected.
+    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py" --can-run', timeout = 70, evidence = "toolchain_recorded", intent = "the gates need a lint command and an interpreter that run here — record them with `sahjhan event toolchain_recorded` (lint=none if the project has no linter)" },
 ]
 
 # ── Audit ──
@@ -562,7 +563,7 @@ gates = [
     { type = "query", query = "pattern_analysis_overdue", expect = "false", intent = "pattern analysis required after 3+ fixes — run pattern_check before completing the perspective" },
     { type = "query", query = "lens_swept_clean_twice", expect = "true", intent = "two sweeps of this lens are required, each with a clean iteration recorded after it — start a sweep with `sahjhan event lens_sweep_started`, and record `sahjhan event iteration_complete` once no CRITICAL and no user_reachable HIGH is open under this lens" },
     { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/verify_suite.py" --check --scope full', timeout = 60, evidence = "suite_green", intent = "tests must pass — record the full suite with `verify_suite.py --record --scope full`" },
-    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py"', timeout = 30, evidence = "toolchain_recorded", intent = "no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports" },
+    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py"', timeout = 70, evidence = "toolchain_recorded", intent = "no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports" },
     { type = "no_violations", intent = "no unresolved protocol violations — a violation is permanent, so this run cannot pass here; stop and ask the user to start a fresh run (`/holtz`, then 'start fresh')" },
     { type = "query", sql = "SELECT count(*) >= 1 FROM events WHERE type='quiz_answered' AND pass='true' AND perspective='{{current_perspective}}'", expect = "true", intent = "lens quiz must be passed — re-run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses and grades the quiz" },
     { type = "query", sql = "SELECT count(*) >= 1 FROM events WHERE type='quiz_posed' AND perspective='{{current_perspective}}'", expect = "true", intent = "quiz must be posed by enforcement hook before completion — run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses the quiz" },
@@ -603,7 +604,7 @@ command = "converge"
 gates = [
     { type = "set_covered", set = "perspective", event = "set_member_complete", field = "member", intent = "all lenses must be complete — complete each remaining one with `set complete perspective`" },
     { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/verify_suite.py" --check --scope full', timeout = 60, evidence = "suite_green", intent = "tests must pass — record the full suite with `verify_suite.py --record --scope full`" },
-    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py"', timeout = 30, evidence = "toolchain_recorded", intent = "no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports" },
+    { type = "command_succeeds", cmd = 'python3 "${CLAUDE_PLUGIN_ROOT:?must be set to the holtz plugin directory}/enforcement/scripts/run_lint.py"', timeout = 70, evidence = "toolchain_recorded", intent = "no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports" },
     # P0.1's convergence redefinition (D4), replacing `all_findings_closed`.
     # The audited run's open count rose 124 -> 273 and fell exactly once, so
     # "every finding closed" was unreachable and the run could not terminate;
