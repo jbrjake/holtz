@@ -32,6 +32,7 @@ from _common import (  # noqa: E402
     DISARM_WORD,
     ENDED_BY_UPDATE,
     ENDED_WITH_DAEMON,
+    IN_HOOK,
     SEAL_BROKEN,
     TERMINATED_MESSAGE,
     DaemonError,
@@ -219,6 +220,7 @@ def main() -> None:
             text=True,
             timeout=5,
             cwd=cwd,
+            env={**os.environ, IN_HOOK: "1"},
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         # Named, not collapsed: these two call for opposite responses — a

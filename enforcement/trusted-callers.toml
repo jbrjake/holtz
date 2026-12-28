@@ -11,13 +11,13 @@
 # CI gate: the pre-commit hook verifies this manifest is up to date.
 
 [callers]
-"hooks/_common.py" = "sha256:77918f977681722d3ffe32ff9be2a0e362a81a6dc1a770043379c7a33e157f25"
+"hooks/_common.py" = "sha256:3542a93d03e1aabb3a51b13a85c01e594ad4b59adadbf69e52b137ba6035e04a"
 "hooks/_sahjhan_bootstrap.py" = "sha256:fe47496f185b369b1bf3201df52a5e25b7e8f02390742d13350031ec0e7cbd66"
 "hooks/lens_quiz.py" = "sha256:e0e24df2d966f2eabde89fdfca5e0c56481f878142d039b800dba06a120928ff"
 "hooks/stop_hook.py" = "sha256:a3b41ac00a24ac52d1f633ab58c39fc4cdced9ebf5404c9cde6d59b3dfa218ea"
-"hooks/primer.py" = "sha256:4071986d6336b76236c2b6a813f67ce809ee0b3be03707fb3a7f15b7d8aa0300"
+"hooks/primer.py" = "sha256:1285d901bfa5a8ab601b67268c484d508308d77edbdf3769418c63e9a6fc94c3"
 "hooks/sandbox_control.py" = "sha256:300c9cef8afd018d4b3da1b7f980457251075530f94fc799c67c939aa6a8acfe"
-"hooks/session_start.py" = "sha256:cd666844933b32888022787f694c167893cc02f8efc1baee0eeb189a8eabe3a3"
+"hooks/session_start.py" = "sha256:b225c67942983ec70a86435abf5f372153f78018a16120447de9fbda26475fa4"
 "hooks/pre_tool_hook.py" = "sha256:c9ef691bafaca344629f5c1fe9cff27aa5e2edb9e87829e58878c393c0a96bcd"
 "hooks/post_tool_hook.py" = "sha256:8ff60af21a9dfe9fcec19a558b16bba4ac26c134c6b5182343971800cd4f6a49"
 "hooks/commit_gate.py" = "sha256:e757139eae06d67094f950201e8b6a13e23ed50c33aa555079efa98cc80555c5"
@@ -31,4 +31,4 @@
 "hooks/tdd_courier.py" = "sha256:d62682fdef69fba7b83ae5b4aad4374e2a73d5a343311a8d06da8f5dc070ccc2"
 "hooks/theoretical_courier.py" = "sha256:e6d055b6831ac9b852ee6148824ffdc1cdd768c72b2d0ba4f924bc83e2f6f783"
 "hooks/hardening_batch_courier.py" = "sha256:f49df0bb42ac7213ccc4a23427d5d1fe6991393ae49af51c82a80c9d1362394d"
-"scripts/verify_suite.py" = "sha256:f9fdcd1ce883d14d56760fac4ce40af3bec15c5a44ca4b2fa436553aac20971a"
+"scripts/verify_suite.py" = "sha256:0f176b32b9ecb3259404badf406ab00eeceabb390e9e6bc029d97faf496329b5"

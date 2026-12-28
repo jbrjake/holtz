@@ -141,7 +141,7 @@ sahjhan event audit_claim --field project=<project> --field run=N \
 
 # Advance protocol steps (canonical commands only)
 sahjhan transition run_start           # begin a new audit run
-sahjhan transition recon_complete      # after Steps 0-5 (Step 5 generates the lens quiz bank; gate requires quiz_bank_generated)
+sahjhan transition recon_complete      # after Steps 0-5 (gate requires toolchain_recorded from Step 1 and quiz_bank_generated from Step 5)
 sahjhan transition audit_complete      # after Steps 6-8
 sahjhan transition merge_complete      # after Step 9
 sahjhan transition fix_commit          # after each fix commit (needs a suite_green for the committed tree and the finding's own test_failed_before_fix)

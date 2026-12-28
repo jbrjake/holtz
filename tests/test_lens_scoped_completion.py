@@ -634,7 +634,7 @@ def rotation(tmp_path, tmp_path_factory):
     path = config / "transitions.toml"
     text = _drop_gates(
         path.read_text(encoding="utf-8"), COMPLETION,
-        "quiz_answered", "quiz_posed", "verify_suite.py", "HOLTZ_LINT",
+        "quiz_answered", "quiz_posed", "verify_suite.py", "run_lint.py",
     )
     path.write_text(_drop_gates(text, "resume", "context_reset"), encoding="utf-8")
 

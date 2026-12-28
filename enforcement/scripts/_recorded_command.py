@@ -45,8 +45,8 @@ from types import ModuleType
 #: `poetry run` / `uv run` / `conda run` / a venv shim: those put a wrapper in
 #: `tokens[0]` and shift the script into `tokens[2]`, and the space of wrappers
 #: is not enumerable. The scripts do not need the project's interpreter anyway
-#: — `verify_suite.py` runs the suite under an in-tree venv or `$HOLTZ_PYTHON`,
-#: which is exactly the seam for a project whose tests only run under one. So the taught
+#: — `verify_suite.py` runs the suite under an in-tree venv or the interpreter
+#: recon recorded. So the taught
 #: spelling is the supported one, and `looks_like_a_record` is what makes any
 #: other spelling loud instead of silent.
 INTERPRETERS = frozenset({"python", "python3", "py"})
@@ -166,8 +166,8 @@ def not_the_taught_form(
         f"{event_label} NOT recorded: {_fault(command, run)}. It is recorded only "
         "when it runs alone on its own Bash line, launched with python3. "
         f"Run:\n    {offered}\n"
-        "The suite already runs under an in-tree venv; for an interpreter outside "
-        "the tree, set $HOLTZ_PYTHON in front of python3."
+        "The suite runs under an in-tree venv, or the interpreter recon recorded, "
+        "whatever launches this script."
     )
 
 

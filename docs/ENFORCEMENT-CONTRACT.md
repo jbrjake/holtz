@@ -23,13 +23,13 @@ Every event gets exactly one, declared in `events.toml` and ordered by `[attesta
 
 ## Posture
 
-**22 of 34 gate-consumed events are the agent's own word.**
+**23 of 35 gate-consumed events are the agent's own word.**
 
 This is not a bug — self-attestation is fine for bookkeeping, and a protocol whose every step needed host evidence would not be usable. It is here because it should be a *deliberate, visible* posture rather than an accident nobody had counted. The defect is a **mismatch**: a gate whose purpose is to constrain the agent, fed by evidence the agent controls.
 
 | Class | Gate-consumed events |
 |---|---|
-| `agent` (22) | `audit_claim`, `baseline_updated`, `blast_radius`, `finding`, `finding_deferred`, `finding_resolved`, `fix_start`, `hardening_complete`, `iteration_complete`, `justine_dispatched`, `lens_sweep_started`, `living_punchlist_updated`, `merge_agent_dispatched`, `pattern_contribution_complete`, `protocol_violation`, `recon_step`, `reference_read`, `set_member_complete`, `snapshot`, `source_edit`, `test_excluded`, `test_failed_before_fix` |
+| `agent` (23) | `audit_claim`, `baseline_updated`, `blast_radius`, `finding`, `finding_deferred`, `finding_resolved`, `fix_start`, `hardening_complete`, `iteration_complete`, `justine_dispatched`, `lens_sweep_started`, `living_punchlist_updated`, `merge_agent_dispatched`, `pattern_contribution_complete`, `protocol_violation`, `recon_step`, `reference_read`, `set_member_complete`, `snapshot`, `source_edit`, `test_excluded`, `test_failed_before_fix`, `toolchain_recorded` |
 | `engine` (1) | `state_transition` |
 | `tool` (9) | `pattern_analysis_complete`, `quiz_answered`, `quiz_bank_generated`, `quiz_blind_check`, `quiz_exhausted`, `quiz_posed`, `stale_sweep_complete`, `suite_green`, `tdd_evidence` |
 | `host` (1) | `context_reset` |
@@ -142,6 +142,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | pre-audit edge count snapshot needed for comparison — record it with `sahjhan event snapshot` (key=pre_audit_edge_count) | `snapshot` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | no audit-phase findings should exist before recon is complete — file recon-time findings with `sahjhan event recon_finding`; an audit-phase finding already on this ledger cannot be withdrawn, so stop and ask the user to start a fresh run (`/holtz`, then 'start fresh') | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | lens quiz bank must be generated from the graph during recon (#73) — stage each question with `quiz_stage.py`, dispatch the holtz:quiz-blind-reader agent, then run `quiz_stage.py --finalize`; the vault key is writable only in recon, so it cannot be built later | `quiz_bank_generated` | `hook:hooks/quiz_vault.py` | `tool` | no — daemon refuses unauthenticated callers |
+| the gates need this project's lint command and interpreter — record them with `sahjhan event toolchain_recorded` (lint=none if it has no linter) | `toolchain_recorded` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 
 ### `audit_complete` — audit → merge_ready
 
@@ -340,7 +341,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 | ↳ | `iteration_complete` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `lens_sweep_started` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | tests must pass — record the full suite with `verify_suite.py --record --scope full` | `suite_green` | `hook:hooks/suite_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
-| no lint violations — run `ruff check .` (or $HOLTZ_LINT) and fix what it reports | *direct check* | — | `direct` | n/a |
+| no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports | `toolchain_recorded` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | no unresolved protocol violations — a violation is permanent, so this run cannot pass here; stop and ask the user to start a fresh run (`/holtz`, then 'start fresh') | `protocol_violation` | `hook:hooks/bash_guard.py` | `agent` | **yes** — `sahjhan event` |
 | lens quiz must be passed — re-run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses and grades the quiz | `quiz_answered` | `hook:hooks/lens_quiz.py` | `tool` | no — daemon refuses unauthenticated callers |
 | quiz must be posed by enforcement hook before completion — run this lens's sweep (`sahjhan event lens_sweep_started`, then dispatch it); its stop hook poses the quiz | `quiz_posed` | `hook:hooks/lens_quiz.py` | `tool` | no — daemon refuses unauthenticated callers |
@@ -372,7 +373,7 @@ Every transition in the protocol, in the order `transitions.toml` declares them.
 |---|---|---|---|---|
 | all lenses must be complete — complete each remaining one with `set complete perspective` | `set_member_complete` | `engine:emit:set complete perspective` | `agent` | no — bootstrap denies `sahjhan event` |
 | tests must pass — record the full suite with `verify_suite.py --record --scope full` | `suite_green` | `hook:hooks/suite_courier.py` | `tool` | no — daemon refuses unauthenticated callers |
-| no lint violations — run `ruff check .` (or $HOLTZ_LINT) and fix what it reports | *direct check* | — | `direct` | n/a |
+| no lint violations — run `run_lint.py`, which runs the lint command recon recorded, and fix what it reports | `toolchain_recorded` | `agent:cli` | `agent` | **yes** — `sahjhan event` |
 | every CRITICAL finding must be resolved — run `sweep_dirty` and fix them | `finding` | `agent:cli`, `tool:enforcement/scripts/merge_punchlists.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_deferred` | `agent:cli`, `engine:emit:defer_cant_reproduce`, `engine:emit:defer_low`, `engine:emit:defer_medium`, `hook:hooks/theoretical_courier.py` | `agent` | **yes** — `sahjhan event` |
 | ↳ | `finding_resolved` | `agent:cli`, `engine:emit:fix_commit`, `engine:emit:merge_finding`, `hook:hooks/hardening_batch_courier.py` | `agent` | **yes** — `sahjhan event` |

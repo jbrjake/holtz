@@ -79,12 +79,13 @@ from collections.abc import Sequence
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from _ledger_query import _hooks_dir, query_ledger, sahjhan_target  # noqa: E402
+from _ledger_query import IN_RECON, _hooks_dir, query_ledger, sahjhan_target  # noqa: E402
 from _recorded_command import (  # noqa: E402
     CWD_HELP,
     INTERPRETERS,
     refuse_cwd_with_record,
 )
+from run_lint import recorded_toolchain  # noqa: E402
 
 
 def _audit_data_dir(cwd: str) -> str:
@@ -374,8 +375,8 @@ def suite_python(root: str, cwd: str) -> str:
 
     An in-tree virtualenv first — in the tree being tested, then in the main
     checkout, because a fix subagent's linked worktree does not carry the
-    gitignored venv. Then ``$HOLTZ_PYTHON``, an interpreter path for an
-    environment outside the tree (conda, poetry's cache). Then ``python3``.
+    gitignored venv. Then the one recon recorded, for an environment outside the
+    tree (conda, poetry's cache). Then ``python3``.
     """
     for base in dict.fromkeys((root, _project_anchor(cwd))):
         for name in VENV_DIRS:
@@ -383,7 +384,8 @@ def suite_python(root: str, cwd: str) -> str:
             python = os.path.join(venv, "bin", "python")
             if os.path.isfile(os.path.join(venv, "pyvenv.cfg")) and os.path.isfile(python):
                 return python
-    return os.environ.get("HOLTZ_PYTHON") or "python3"
+    toolchain, _problem = recorded_toolchain(cwd)
+    return str(toolchain["python"]) if toolchain else "python3"
 
 
 def excluded_tests(cwd: str) -> tuple[list[str], list[str]]:
@@ -399,8 +401,7 @@ def excluded_tests(cwd: str) -> tuple[list[str], list[str]]:
         binary,
         config_dir,
         cwd,
-        "SELECT test_id, seq < COALESCE((SELECT MIN(seq) FROM events "
-        "WHERE type='state_transition' AND \"to\" <> 'recon'), seq + 1) AS in_recon "
+        f"SELECT test_id, {IN_RECON} AS in_recon "
         "FROM events WHERE type='test_excluded' ORDER BY seq",
     )
     kept: dict[bool, dict[str, None]] = {True: {}, False: {}}
@@ -922,8 +923,8 @@ def mode_record(cwd: str, root: str, scope: str) -> int:
     if os.environ.get("HOLTZ_PYTEST"):
         print(
             "verify_suite: $HOLTZ_PYTEST is ignored — the suite is always "
-            "`<python> -m pytest`. Set $HOLTZ_PYTHON to an interpreter path "
-            "for an environment outside the tree.",
+            "`<python> -m pytest`, under an in-tree venv or the interpreter "
+            "recon recorded.",
             file=sys.stderr,
         )
     if os.environ.get("PYTEST_ADDOPTS"):

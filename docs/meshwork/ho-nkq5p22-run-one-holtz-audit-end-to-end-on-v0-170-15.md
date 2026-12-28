@@ -13,7 +13,7 @@ verify: contains docs/meshwork/ho-nkq5p22-run-one-holtz-audit-end-to-end-on-v0-1
 relates: [ho-83hj0mk, ho-whmfx2g, ho-mprnsxf, ho-g25jwmk, ho-qh1r52e, ho-ws1mcvk]
 blocked-reason:
 parent: ho-btsj8aa
-handoff: | # 2026-12-26T02:03Z claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+handoff: | # 2026-12-28T16:09Z claude (a87c4f5d-1ffb-43b6-97cd-942b7c863bdd)
   Another run is owed. The owner ruled on 2026-12-23 that tqdm run 2 does
   not count,
   though it converged: "it got stuck looping for session after session
@@ -22,19 +22,13 @@ handoff: | # 2026-12-26T02:03Z claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
   converge with no
   steering beyond the taught `/clear` and `/holtz:holtz`.
   
-  One `needs` edge is left: ho-c3wabwr, and under it only recording the
-  target's lint
-  command and interpreter at recon (ho-skmgw1p). tqdm needs that one: it
-  lints with
-  `python3 -m flake8 ...`, and the gate runs `ruff check .`. The fixes
-  from run 2's
-  transcripts under ho-ws1mcvk are done but for the per-agent edit count,
-  which waits
-  on sahjhan and which a run does not need.
-  
-  The fixes change files the ledger seals, so the next run is a fresh one
-  on a release
-  that carries them, not a continuation.
+  No holtz work is left in front of it. It needs a release that carries
+  dev, which is
+  the owner's word to give: the fixes change files the ledger seals, so
+  the run is a
+  fresh one on that release, not a continuation. The two asks out to
+  sahjhan do not
+  hold it up.
   
   What run 2 already drove, from its ledger
   (`~/Documents/3rd-party-code/tqdm/docs/holtz/runs/1/ledger.jsonl`):
@@ -58,17 +52,25 @@ handoff: | # 2026-12-26T02:03Z claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
   `lens_sweep_started` should follow the last such `finding_resolved` in
   the same
   window.
+  - Recon records `toolchain_recorded` with tqdm's own linter
+  (`python3 -m flake8 --max-line-length 99 tqdm tests` exits 0 on pristine
+  35a6ee9),
+  and the first `set complete perspective` passes its lint gate with it. A
+  command that
+  cannot run, or takes over 30 seconds, is found only there, when recon
+  can no longer
+  correct it.
   - Recon sends an agent with no tools through the staged questions. Its
   `quiz_blind_check` rows give the share that could be guessed (`guessed`
-  of
-  `asked`), and `quiz_bank_generated` follows. More than three checks, or
-  a lens short
-  of five, means the refill step is not working.
+  of `asked`),
+  and `quiz_bank_generated` follows. More than three checks, or a lens
+  short of five,
+  means the refill step is not working.
   - Every sweep is asked, not only a lens's first. `quiz_posed` and
   `quiz_answered`
   should be about two a lens. Any `quiz_exhausted` needs a person, so one
-  means the
-  run failed.
+  means the run
+  failed.
   - `finalize` asks nothing. With new patterns it records `staged`, and
   the last
   message names the files.
@@ -131,6 +133,7 @@ Closes on a dated line the owner appends to this file.
 - 2026-12-23T18:40Z handoff by claude (e77145ab-711c-48e1-8f47-f93993ef61ca)
 - 2026-12-25T00:44Z handoff by claude (0f64638f-0bdf-4348-a3e9-916e5c1f43be)
 - 2026-12-26T02:03Z handoff by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-28T16:09Z handoff by claude (a87c4f5d-1ffb-43b6-97cd-942b7c863bdd)
 
 ## comments
 - 2026-10-20T21:59Z [claude (78999082-3418-4c6e-8577-2c5fcaa9b10e)] v0.170.16 is released (2026-10-20) and is now the release this run should exercise; the title still says v0.170.15. New in it and observable in such a run: a config or ledger load failure during a live audit refuses Write/Edit/NotebookEdit and warns on every other tool call, quoting sahjhan 0.28.2's message.

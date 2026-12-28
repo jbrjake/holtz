@@ -70,7 +70,7 @@ class _Project:
         self.root.mkdir()
         # `converge` also runs the lint and the suite gate; neither is under
         # test here, and both are cheap to answer without running anything.
-        self.env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.plugin), "HOLTZ_LINT": "true"}
+        self.env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.plugin)}
         self.sah("init")
         self.sah("ledger", "create", "--from", "run", "1", "--activate")
 

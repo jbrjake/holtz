@@ -108,9 +108,11 @@ def _head(repo):
 
 
 # The suite runs under a real interpreter with pytest installed — this one. A
-# temp repo has no venv of its own, and the login `python3` may not carry
-# pytest, so this is the out-of-tree case `$HOLTZ_PYTHON` exists for.
-_REAL_PYTHON = {"HOLTZ_PYTHON": sys.executable}
+# temp repo has no venv and no ledger to name one, so it runs `python3`, and the
+# login `python3` may not carry pytest.
+_REAL_PYTHON = {
+    "PATH": os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
+}
 
 
 def _node(node_id, file, node_type="function"):
@@ -505,8 +507,15 @@ class TestTheSuiteInterpreter:
 
     @pytest.fixture(autouse=True)
     def _no_overrides(self, monkeypatch):
-        monkeypatch.delenv("HOLTZ_PYTHON", raising=False)
         monkeypatch.delenv("HOLTZ_PYTEST", raising=False)
+
+    @pytest.fixture
+    def recorded(self, monkeypatch):
+        python = "/opt/conda/envs/x/bin/python"
+        monkeypatch.setattr(
+            verify_suite, "recorded_toolchain", lambda cwd: ({"python": python}, ""),
+        )
+        return python
 
     def test_the_command_is_pytest_with_the_fixed_flags(self, repo):
         assert verify_suite.suite_command(repo, repo) == verify_suite.DEFAULT_PYTEST
@@ -535,13 +544,12 @@ class TestTheSuiteInterpreter:
         assert not os.path.exists(os.path.join(worktree, ".venv"))
         assert verify_suite.suite_python(worktree, worktree) == python
 
-    def test_holtz_python_names_an_out_of_tree_interpreter(self, repo, monkeypatch):
-        monkeypatch.setenv("HOLTZ_PYTHON", "/opt/conda/envs/x/bin/python")
-        assert verify_suite.suite_python(repo, repo) == "/opt/conda/envs/x/bin/python"
+    def test_the_recorded_interpreter_serves_a_tree_without_a_venv(self, repo, recorded):
+        assert verify_suite.suite_python(repo, repo) == recorded
 
-    def test_an_in_tree_venv_wins_over_holtz_python(self, repo, monkeypatch):
+    def test_an_in_tree_venv_wins_over_the_recorded_one(self, repo, recorded):
+        assert verify_suite.suite_python(repo, repo) == recorded
         python = _venv(repo)
-        monkeypatch.setenv("HOLTZ_PYTHON", "/opt/conda/envs/x/bin/python")
         assert verify_suite.suite_python(repo, repo) == python
 
     def test_holtz_pytest_is_not_read(self, repo, monkeypatch):
@@ -1036,8 +1044,7 @@ class TestCliContract:
         result = _run_verify(repo, "--record", "--scope", "affected", env=_REAL_PYTHON)
         assert "running the full suite —" in result.stderr
         # The unadorned command: no selection was appended to it.
-        command = f"{sys.executable} {verify_suite.PYTEST_ARGS}"
-        assert f"verify_suite: running {command}\n" in result.stderr
+        assert f"verify_suite: running {verify_suite.DEFAULT_PYTEST}\n" in result.stderr
 
     def test_holtz_pytest_cannot_stand_in_for_the_suite(self, repo):
         """D-v: `true` was a green with no test run. It is not read at all now."""
@@ -1079,7 +1086,7 @@ class TestCliContract:
         marker = next(line for line in result.stdout.splitlines()
                       if line.startswith(verify_suite.RECORD_MARKER))
         evidence = json.loads(marker[len(verify_suite.RECORD_MARKER):])
-        assert evidence["python"] == sys.executable
+        assert evidence["python"] == "python3"
         assert evidence["test_count"] == "1"
 
 
@@ -1536,12 +1543,18 @@ class TestAgainstRealDaemon:
         assert self._greens(real_daemon) == []
 
     def test_an_interpreter_that_is_a_script_records_nothing(self, real_daemon, tmp_path):
-        """V6's other door: `$HOLTZ_PYTHON` naming a script that prints a count."""
+        """V6's other door: a recorded interpreter that is a script printing a count."""
         root = self._prepare(real_daemon)
         fake = tmp_path / "python"
         fake.write_text("#!/bin/sh\necho '9 passed'\n")
         fake.chmod(0o755)
-        env = {"SAHJHAN_DAEMON_SOCKET": real_daemon["sock_path"], "HOLTZ_PYTHON": str(fake)}
+        subprocess.run(
+            [real_daemon["binary"], "--config-dir", real_daemon["config_dir"],
+             "event", "toolchain_recorded", "--field", "project=t", "--field", "run=1",
+             "--field", "auditor=holtz", "--field", "lint=none", "--field", f"python={fake}"],
+            cwd=root, capture_output=True, text=True, check=True, timeout=10,
+        )
+        env = {"SAHJHAN_DAEMON_SOCKET": real_daemon["sock_path"]}
         run = _run_verify(root, "--record", "--scope", "full", env=env)
         assert run.returncode == 0, "the script exits 0, so verify_suite prints a marker"
 

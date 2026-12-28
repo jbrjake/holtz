@@ -1009,7 +1009,8 @@ def _record_suite_green(real_daemon):
     script = os.path.join(real_daemon["scripts_dir"], "verify_suite.py")
     env = os.environ.copy()
     env["SAHJHAN_DAEMON_SOCKET"] = real_daemon["sock_path"]
-    env["HOLTZ_PYTHON"] = sys.executable
+    # `python3` runs the suite here, so it has to be one that has pytest.
+    env["PATH"] = os.path.dirname(sys.executable) + os.pathsep + env.get("PATH", "")
     result = subprocess.run(
         [sys.executable, script, "--record"],
         cwd=root, capture_output=True, text=True, env=env, timeout=60,
@@ -1110,11 +1111,8 @@ class TestFixCommitAutoEmitsFindingResolved:
     """
 
     def _drive_to_fix_commit(self, real_daemon, monkeypatch, finding_id="BH-001"):
-        # Gates run in the `sahjhan transition` subprocess env; a trivially-true
-        # lint command lets us exercise the transition without a real linter.
         # CLAUDE_PLUGIN_ROOT is how the suite gate finds verify_suite.py — the
         # gate command fails loudly rather than silently if it is unset.
-        monkeypatch.setenv("HOLTZ_LINT", "true")
         monkeypatch.setenv("CLAUDE_PLUGIN_ROOT", real_daemon["plugin_root"])
         _git_init_with_commit(
             real_daemon["project_root"], f"fix(x): resolve {finding_id}"

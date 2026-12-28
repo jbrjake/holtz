@@ -142,7 +142,7 @@ def main() -> None:
 
     try:
         result = subprocess.run(
-            [binary, "--config-dir", config_dir, "status"],
+            [binary, "--config-dir", config_dir, "status", "--no-gates"],
             capture_output=True,
             text=True,
             timeout=5,

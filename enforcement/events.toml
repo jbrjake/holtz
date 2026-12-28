@@ -753,6 +753,26 @@ fields = [
 id = "agent:cli"
 available_in_states = ["recon"]
 
+# What the gates run on this project: its linter, and the interpreter for its
+# suite when the tree holds no virtualenv. `run_lint.py` and `verify_suite.py`
+# read the last one recorded before the run left recon, by `test_excluded`'s
+# rule, so that a fix cannot swap the linter that judges it.
+[events.toolchain_recorded]
+description = "The lint command and the interpreter the gates use on this project"
+attestation = "agent"
+fields = [
+    { name = "project", type = "string" },
+    { name = "run", type = "string", pattern = "^\\d+$" },
+    { name = "auditor", type = "string", pattern = "^(holtz|justine)$" },
+    # A shell command, run from the project root. `none` for no linter.
+    { name = "lint", type = "string", pattern = "^[^\\n]*\\S[^\\n]*$" },
+    { name = "python", type = "string", pattern = "^(python3|/[^\\n]*[^\\s/])$" },
+]
+
+[[events.toolchain_recorded.producers]]
+id = "agent:cli"
+available_in_states = ["recon"]
+
 [events.fix_start]
 description = "Starting work on a punchlist item"
 attestation = "agent"

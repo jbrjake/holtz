@@ -441,38 +441,20 @@ def _named_query_sql(name: str) -> str:
     return str(queries[name]["sql"])
 
 
-def test_test_and_lint_gates_are_env_overridable():
-    """#63/#70.5: pytest/ruff gate commands must be overridable per target.
+def test_the_lint_gates_run_the_recorded_command():
+    """#63/#70.5: a project's linter is its own, so no gate names one.
 
-    Gate commands run in the environment that invoked ``sahjhan transition``, so
-    a target project whose tests/lint only run under a venv/pyenv/conda/poetry/
-    tox can't rely on the login ``python3``/``ruff``. Wrapping the lint command
-    in ``${HOLTZ_LINT:-...}`` lets an operator set it once (``sh`` expands the
-    default when the var is unset) — without hardcoding any interpreter path
-    into the engine. The suite's interpreter is chosen in verify_suite.py.
+    What the recorded command and interpreter do is pinned by behaviour, in
+    test_recorded_toolchain.py and test_verify_suite.py::TestTheSuiteInterpreter.
     """
     cfg = tomllib.loads(TRANSITIONS_TOML.read_text())
-    lint_cmds = [
-        g.get("cmd", "")
-        for t in cfg["transitions"]
-        for g in t.get("gates", [])
-        if "ruff" in g.get("cmd", "")
+    cmds = [
+        (t["command"], g.get("cmd", "")) for t in cfg["transitions"] for g in t.get("gates", [])
     ]
-    assert lint_cmds, "expected at least one ruff gate command"
-    for cmd in lint_cmds:
-        assert cmd.startswith("${HOLTZ_LINT:-") and cmd.endswith("}"), (
-            f"lint gate must be overridable via $HOLTZ_LINT (#63/#70.5): {cmd}"
-        )
-    # The suite half of the same contract lives in verify_suite.py, where the
-    # suite is run. It reaches the project's interpreter by detecting an
-    # in-tree venv and, outside the tree, through `$HOLTZ_PYTHON` — the
-    # interpreter only, never the command (D-v, RULED 2026-09-23). That the
-    # command ignores `$HOLTZ_PYTEST` is pinned by behaviour, in
-    # test_verify_suite.py::TestTheSuiteInterpreter.
-    text = VERIFY_SUITE.read_text()
-    assert "pyvenv.cfg" in text and 'os.environ.get("HOLTZ_PYTHON")' in text, (
-        "the suite must reach a project's own interpreter (#63/#70.5)"
-    )
+    assert [command for command, cmd in cmds if "run_lint.py" in cmd] == [
+        "set complete perspective", "converge",
+    ]
+    assert not [cmd for _command, cmd in cmds if "ruff" in cmd]
 
 
 @pytest.mark.contract

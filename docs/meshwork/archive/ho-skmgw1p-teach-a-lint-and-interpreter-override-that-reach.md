@@ -8,72 +8,8 @@ verify: "all(lacks skills/holtz/references/phase-fix-loop.md /once at run start/
 docs:
   - skills/holtz/references/phase-fix-loop.md#step-14-lens-rotation
 relates: [ho-nkq5p22]
-status: open
+status: done
 created: 2026-12-08T19:18Z
-handoff: | # 2026-12-26T02:03Z claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
-  Not started in code. The three owner rulings of 2026-12-08 are in the
-  comments and
-  settle the design: recon records the lint command and the interpreter,
-  and a target
-  with no linter records `none` and passes. Worked out 2026-12-26, against
-  the code:
-  
-  **Event.** `toolchain_recorded` in events.toml, with `lint` (a command,
-  or `none`)
-  and `python` (a path, or `python3`), beside `test_excluded`, which is
-  the pattern to
-  follow: `available_in_states = ["recon"]` is read by lint only, so the
-  reader has to
-  apply the window itself, as `excluded_tests` in verify_suite.py does
-  with its
-  `seq < first state_transition out of recon`. Take the latest row in the
-  window.
-  
-  **Gate: `recon_complete`, not `fix_loop_start`.** The window shuts when
-  recon ends,
-  so a gate any later would refuse something the run can no longer record.
-  
-  **Readers.** A new `enforcement/scripts/run_lint.py` for the two lint
-  gates
-  (`${HOLTZ_LINT:-ruff check .}` in transitions.toml, `set complete
-  perspective` and
-  `converge`): pass on `none`, run the command otherwise, fail naming the
-  event when
-  nothing is recorded. Give both gates `evidence = "toolchain_recorded"`
-  (H10), and an
-  intent that names the script (H12). `suite_python` in verify_suite.py:
-  in-tree venv,
-  then recorded, then `python3`. Put the query in one module both import.
-  
-  **Text.** phase-recon.md Step 1 teaches the event next to
-  `test_excluded`;
-  phase-fix-loop.md "Test / lint for non-standard targets" loses the
-  exports; the
-  comment above `fix_commit` in transitions.toml, `_recorded_command.py`
-  (the
-  INTERPRETERS comment and the last line of the refusal) and two messages
-  in
-  verify_suite.py name `$HOLTZ_PYTHON`. STATUS.md and SUMMARY.md say lint
-  was not
-  checked when `none` was recorded; showing the command otherwise costs
-  one line.
-  
-  **Tests that lean on the variables.** `HOLTZ_LINT=true`:
-  test_gate_escapes.py:73,
-  test_e2e_audit_flow.py:1117, test_lens_scoped_completion.py:637 (a list
-  of gate
-  names). `HOLTZ_PYTHON`: `_REAL_PYTHON` in test_verify_suite.py, used 10
-  times in
-  repos that have no ledger, which is the most work;
-  test_e2e_audit_flow.py:1012;
-  TestTheSuiteInterpreter. test_enforcement_config.py:443 pins the
-  override itself and
-  goes. test_recorded_command_shapes.py only uses the name as a sample
-  assignment.
-  Any test that leaves recon through the real gate needs the new event.
-  
-  verify_suite.py is a trusted caller: rerun
-  scripts/hash-trusted-callers.sh.
 ---
 `phase-fix-loop.md:266-271` ("Test / lint for non-standard targets") tells
 the agent to `export HOLTZ_PYTHON=…` and `export HOLTZ_LINT=…` "once at run
@@ -113,6 +49,8 @@ Done when the "once at run start" instruction is gone from
 - 2026-12-08T19:18Z created
 - 2026-12-08T19:44Z handoff by claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)
 - 2026-12-26T02:03Z handoff by claude (cab6a435-0819-4f94-abd6-012c3cb511f6)
+- 2026-12-28T15:57Z open→doing — claimed by claude (a87c4f5d-1ffb-43b6-97cd-942b7c863bdd)
+- 2026-12-28T16:08Z doing→done — verify exit 0 @ aed7840+28
 
 ## comments
 - 2026-12-08T19:29Z [claude (cbb6949f-9687-4ad5-94f3-0588019d7e28)] Owner, 2026-12-08, in session, asked how the lint override should work (the export does not persist; settings env reaches Bash and hooks; `HOLTZ_LINT=true sahjhan … transition …` and `export HOLTZ_LINT=true; sahjhan … transition converge` both pass `_bash_references_blocked_sahjhan`, and nothing in enforcement/ names HOLTZ_LINT): chose "Recon records it": Step 1 recon records the target's lint command in the ledger before any fix, and the gate runs the recorded command. Not covered by the question: HOLTZ_PYTHON, which the agent can set inline the same way.
@@ -125,3 +63,16 @@ Done when the "once at run start" instruction is gone from
   its `seq` is below the first `state_transition` whose `to` is not `recon`, and
   have the template apply the same rule. The recorded interpreter and lint command
   want the same window, or the agent can swap its own linter in the fix loop.
+- 2026-12-28T16:08Z [claude (a87c4f5d-1ffb-43b6-97cd-942b7c863bdd)] Built 2026-12-28 as the handoff laid out, with one addition it did not foresee.
+  `sahjhan status` evaluates the gates of the current state, and `primer.py` and
+  `session_start.py` ran it from hooks, outside the sandbox. With a recorded lint
+  command that would have run an agent-written command unsandboxed on every prompt
+  in `fix_loop` and `final_sweep`. `session_start.py` now passes `--no-gates`; the
+  primer, which reports the ready transitions, sets `HOLTZ_IN_HOOK`, on which
+  `run_lint.py` fails without running anything. So in `final_sweep` the primer
+  does not list `converge` as ready; `gate check converge` does.
+  
+  Two limits. A lint command that cannot run, or takes over 30 seconds, is found
+  only at the first lens completion, when recon can no longer re-record it. And
+  the agent's own `sahjhan status` in those two states runs the recorded command
+  each time, where it used to run `ruff check .`.

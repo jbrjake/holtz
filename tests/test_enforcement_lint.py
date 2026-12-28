@@ -1771,14 +1771,14 @@ class TestH12EscapeNamed:
     def test_the_gates_own_command_run_by_hand(self, tmp_path: Path) -> None:
         assert self._h12(
             tmp_path,
-            '{ type = "command_succeeds", cmd = "${HOLTZ_LINT:-ruff check .}", '
+            '{ type = "command_succeeds", cmd = "ruff check .", '
             'intent = "no lint violations — run `ruff check .` and fix what it reports" }',
         ) == []
 
     def test_a_command_the_gate_does_not_run_is_not(self, tmp_path: Path) -> None:
         assert len(self._h12(
             tmp_path,
-            '{ type = "command_succeeds", cmd = "${HOLTZ_LINT:-ruff check .}", '
+            '{ type = "command_succeeds", cmd = "ruff check .", '
             'intent = "no lint violations — run `mypy .` and fix what it reports" }',
         )) == 1
 

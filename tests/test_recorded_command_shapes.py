@@ -297,8 +297,8 @@ class TestTheWarningNamesTheFault:
     @pytest.mark.parametrize("name,courier,flags,event_label", _RECORDED, ids=_IDS)
     @pytest.mark.parametrize("shape", [
         "{run} 2>&1 | tail -6",
-        "cd /project && HOLTZ_PYTHON='/opt/py 3/bin/python' {run} 2>&1 | tail -6; echo $?",
-        "HOLTZ_PYTHON='/opt/py 3/bin/python' {run} > out.txt 2>&1",
+        "cd /project && PYTHONPATH='/opt/py 3/lib' {run} 2>&1 | tail -6; echo $?",
+        "PYTHONPATH='/opt/py 3/lib' {run} > out.txt 2>&1",
         "poetry run {run}",
     ])
     def test_the_line_it_prints_is_one_the_courier_takes(
@@ -319,7 +319,7 @@ class TestTheWarningNamesTheFault:
         recognise = getattr(importlib.import_module(name), _RECOGNIZER[name])
         assert recognise(segments[0]) is not None, offered
         assert " ".join(flags) in offered[0], "the caller's own arguments"
-        assert ("HOLTZ_PYTHON='/opt/py 3/bin/python' " in offered[0]) is ("HOLTZ_" in shape)
+        assert ("PYTHONPATH='/opt/py 3/lib' " in offered[0]) is ("PYTHONPATH=" in shape)
 
     @pytest.mark.parametrize("name,courier,flags,event_label", _RECORDED, ids=_IDS)
     def test_a_note_that_quotes_the_command_is_not_a_record(

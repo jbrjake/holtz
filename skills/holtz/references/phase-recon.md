@@ -95,13 +95,24 @@ Dispatch a subagent to run in parallel:
 
 Output: `docs/holtz/recon/step1-toolchain.md`
 
+**The linter and the interpreter the gates use:** record them once the subagent reports.
+
+```bash
+sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event toolchain_recorded --field project=<project> --field run=N --field auditor=holtz --field lint="python3 -m flake8 --max-line-length 99 tqdm tests" --field python=python3
+```
+
+- `lint`: the command the subagent linted with, as it ran from the project root (`.venv/bin/ruff check .`, `poetry run ruff check .`). Each lens and `converge` need it to exit 0 within 30 seconds. `none` if the project has no linter.
+- `python`: `python3`, or the absolute path of the interpreter that has the project's packages if it is outside the tree (conda, poetry's cache). Name a real interpreter, not a shim script. An in-tree `.venv/` or `venv/` is used without being named.
+
+To correct it, record it again.
+
 **A test that cannot run in this environment** (it needs a network, or a semaphore the sandbox denies): record it now, one command per test. Suite runs leave it out, and STATUS.md lists it.
 
 ```bash
 sahjhan --config-dir "$CLAUDE_PLUGIN_ROOT/enforcement" event test_excluded --field project=<project> --field run=N --field auditor=holtz --field test_id="tests/test_pool.py::test_workers" --field reason="needs a semaphore the sandbox denies"
 ```
 
-This works only during recon. After it, skip the test in the project's own files.
+Both events count only when recorded during recon. After it, skip a test in the project's own files.
 
 ### Step 2: Code Signals (Subagent)
 

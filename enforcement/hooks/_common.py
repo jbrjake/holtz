@@ -66,6 +66,11 @@ DAEMON_CLEANUP_STATES = {"idle", "finalized", ""}
 #: Every command but `query` and `ledger create` exits 2 with it.
 SEAL_BROKEN = "config integrity violation"
 
+#: Set by a hook in the environment of a `sahjhan status` that evaluates gates.
+#: The lint gate runs a command the agent recorded, and a hook is outside the
+#: agent's sandbox, so `run_lint.py` fails when this is set and runs nothing.
+IN_HOOK = "HOLTZ_IN_HOOK"
+
 
 #: The two ways a run ends unfinished. A run is sealed to the config it was made
 #: under, and resealing needs the session key, which no hook hands out. The quiz

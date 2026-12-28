@@ -287,9 +287,10 @@ cost this mechanism removes would come back unnoticed.
 in-tree virtualenv — a `.venv/` or `venv/` holding `pyvenv.cfg`, which uv,
 virtualenv and in-project poetry all write — is used first, looked for in the
 tree being tested and then in the main checkout, since a fix subagent's linked
-worktree does not carry the gitignored venv. Otherwise `$HOLTZ_PYTHON` names an
-interpreter outside the tree (conda, poetry's cache); otherwise `python3`. There
-is no free-form command setting, so nothing can make the suite `true` (D-v).
+worktree does not carry the gitignored venv. Otherwise it is the interpreter
+recon recorded in `toolchain_recorded`, for one outside the tree (conda, poetry's
+cache). There is no free-form command setting, so nothing can make the suite
+`true` (D-v).
 
 **What the courier checks before it records.** The script the command ran must
 be the plugin's own `verify_suite.py`, and its sha256 must match its row in

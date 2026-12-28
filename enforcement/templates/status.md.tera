@@ -40,13 +40,20 @@
 {%- else %}{% set_global open_count = open_count + 1 %}{% endif -%}
 {% endfor -%}
 **Open:** {{ open_count }} | **Resolved:** {{ resolved_count }} | **Deferred:** {{ deferred_count }} | **Total:** {{ findings | length }}
-{# Tests verify_suite.py leaves out: recorded before the run left recon. #}
+{# The toolchain, and the tests verify_suite.py leaves out: recorded before the run left recon. #}
 {%- set_global in_recon = true -%}
 {% set_global excluded = [] -%}
+{% set_global lint = "" -%}
 {% for e in events -%}
 {% if e.event_type == "state_transition" %}{% if e.fields.to != "recon" %}{% set_global in_recon = false %}{% endif %}
-{%- elif e.event_type == "test_excluded" %}{% if in_recon %}{% set_global excluded = excluded | concat(with=e) %}{% endif %}{% endif -%}
+{%- elif e.event_type == "test_excluded" %}{% if in_recon %}{% set_global excluded = excluded | concat(with=e) %}{% endif %}
+{%- elif e.event_type == "toolchain_recorded" %}{% if in_recon %}{% set_global lint = e.fields.lint %}{% endif %}{% endif -%}
 {% endfor -%}
+{% if lint == "none" %}
+**Lint:** not checked, recon recorded no linter
+{% elif lint != "" %}
+**Lint:** `{{ lint }}`
+{% endif -%}
 {% if excluded | length > 0 %}
 ## Tests Not Run
 {% for e in excluded -%}

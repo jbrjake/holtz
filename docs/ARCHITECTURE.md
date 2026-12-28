@@ -151,6 +151,12 @@ Two mechanisms, and the difference between them is the safety argument:
 
 Full design, including the racy-index trap in the hash and the per-file widening rules: [docs/design/suite-evidence.md](design/suite-evidence.md).
 
+### The lint gates
+
+`set complete perspective` and `converge` run `enforcement/scripts/run_lint.py`, which runs the lint command recon recorded in `toolchain_recorded`. It passes a project recorded as having no linter, and STATUS.md and SUMMARY.md say that lint was not checked.
+
+The agent chose that command, so it runs only in the agent's sandboxed shell. `sahjhan status` evaluates gates too, and hooks run outside the sandbox. So a hook asks for `status --no-gates`, or sets `HOLTZ_IN_HOOK`, on which `run_lint.py` fails without running anything.
+
 ### Enforcement hooks
 
 Python hooks in two locations:
